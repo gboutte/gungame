@@ -10,7 +10,7 @@ import {
 } from "../shared/weapons";
 import {
   sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
-  REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings,
+  REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings, grenadesEnabled,
 } from "../shared/settings";
 import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
@@ -421,7 +421,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const snap = this.snapshotAt(target);
 
     const pellets = m.d.slice(0, w.pellets);
-    const damage = new Map<string, { dmg: number; head: boolean }>();
+    const damage = new Map<string, { dmg: number; head: boolean; back: boolean }>();
     const ends: [number, number, number][] = [];
     const hitPlayer: boolean[] = [];
 
@@ -452,8 +452,16 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         let d = w.damage * (head ? w.headshotMult : 1) * falloff;
         if (this.cfg.headshotOnly && !head && !w.melee) d = 0;
         else if (this.cfg.instagib) d = 999;
-        const cur = damage.get(victim) ?? { dmg: 0, head: false };
-        cur.dmg += d; cur.head ||= head;
+        // knife in the back: one-shot, like the quick knife (V)
+        let back = false;
+        if (w.melee) {
+          const v = this.state.players.get(victim)!;
+          const sp = snap?.get(victim) ?? { x: v.x, z: v.z, yaw: v.yaw };
+          back = isBackstab(sp.yaw, sp.x, sp.z, p.x, p.z);
+          if (back) d = Math.max(d, v.hp);
+        }
+        const cur = damage.get(victim) ?? { dmg: 0, head: false, back: false };
+        cur.dmg += d; cur.head ||= head; cur.back ||= back;
         damage.set(victim, cur);
       }
     }
@@ -475,8 +483,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       this.faaah(id, "whiff");
     }
 
-    for (const [vid, { dmg, head }] of damage) {
-      if (dmg > 0) this.applyDamage(id, vid, Math.round(dmg), head, ox, oz, !!w.melee);
+    for (const [vid, { dmg, head, back }] of damage) {
+      if (dmg > 0) this.applyDamage(id, vid, Math.round(dmg), head, ox, oz, !!w.melee, undefined, back);
       else this.clients.getById(id)?.send("hit", { victim: vid, dmg: 0, head, kill: false } satisfies HitConfirmMsg);
     }
   }
@@ -628,6 +636,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    if (!grenadesEnabled(this.cfg)) return;
     if (!Array.isArray(m.o) || !Array.isArray(m.v) || !m.o.every(isNum) || !m.v.every(isNum)) return;
     const now = Date.now();
     if (p.nadeAt && now < p.nadeAt - 300) return; // not recharged (small tolerance for clock jitter)
@@ -760,6 +769,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         killer: killerId, victim: victimId, weapon: weaponOverride ?? killer.weapon, head: false,
         killerName: killer.name, victimName: victim.name, killerOnLast: false, demoted: false,
       } satisfies KillMsg);
+      this.faaah(victimId, "selfNade");
       return;
     }
 

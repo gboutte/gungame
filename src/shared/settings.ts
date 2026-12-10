@@ -40,6 +40,9 @@ export const DEFAULT_SETTINGS: GameSettings = {
   faaah: false, // behind the FEATURE_FAAAH flag
 };
 
+/** Precision modes (headshots only, one-shot) have no grenade: area damage defeats their point. */
+export const grenadesEnabled = (s: Pick<GameSettings, "headshotOnly" | "instagib">): boolean => !s.headshotOnly && !s.instagib;
+
 export const GRAVITY_MULT_LOW = 0.4;
 export const SPEED_MULT_FAST = 1.5;
 export const REGEN_DELAY_MS = 4000;

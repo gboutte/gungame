@@ -111,7 +111,7 @@ export interface DevLogMsg { by: string; text: string }
 export interface ProgressMsg { progress: number; needed: number }
 
 /** Why a "faaah" plays (faaah mode). knife, demoted and lastWeapon are the humiliating, louder ones. */
-export type FaaahReason = "death" | "knife" | "demoted" | "lastWeapon" | "whiff" | "last";
+export type FaaahReason = "death" | "knife" | "demoted" | "lastWeapon" | "whiff" | "last" | "selfNade";
 
 /** server -> all (faaah mode): player `id` deserves a "faaah", heard from (x, y, z) */
 export interface FaaahMsg {

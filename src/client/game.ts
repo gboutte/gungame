@@ -18,7 +18,7 @@ import {
 import {
   WEAPONS, KNIFE_INDEX, QUICK_MELEE_MS, QUICK_MELEE_COOLDOWN_MS, type WeaponDef,
 } from "../shared/weapons";
-import { DEFAULT_SETTINGS, settingsSummary, type GameSettings } from "../shared/settings";
+import { DEFAULT_SETTINGS, grenadesEnabled, settingsSummary, type GameSettings } from "../shared/settings";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import {
   DEFAULT_MOVE, MOVE_KEYS, applyModifiers, newMoveState, resetMoveState, stepMove, type MoveParams, type MoveState,
@@ -301,7 +301,7 @@ export class Game {
       if (!e.repeat) {
         if (e.code === "Space") this.jumpPressed = true;
         if (e.code === "KeyV") this.meleePressed = true;
-        if (e.code === "KeyG") this.nadeHeld = true;
+        if (e.code === "KeyG" && grenadesEnabled(this.cfg)) this.nadeHeld = true;
         if (this.isCrouchKey(e.code)) this.crouchPressed = true;
       }
       this.keys.add(e.code);
@@ -419,9 +419,9 @@ export class Game {
     });
     room.onMessage("kill", (m: KillMsg) => {
       const me = room.sessionId;
-      this.hud.killfeed(m.killerName, m.victimName, m.weapon, m.head, m.killer === me || m.victim === me);
+      this.hud.killfeed(m.killerName, m.victimName, m.weapon, m.head, m.killer === me || m.victim === me, m.killer === m.victim);
       if (m.victim === me) {
-        this.deathBy = m.killerName;
+        this.deathBy = m.killer === me ? "Tu t'es fait exploser" : `par ${m.killerName}`;
         this.deathAt = performance.now();
         this.burstLeft = 0;
       }
@@ -696,11 +696,17 @@ export class Game {
   private onFaaah(m: FaaahMsg) {
     const strong = m.reason === "knife" || m.reason === "demoted" || m.reason === "lastWeapon" || m.reason === "last";
     // Pitch climbs with the death streak, plus a little randomness.
-    const rate = (1 + Math.min(0.5, 0.07 * Math.max(0, m.streak - 1))) * (0.9 + Math.random() * 0.2);
-    const base = strong ? 1.4 : 0.9;
+    const self = m.reason === "selfNade";
+    // own grenade: low and slow ("deflated"), on top of the strong version
+    const rate = self ? 0.62 : (1 + Math.min(0.5, 0.07 * Math.max(0, m.streak - 1))) * (0.9 + Math.random() * 0.2);
+    const base = strong || self ? 1.4 : 0.9;
+    if (self && m.id !== this.room.sessionId) {
+      const name = this.state.players.get(m.id)?.name ?? "Quelqu'un";
+      this.hud.toast(`${name} s'est fait exploser tout seul`, "Sa propre grenade…");
+    }
     if (m.id === this.room.sessionId) {
       this.sfx.faaah(base, 0, rate);
-      const a = "A".repeat(3 + (strong ? 3 : 0) + Math.min(5, Math.max(0, m.streak - 1)));
+      const a = "A".repeat(3 + (strong || self ? 3 : 0) + Math.min(5, Math.max(0, m.streak - 1)));
       const sub = {
         death: m.streak >= 2 ? `${m.streak} morts d'affilée` : "",
         knife: "Au couteau !",
@@ -708,8 +714,9 @@ export class Game {
         lastWeapon: "Si près du but…",
         whiff: "Tout le chargeur dans le vide",
         last: "Dernier de la partie",
+        selfNade: "Ta propre grenade…",
       }[m.reason];
-      this.hud.faaah(`F${a}H`, sub, strong);
+      this.hud.faaah(`F${a}H`, sub, strong || self);
       return;
     }
     const dx = m.x - this.body.x, dz = m.z - this.body.z;
@@ -897,7 +904,7 @@ export class Game {
     this.hud.setLadder([...state.ladder], this.level, me.progress, cfg.killsPerWeapon);
     this.hud.setTimer(state.endsAt && state.phase === "playing" ? Math.max(0, state.endsAt - this.serverNow()) : -1);
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
-    this.hud.setGrenade(Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000));
+    this.hud.setGrenade(grenadesEnabled(this.cfg) ? Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000) : -1);
     this.hud.setScope(scoped);
     this.hud.setAds(this.vm.aim > 0.5);
     this.hud.setProtected(alive && me.protected);

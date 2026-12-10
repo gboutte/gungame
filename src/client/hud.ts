@@ -86,8 +86,11 @@ export class Hud {
   }
 
   /** secondsLeft = 0: grenade ready. */
+  /** Seconds before the grenade is ready; negative = no grenade in this match (hidden). */
   setGrenade(secondsLeft: number) {
     if (!this.changed("nade", secondsLeft)) return;
+    this.el.nadeText.classList.toggle("hidden", secondsLeft < 0);
+    if (secondsLeft < 0) return;
     this.el.nadeText.textContent = secondsLeft <= 0 ? "Grenade prête (G)" : `Grenade : ${secondsLeft} s`;
     this.el.nadeText.classList.toggle("ready", secondsLeft <= 0);
   }
@@ -135,10 +138,12 @@ export class Hud {
     if (this.changed("vig", v)) this.el.vignette.style.opacity = String(v);
   }
 
-  killfeed(killer: string, victim: string, weapon: number, head: boolean, involvesMe: boolean) {
+  killfeed(killer: string, victim: string, weapon: number, head: boolean, involvesMe: boolean, suicide = false) {
     const row = document.createElement("div");
     row.className = "kf" + (involvesMe ? " me" : "");
-    row.innerHTML = `<span>${esc(killer)}</span><span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
+    row.innerHTML = suicide
+      ? `<span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span><span>${esc(victim)}</span><span class="hs">SUICIDE</span>`
+      : `<span>${esc(killer)}</span><span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
     this.el.killfeed.prepend(row);
     while (this.el.killfeed.children.length > 5) this.el.killfeed.lastChild?.remove();
     setTimeout(() => row.remove(), 6000);
@@ -185,7 +190,7 @@ export class Hud {
   death(show: boolean, by = "", respawnSec = 0) {
     this.el.deathScreen.classList.toggle("hidden", !show);
     if (!show) return;
-    if (this.changed("deathBy", by)) this.el.deathBy.textContent = by ? `par ${by}` : "";
+    if (this.changed("deathBy", by)) this.el.deathBy.textContent = by;
     const txt = respawnSec > 0 ? `Réapparition dans ${respawnSec}…` : "Réapparition…";
     if (this.changed("respawn", txt)) this.el.respawnIn.textContent = txt;
   }
