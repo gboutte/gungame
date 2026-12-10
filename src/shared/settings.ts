@@ -18,6 +18,7 @@ export interface GameSettings {
   instagib: boolean;
   lowGravity: boolean;
   fast: boolean;
+  faaah: boolean;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -34,6 +35,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   instagib: false,
   lowGravity: false,
   fast: false,
+  faaah: false, // behind the FEATURE_FAAAH flag
 };
 
 export const GRAVITY_MULT_LOW = 0.4;
@@ -65,6 +67,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     instagib: bool("instagib"),
     lowGravity: bool("lowGravity"),
     fast: bool("fast"),
+    faaah: bool("faaah"),
   };
 }
 
@@ -97,5 +100,6 @@ export function settingsSummary(s: GameSettings): string {
   if (s.headshotOnly) parts.push("Headshots uniquement");
   if (s.lowGravity) parts.push("Gravité lunaire");
   if (s.fast) parts.push("Vitesse x1.5");
+  if (s.faaah) parts.push("Mode faaah");
   return parts.join(" · ");
 }

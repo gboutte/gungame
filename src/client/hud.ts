@@ -5,6 +5,12 @@ import { PLAYER_COLORS } from "../shared/constants";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** Crosshair style per weapon (see #crosshair[data-style] in style.css). */
+const CROSSHAIR: Record<string, string> = {
+  pistol: "pistol", revolver: "pistol", deagle: "pistol", smg: "rifle", ar: "rifle",
+  burst: "burst", lmg: "lmg", shotgun: "shotgun", sniper: "sniper", knife: "knife",
+};
+
 export interface ScoreRow { id: string; name: string; color: number; level: number; weapon: number; kills: number; deaths: number; alive: boolean }
 
 function esc(s: string) {
@@ -19,6 +25,7 @@ export class Hud {
     ammoText: $("ammoText"), nadeText: $("nadeText"), protected: $("protected"), deathScreen: $("deathScreen"),
     deathBy: $("deathBy"), respawnIn: $("respawnIn"), scoreboard: $("scoreboard"), sbBody: $("sbBody"),
     endScreen: $("endScreen"), winnerName: $("winnerName"), podium: $("podium"), restartIn: $("restartIn"),
+    faaah: $("faaah"),
   };
   private last: Record<string, unknown> = {};
   private hitTimer = 0;
@@ -51,7 +58,7 @@ export class Hud {
     if (!w) return;
     const prog = killsPerWeapon > 1 && level < last ? ` (${progress}/${killsPerWeapon})` : "";
     this.el.weaponName.textContent = `${w.name} · ${level + 1}/${ladder.length}${prog}`;
-    this.el.crosshair.classList.toggle("knife", !!w.melee);
+    this.el.crosshair.dataset.style = CROSSHAIR[w.id] ?? "rifle";
     this.el.ladder.innerHTML = ladder.map((wi, i) => {
       const name = WEAPONS[wi]?.name ?? "?";
       const icon = WEAPONS[wi]?.melee ? "🔪" : String(i + 1);
@@ -88,6 +95,10 @@ export class Hud {
     const v = Math.round(px);
     if (!this.changed("spread", v)) return;
     this.el.crosshair.style.setProperty("--gap", `${v}px`);
+  }
+
+  setAds(on: boolean) {
+    if (this.changed("ads", on)) this.el.crosshair.classList.toggle("ads", on);
   }
 
   setScope(on: boolean) {
@@ -158,6 +169,16 @@ export class Hud {
     this.el.toast.classList.add("show");
     clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.el.toast.classList.remove("show"), 2000);
+  }
+
+  /** Big animated "FAAAH" for the player it is about. */
+  faaah(title: string, sub: string, strong: boolean) {
+    const el = this.el.faaah;
+    el.innerHTML = `<b>${esc(title)}</b>` + (sub ? `<small>${esc(sub)}</small>` : "");
+    el.classList.remove("show");
+    el.classList.toggle("strong", strong);
+    void el.offsetWidth; // restart the animation
+    el.classList.add("show");
   }
 
   death(show: boolean, by = "", respawnSec = 0) {

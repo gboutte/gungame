@@ -64,6 +64,7 @@ export class GameState extends Schema {
   @type("string") phase: "playing" | "ended" = "playing";
   @type("string") winner = "";
   @type("float64") restartAt = 0;
+  @type("string") name = "";
   @type("string") ownerId = "";
   @type("string") settings = "{}"; // JSON GameSettings
   @type(["uint8"]) ladder = new ArraySchema<number>();

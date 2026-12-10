@@ -1,10 +1,15 @@
 // Match settings form, used in the lobby ("Créer une partie") and in the F2 menu.
 import { DEFAULT_SETTINGS, sanitizeSettings, type GameSettings } from "../shared/settings";
 import { MAX_PLAYERS } from "../shared/constants";
+import { NO_FEATURES, type Features } from "../shared/features";
 
-type Field =
-  | { key: keyof GameSettings; label: string; hint?: string; kind: "select"; options: [string | number, string][] }
-  | { key: keyof GameSettings; label: string; hint?: string; kind: "bool" };
+type Field = { key: keyof GameSettings; label: string; hint?: string; feature?: keyof Features } & (
+  | { kind: "select"; options: [string | number, string][] }
+  | { kind: "bool" });
+
+/** Feature flags from the server: fields behind a disabled flag are not shown. */
+let features: Features = NO_FEATURES;
+export function setFeatures(f: Features) { features = f; }
 
 const FIELDS: (Field | string)[] = [
   "Règles",
@@ -23,11 +28,13 @@ const FIELDS: (Field | string)[] = [
   { key: "instagib", label: "One-shot", hint: "Toute touche tue", kind: "bool" },
   { key: "lowGravity", label: "Gravité lunaire", kind: "bool" },
   { key: "fast", label: "Vitesse x1.5", kind: "bool" },
+  { key: "faaah", label: "Mode faaah", feature: "faaah", hint: "« Faaah » à chaque mort, chargeur vidé dans le vide, dernier de la partie…", kind: "bool" },
 ];
 
 export function renderSettingsForm(values: GameSettings = DEFAULT_SETTINGS): string {
   return `<div class="settings-form">${FIELDS.map((f) => {
     if (typeof f === "string") return `<div class="grp">${f}</div>`;
+    if (f.feature && !features[f.feature]) return "";
     const hint = f.hint ? `<small>${f.hint}</small>` : "";
     const v = values[f.key];
     const input = f.kind === "bool"

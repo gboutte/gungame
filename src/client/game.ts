@@ -8,11 +8,12 @@ import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator"
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import type { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Callbacks, type Room } from "@colyseus/sdk";
 
 import {
-  EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP,
+  EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP, PLAYER_COLORS,
 } from "../shared/constants";
 import {
   WEAPONS, KNIFE_INDEX, QUICK_MELEE_MS, QUICK_MELEE_COOLDOWN_MS, type WeaponDef,
@@ -24,10 +25,10 @@ import {
 } from "../shared/movement";
 import type {
   InputMsg, ShootMsg, MeleeMsg, ThrowMsg, NadeMsg, BoomMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
-  ProgressMsg,
+  ProgressMsg, FaaahMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
-import { Avatar, type Sample } from "./avatar";
+import { Avatar, preloadCharacters, type Sample } from "./avatar";
 import { Fx } from "./fx";
 import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
@@ -37,7 +38,7 @@ import { Grenades } from "./grenades";
 import { GRENADE_RADIUS, simulateGrenade, throwVelocity } from "../shared/grenade";
 import { DevMenu } from "./devmenu";
 
-export interface Settings { sens: number; volume: number; fov: number }
+export interface Settings { sens: number; volume: number; fov: number; postfx: boolean }
 
 interface PlayerView {
   name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean; nadeAt: number;
@@ -101,6 +102,7 @@ export class Game {
   private stepTimer = 0;
   private deathBy = "";
   private deathAt = 0;
+  private myColor = -1;
 
   private keys = new Set<string>();
   private mouseDown = false;
@@ -158,12 +160,14 @@ export class Game {
     this.weaponMat = new StandardMaterial("weaponMat", scene);
     this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
 
+    preloadCharacters(scene);
     this.debug = new DebugOverlay(this.engine, scene, room);
     this.devMenu = new DevMenu(room, () => this.toggleDevMenu());
     this.fx = new Fx(scene);
     this.nades = new Grenades(scene, this.fx);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
 
+    this.setPostFx(settings.postfx);
     this.bindInput();
     this.bindNetwork();
 
@@ -183,17 +187,51 @@ export class Game {
   applySettings(s: Settings) {
     this.settings = s;
     this.sfx.volume = s.volume;
+    this.setPostFx(s.postfx);
   }
 
-  lock() {
+  // ------------------------------------------------------------- post-process
+
+  private pipeline: DefaultRenderingPipeline | null = null;
+
+  private postFxWanted = false;
+
+  /** The post-process code is a separate chunk, loaded the first time it is switched on. */
+  private setPostFx(on: boolean) {
+    this.postFxWanted = on;
+    if (!on) { this.pipeline?.dispose(); this.pipeline = null; return; }
+    if (this.pipeline) return;
+    import("./postfx").then(({ createPostFx }) => {
+      if (this.postFxWanted && !this.pipeline && !this.scene.isDisposed) this.pipeline = createPostFx(this.engine, this.scene, this.camera);
+    });
+  }
+
+  /** Resolves false when the browser refused (e.g. Chrome's ~1 s cooldown after leaving the lock). */
+  lock(): Promise<boolean> {
     this.sfx.unlock();
     const el = this.canvas as HTMLCanvasElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
-    const fallback = () => { Promise.resolve(el.requestPointerLock()).catch(() => { /* user must click again */ }); };
+    const plain = () => Promise.resolve(el.requestPointerLock()).then(() => true, () => false);
     try {
-      Promise.resolve(el.requestPointerLock({ unadjustedMovement: true })).catch(fallback);
+      return Promise.resolve(el.requestPointerLock({ unadjustedMovement: true })).then(() => true, plain);
     } catch {
-      fallback();
+      return plain();
     }
+  }
+
+  get isOwner() { return this.state?.ownerId === this.room.sessionId; }
+
+  openOwnerMenu() { if (!this.devMenu.open) this.toggleDevMenu(); }
+
+  /** Players for the pause screen, best first. */
+  pausePlayers() {
+    const st = this.state;
+    if (!st?.players) return [];
+    const rows: { id: string; name: string; color: number; level: number; weapon: number; kills: number; me: boolean; owner: boolean; dummy: boolean }[] = [];
+    st.players.forEach((p, id) => rows.push({
+      id, name: p.name, color: p.color, level: p.level, weapon: p.weapon, kills: p.kills,
+      me: id === this.room.sessionId, owner: id === st.ownerId, dummy: !!p.dummy,
+    }));
+    return rows.sort((a, b) => b.level - a.level || b.kills - a.kills);
   }
 
   // ---------------------------------------------------------------- input
@@ -369,7 +407,7 @@ export class Game {
       if (m.killer !== me && m.killerOnLast) {
         this.hud.toast(`${m.killerName} a la dernière arme !`, "Attention…");
       }
-      if (m.victim === me && m.demoted) this.hud.toast("Rétrogradé !", `Tué au couteau par ${m.killerName}`);
+      if (m.victim === me && m.demoted && !this.cfg.faaah) this.hud.toast("Rétrogradé !", `Tué au couteau par ${m.killerName}`);
     });
     room.onMessage("levelup", (m: { level: number }) => {
       this.sfx.levelUp();
@@ -398,6 +436,7 @@ export class Game {
       }
     });
     room.onMessage("win", () => this.sfx.win());
+    room.onMessage("faaah", (m: FaaahMsg) => this.onFaaah(m));
     room.onMessage("devlog", (m: DevLogMsg) => this.hud.devlog(m.by, m.text));
     room.onMessage("restart", () => this.hud.toast("Nouvelle partie !", "Bonne chance"));
     this.pingTimer = -1;
@@ -481,7 +520,10 @@ export class Game {
       if (blood || wall && wall.dist <= dist + 1e-3) this.fx.impact(end, blood ? null : wall!.normal, blood);
     }
 
-    if (!w.melee) this.fx.muzzleFlash(muzzle, 0.12, 1);
+    if (!w.melee) {
+      this.fx.muzzleFlash(muzzle, 0.12, 1, fwd);
+      if (!w.id.includes("revolver") && w.id !== "shotgun") this.fx.casing(muzzle.subtract(fwd.scale(0.3)).addInPlace(right.scale(0.03)).addInPlaceFromFloats(0, -0.02, 0), right);
+    }
     this.sfx.shot(w);
     this.vm.fire(w.recoil);
     // recoil: kick the view up; it recovers over time
@@ -608,6 +650,31 @@ export class Game {
     }
   }
 
+  private onFaaah(m: FaaahMsg) {
+    const strong = m.reason === "knife" || m.reason === "demoted" || m.reason === "lastWeapon" || m.reason === "last";
+    // Pitch climbs with the death streak, plus a little randomness.
+    const rate = (1 + Math.min(0.5, 0.07 * Math.max(0, m.streak - 1))) * (0.9 + Math.random() * 0.2);
+    const base = strong ? 1.4 : 0.9;
+    if (m.id === this.room.sessionId) {
+      this.sfx.faaah(base, 0, rate);
+      const a = "A".repeat(3 + (strong ? 3 : 0) + Math.min(5, Math.max(0, m.streak - 1)));
+      const sub = {
+        death: m.streak >= 2 ? `${m.streak} morts d'affilée` : "",
+        knife: "Au couteau !",
+        demoted: "Rétrogradé !",
+        lastWeapon: "Si près du but…",
+        whiff: "Tout le chargeur dans le vide",
+        last: "Dernier de la partie",
+      }[m.reason];
+      this.hud.faaah(`F${a}H`, sub, strong);
+      return;
+    }
+    const dx = m.x - this.body.x, dz = m.z - this.body.z;
+    const dist = Math.hypot(dx, dz);
+    const rel = Math.atan2(dx, dz) - this.yaw;
+    this.sfx.faaah(base / (1 + dist * 0.05), Math.sin(rel) * 0.8, rate);
+  }
+
   private remoteShot(m: ShotFxMsg) {
     const w = WEAPONS[m.w];
     if (!w) return;
@@ -615,8 +682,11 @@ export class Game {
     let from = new Vector3(m.o[0], m.o[1], m.o[2]);
     if (a && a.root.isEnabled()) {
       a.setWeapon(m.w);
+      a.fired();
       from = a.muzzle.getAbsolutePosition().clone();
-      if (!w.melee) this.fx.muzzleFlash(from, 0.25);
+      const e0 = m.e[0];
+      const dir = e0 ? new Vector3(e0[0] - from.x, e0[1] - from.y, e0[2] - from.z).normalize() : undefined;
+      if (!w.melee) this.fx.muzzleFlash(from, 0.3, 0, dir);
     }
     m.e.forEach((e, i) => {
       const end = new Vector3(e[0], e[1], e[2]);
@@ -664,6 +734,7 @@ export class Game {
       this.burstLeft = 0;
       this.nextFireAt = now + 250;
     }
+    if (me.color !== this.myColor) { this.myColor = me.color; this.vm.setColor(PLAYER_COLORS[me.color % PLAYER_COLORS.length]); }
     const meleeing = now < this.meleeUntil;
     this.vm.setWeapon(meleeing ? KNIFE_INDEX : this.weapon, meleeing);
     const cfg = this.cfg;
@@ -781,6 +852,7 @@ export class Game {
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
     this.hud.setGrenade(Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000));
     this.hud.setScope(scoped);
+    this.hud.setAds(this.vm.aim > 0.5);
     this.hud.setProtected(alive && me.protected);
     const spread = this.currentSpread(w);
     const px = Math.tan(spread) / Math.tan(this.camera.fov / 2) * (this.canvas.clientWidth / 2);

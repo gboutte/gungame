@@ -1,11 +1,14 @@
-// Procedural sound effects with WebAudio: no asset to download.
+// Procedural sound effects with WebAudio (plus the "faaah" sample).
 import type { WeaponDef } from "../shared/weapons";
+import faaahUrl from "./assets/sounds/faaah.mp3";
 
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
   private noise!: AudioBuffer;
   private _volume = 0.6;
+  private faaahBuf: AudioBuffer | null = null;
+  private faaahLoading = false;
 
   get volume() { return this._volume; }
   set volume(v: number) {
@@ -27,6 +30,29 @@ export class Sfx {
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
+    this.loadFaaah();
+  }
+
+  private loadFaaah() {
+    if (this.faaahLoading || !this.ctx) return;
+    this.faaahLoading = true;
+    const ctx = this.ctx;
+    fetch(faaahUrl)
+      .then((r) => r.arrayBuffer())
+      .then((b) => ctx.decodeAudioData(b))
+      .then((buf) => { this.faaahBuf = buf; })
+      .catch(() => { this.faaahLoading = false; }); // retried on the next unlock
+  }
+
+  /** Plays the "faaah" sample. rate > 1 = higher and faster. Several can overlap. */
+  faaah(gain = 1, pan = 0, rate = 1) {
+    const dest = this.out(gain, pan);
+    if (!dest || !this.faaahBuf) return;
+    const src = this.ctx!.createBufferSource();
+    src.buffer = this.faaahBuf;
+    src.playbackRate.value = rate;
+    src.connect(dest);
+    src.start();
   }
 
   private out(gain: number, pan: number): AudioNode | null {
