@@ -18,6 +18,7 @@ export class Hud {
     ammoText: $("ammoText"), protected: $("protected"), deathScreen: $("deathScreen"),
     deathBy: $("deathBy"), respawnIn: $("respawnIn"), scoreboard: $("scoreboard"), sbBody: $("sbBody"),
     endScreen: $("endScreen"), winnerName: $("winnerName"), podium: $("podium"), restartIn: $("restartIn"),
+    faaah: $("faaah"),
   };
   private last: Record<string, unknown> = {};
   private hitTimer = 0;
@@ -150,6 +151,16 @@ export class Hud {
     this.el.toast.classList.add("show");
     clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.el.toast.classList.remove("show"), 2000);
+  }
+
+  /** Big animated "FAAAH" for the player it is about. */
+  faaah(title: string, sub: string, strong: boolean) {
+    const el = this.el.faaah;
+    el.innerHTML = `<b>${esc(title)}</b>` + (sub ? `<small>${esc(sub)}</small>` : "");
+    el.classList.remove("show");
+    el.classList.toggle("strong", strong);
+    void el.offsetWidth; // restart the animation
+    el.classList.add("show");
   }
 
   death(show: boolean, by = "", respawnSec = 0) {

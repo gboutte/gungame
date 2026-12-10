@@ -71,3 +71,12 @@ export interface DevLogMsg { by: string; text: string }
 
 /** server -> killer when a kill did not change weapon yet (kills per weapon > 1) */
 export interface ProgressMsg { progress: number; needed: number }
+
+/** Why a "faaah" plays (faaah mode). knife, demoted and lastWeapon are the humiliating, louder ones. */
+export type FaaahReason = "death" | "knife" | "demoted" | "lastWeapon" | "whiff" | "last";
+
+/** server -> all (faaah mode): player `id` deserves a "faaah", heard from (x, y, z) */
+export interface FaaahMsg {
+  id: string; reason: FaaahReason; x: number; y: number; z: number;
+  streak: number; // deaths in a row without a kill (death reasons only, else 0)
+}

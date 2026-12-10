@@ -23,7 +23,7 @@ import { stepBody, raycastMap, rayPlayer, type Body } from "../shared/physics";
 import { GRAVITY } from "../shared/constants";
 import type {
   InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
-  ProgressMsg,
+  ProgressMsg, FaaahMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
 import { Avatar, type Sample } from "./avatar";
@@ -317,7 +317,7 @@ export class Game {
       if (m.killer !== me && m.killerOnLast) {
         this.hud.toast(`${m.killerName} a la dernière arme !`, "Attention…");
       }
-      if (m.victim === me && m.demoted) this.hud.toast("Rétrogradé !", `Tué au couteau par ${m.killerName}`);
+      if (m.victim === me && m.demoted && !this.cfg.faaah) this.hud.toast("Rétrogradé !", `Tué au couteau par ${m.killerName}`);
     });
     room.onMessage("levelup", (m: { level: number }) => {
       this.sfx.levelUp();
@@ -332,6 +332,7 @@ export class Game {
     });
     room.onMessage("shot", (m: ShotFxMsg) => this.remoteShot(m));
     room.onMessage("win", () => this.sfx.win());
+    room.onMessage("faaah", (m: FaaahMsg) => this.onFaaah(m));
     room.onMessage("devlog", (m: DevLogMsg) => this.hud.devlog(m.by, m.text));
     room.onMessage("restart", () => this.hud.toast("Nouvelle partie !", "Bonne chance"));
     this.pingTimer = -1;
@@ -458,6 +459,31 @@ export class Game {
         this.nextBurstAt = now + (w.burstIntervalMs ?? 70);
       }
     }
+  }
+
+  private onFaaah(m: FaaahMsg) {
+    const strong = m.reason === "knife" || m.reason === "demoted" || m.reason === "lastWeapon" || m.reason === "last";
+    // Pitch climbs with the death streak, plus a little randomness.
+    const rate = (1 + Math.min(0.5, 0.07 * Math.max(0, m.streak - 1))) * (0.9 + Math.random() * 0.2);
+    const base = strong ? 1.4 : 0.9;
+    if (m.id === this.room.sessionId) {
+      this.sfx.faaah(base, 0, rate);
+      const a = "A".repeat(3 + (strong ? 3 : 0) + Math.min(5, Math.max(0, m.streak - 1)));
+      const sub = {
+        death: m.streak >= 2 ? `${m.streak} morts d'affilée` : "",
+        knife: "Au couteau !",
+        demoted: "Rétrogradé !",
+        lastWeapon: "Si près du but…",
+        whiff: "Tout le chargeur dans le vide",
+        last: "Dernier de la partie",
+      }[m.reason];
+      this.hud.faaah(`F${a}H`, sub, strong);
+      return;
+    }
+    const dx = m.x - this.body.x, dz = m.z - this.body.z;
+    const dist = Math.hypot(dx, dz);
+    const rel = Math.atan2(dx, dz) - this.yaw;
+    this.sfx.faaah(base / (1 + dist * 0.05), Math.sin(rel) * 0.8, rate);
   }
 
   private remoteShot(m: ShotFxMsg) {

@@ -23,6 +23,7 @@ const FIELDS: (Field | string)[] = [
   { key: "instagib", label: "One-shot", hint: "Toute touche tue", kind: "bool" },
   { key: "lowGravity", label: "Gravité lunaire", kind: "bool" },
   { key: "fast", label: "Vitesse x1.5", kind: "bool" },
+  { key: "faaah", label: "Mode faaah", hint: "« Faaah » à chaque mort, chargeur vidé dans le vide, dernier de la partie…", kind: "bool" },
 ];
 
 export function renderSettingsForm(values: GameSettings = DEFAULT_SETTINGS): string {

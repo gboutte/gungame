@@ -14,7 +14,7 @@ import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "..
 import { raycastMap, rayPlayer } from "../shared/physics";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
-  SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg,
+  SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg, FaaahMsg, FaaahReason,
 } from "../shared/protocol";
 
 interface Runtime {
@@ -27,6 +27,8 @@ interface Runtime {
   home?: SpawnPoint; // dummies respawn where they were placed
   lastDamageAt: number;
   regenAcc: number;
+  deathStreak?: number; // deaths in a row without a kill (faaah pitch)
+  missedShots?: number; // shots in a row that hit nobody (faaah: whole magazine missed)
 }
 
 interface Snapshot {
@@ -239,6 +241,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.forEach((p, id) => {
       this.setLevel(p, 0);
       p.kills = 0; p.deaths = 0;
+      const r = this.rt.get(id);
+      if (r) { r.deathStreak = 0; r.missedShots = 0; }
       this.spawn(id);
     });
     this.broadcast("restart", {});
@@ -342,9 +346,11 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       if (r.ammo <= 0) return;
     }
     r.lastShotAt = now;
+    let emptied = false;
     if (w.magSize && !this.state.dev.infiniteAmmo) {
       r.ammo--;
-      if (r.ammo <= 0) this.startReload(r, w.magSize, w.reloadMs);
+      emptied = r.ammo <= 0;
+      if (emptied) this.startReload(r, w.magSize, w.reloadMs);
     }
     if (p.protected) { p.protected = false; r.protectedUntil = 0; }
 
@@ -400,6 +406,13 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       this.broadcast("shot", { id, w: p.weapon, o: [ox, oy, oz], e: ends, hitPlayer } satisfies ShotFxMsg, { except: client });
     } else {
       this.broadcast("shot", { id, w: p.weapon, o: [ox, oy, oz], e: [], hitPlayer: [] } satisfies ShotFxMsg, { except: client });
+    }
+
+    // Faaah mode: a whole magazine (since it was last full) that hit nobody.
+    r.missedShots = hitPlayer.some(Boolean) ? 0 : (r.missedShots ?? 0) + 1;
+    if (emptied && !w.melee && w.magSize > 1 && r.missedShots >= w.magSize) {
+      r.missedShots = 0;
+      this.faaah(id, "whiff");
     }
 
     for (const [vid, { dmg, head }] of damage) {
@@ -542,6 +555,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     const weapon = killer.weapon;
     const wasLast = killer.level >= this.lastLevel;
+    const victimWasLast = victim.level >= this.lastLevel;
     victim.alive = false;
     victim.deaths++;
     const vr = this.rt.get(victimId);
@@ -567,6 +581,11 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       killerOnLast: levelUp && killer.level === this.lastLevel, demoted,
     } satisfies KillMsg);
 
+    const kr0 = this.rt.get(killerId);
+    if (kr0) kr0.deathStreak = 0;
+    const streak = vr ? (vr.deathStreak = (vr.deathStreak ?? 0) + 1) : 1;
+    this.faaah(victimId, victimWasLast ? "lastWeapon" : demoted ? "demoted" : melee ? "knife" : "death", streak);
+
     if (wasLast) {
       this.endMatch(killerId);
       return;
@@ -590,5 +609,32 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.winner = w?.name ?? "?";
     this.state.restartAt = Date.now() + END_SCREEN_MS;
     this.broadcast("win", { id: winnerId, name: this.state.winner });
+
+    // Faaah mode: the last of the ranking, once the win jingle has started.
+    const loser = this.lastPlace(winnerId);
+    if (loser) this.clock.setTimeout(() => { if (this.state.phase === "ended") this.faaah(loser, "last"); }, 1200);
+  }
+
+  /** Lowest-ranked player other than the winner (humans first), if any. */
+  private lastPlace(winnerId: string): string | undefined {
+    let worst: [string, Player] | undefined;
+    for (const humans of [true, false]) {
+      this.state.players.forEach((p, id) => {
+        if (id === winnerId || p.dummy === humans) return;
+        if (!worst) { worst = [id, p]; return; }
+        const b = worst[1];
+        const worse = b.level - p.level || b.progress - p.progress || b.kills - p.kills || p.deaths - b.deaths;
+        if (worse > 0) worst = [id, p];
+      });
+      if (worst) return worst[0];
+    }
+    return undefined;
+  }
+
+  private faaah(id: string, reason: FaaahReason, streak = 0) {
+    if (!this.cfg.faaah) return;
+    const p = this.state.players.get(id);
+    if (!p) return;
+    this.broadcast("faaah", { id, reason, x: p.x, y: p.y, z: p.z, streak } satisfies FaaahMsg);
   }
 }
