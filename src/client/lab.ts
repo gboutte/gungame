@@ -1,0 +1,98 @@
+// Dev-only art direction lab (not built for production): http://localhost:5173/lab.html
+//   ?           : all weapons, old box models vs asset models, side view
+//   ?fps=<id>   : first-person framing of one weapon (hold right click to aim)
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { Scene } from "@babylonjs/core/scene";
+import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Camera } from "@babylonjs/core/Cameras/camera";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { Vector3, Matrix } from "@babylonjs/core/Maths/math.vector";
+import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
+import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { WEAPONS } from "../shared/weapons";
+import { buildWeaponMesh, modelStyle } from "./models";
+import { ViewModel } from "./viewmodel";
+
+const canvas = document.getElementById("c") as HTMLCanvasElement;
+const engine = new Engine(canvas, true, { preserveDrawingBuffer: true });
+const scene = new Scene(engine);
+scene.clearColor = new Color4(0.55, 0.7, 0.86, 1);
+
+const hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
+hemi.intensity = 0.75;
+hemi.diffuse = new Color3(1, 0.97, 0.92);
+hemi.groundColor = new Color3(0.45, 0.42, 0.5);
+const sun = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
+sun.intensity = 0.85;
+sun.diffuse = new Color3(1, 0.93, 0.82);
+
+const weaponMat = new StandardMaterial("weaponMat", scene);
+weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
+
+const params = new URLSearchParams(location.search);
+const bar = document.getElementById("bar")!;
+const link = (label: string, q: string) => { const a = document.createElement("a"); a.href = "?" + q; a.textContent = label; bar.append(a); };
+link("Toutes", "");
+for (const w of WEAPONS) link(w.name, "fps=" + w.id);
+
+const fps = params.get("fps");
+if (fps) {
+  // first-person framing, with a bit of floor and a wall for context
+  const cam = new FreeCamera("cam", new Vector3(0, 1.62, 0), scene);
+  cam.minZ = 0.03;
+  cam.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED;
+  cam.fov = (95 * Math.PI) / 180;
+  const ground = CreateGround("g", { width: 40, height: 40 }, scene);
+  const gm = new StandardMaterial("gm", scene); gm.diffuseColor = new Color3(0.55, 0.55, 0.5); ground.material = gm;
+  const wall = CreateBox("w", { width: 6, height: 3, depth: 0.5 }, scene); wall.position.set(0, 1.5, 8);
+  const wm = new StandardMaterial("wm", scene); wm.diffuseColor = Color3.FromHexString("#c9a37a"); wall.material = wm;
+  const vm = new ViewModel(scene, cam, weaponMat);
+  vm.setWeapon(Math.max(0, WEAPONS.findIndex((w) => w.id === fps)));
+  let aim = params.has("aim");
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+  canvas.addEventListener("pointerdown", (e) => { if (e.button === 2) aim = true; else vm.fire(WEAPONS[vm.level].recoil); });
+  canvas.addEventListener("pointerup", (e) => { if (e.button === 2) aim = false; });
+  addEventListener("keydown", (e) => { if (e.key === "r") vm.startReload(WEAPONS[vm.level].reloadMs); });
+  engine.runRenderLoop(() => { vm.update(engine.getDeltaTime() / 1000, false, true, aim, false); scene.render(); });
+} else {
+  // side view grid: row 1 = old box models, row 2 = asset models
+  const cam = new ArcRotateCamera("cam", -Math.PI / 2, Math.PI / 2.1, 7, new Vector3(0, 0, 0), scene);
+  cam.attachControl(canvas, true);
+  cam.minZ = 0.05;
+  const labels = document.getElementById("labels")!;
+  const tags: { el: HTMLElement; p: Vector3 }[] = [];
+  const tag = (text: string, p: Vector3, cls = "") => {
+    const el = document.createElement("div"); el.textContent = text; if (cls) el.className = cls;
+    labels.append(el); tags.push({ el, p });
+  };
+  const COLS = 5, DX = 1.45, SCALE = 1.4;
+  for (const [row, assets] of [[0, false], [1, true]] as const) {
+    modelStyle.assets = assets;
+    const baseY = row === 0 ? 1.6 : -1.4;
+    tag(assets ? "Assets CC0 (Quaternius)" : "Actuel (boîtes)", new Vector3(-3.6, baseY + 1.15, 0), "row");
+    WEAPONS.forEach((w, i) => {
+      const m = buildWeaponMesh(scene, i, weaponMat, SCALE);
+      const x = ((i % COLS) - (COLS - 1) / 2) * DX;
+      const y = baseY - Math.floor(i / COLS) * 1.0;
+      m.position.set(x, y, 0);
+      m.rotation.y = Math.PI / 2; // barrel to the right
+      tag(w.name, new Vector3(x, y - 0.35, 0));
+    });
+  }
+  engine.runRenderLoop(() => {
+    scene.render();
+    const vp = cam.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+    const vt = scene.getTransformMatrix();
+    for (const t of tags) {
+      const s = Vector3.Project(t.p, Matrix.Identity(), vt, vp);
+      t.el.style.left = `${s.x}px`;
+      t.el.style.top = `${s.y}px`;
+    }
+  });
+}
+addEventListener("resize", () => engine.resize());
+(window as unknown as { __lab: unknown }).__lab = { scene, engine };

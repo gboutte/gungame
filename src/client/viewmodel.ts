@@ -8,11 +8,10 @@ import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Material } from "@babylonjs/core/Materials/material";
-import { buildWeaponMesh, muzzleZ } from "./models";
+import { buildWeaponMesh, muzzlePos, sightInfo } from "./models";
 import { WEAPONS } from "../shared/weapons";
 
 const HIP = new Vector3(0.17, -0.17, 0.52);
-const ADS = new Vector3(0, -0.105, 0.36);
 
 export class ViewModel {
   private root: TransformNode;
@@ -29,6 +28,7 @@ export class ViewModel {
   private reloadDur = 0;
   private slashT = 0;
   aim = 0; // 0..1
+  private ads = new Vector3(0, -0.105, 0.36);
   muzzle = new TransformNode("vmMuzzle");
 
   constructor(private scene: Scene, camera: Camera, private weaponMat: Material) {
@@ -56,7 +56,11 @@ export class ViewModel {
     this.gun = buildWeaponMesh(this.scene, level, this.weaponMat);
     this.gun.parent = this.holder;
     this.gun.renderingGroupId = 1;
-    this.muzzle.position.set(0, 0.06, muzzleZ(WEAPONS[level].id) + 0.02);
+    const [mx, my, mz] = muzzlePos(WEAPONS[level].id);
+    this.muzzle.position.set(mx, my, mz + 0.02);
+    // aim down sights: sight line on the camera axis, stock just in front of the eye
+    const sight = sightInfo(WEAPONS[level].id);
+    this.ads.set(0, -sight.y, Math.max(0.3, -sight.zMin + 0.14));
     this.switchT = 0;
     this.reloadT = 0;
   }
@@ -92,7 +96,7 @@ export class ViewModel {
     this.swayY *= Math.exp(-dt * 8);
     this.switchT = Math.min(1, this.switchT + dt * 3);
 
-    const pos = Vector3.Lerp(HIP, ADS, this.aim);
+    const pos = Vector3.Lerp(HIP, this.ads, this.aim);
     let rotX = -this.kick * 0.12;
     let rotY = 0;
     let rotZ = 0;
