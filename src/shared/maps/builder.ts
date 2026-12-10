@@ -70,6 +70,9 @@ export interface MapDef {
   land: string;
   lamps: readonly LampDef[];
   decor: readonly DecorDef[];
+  /** End-of-match podium: floor point under its centre and the way it faces. Found with
+   * scripts/find-podium-spots.ts (podium and its camera path clear of walls). */
+  podium: { x: number; y: number; z: number; yaw: number };
 }
 
 export function spawn(x: number, y: number, z: number, yaw?: number): SpawnPoint {

@@ -290,4 +290,5 @@ export const DOCKS: MapDef = {
   land: "#8b8f85",
   lamps,
   decor: m.decor,
+  podium: { x: 2, y: 0, z: -1, yaw: 0 },
 };

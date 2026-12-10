@@ -6,6 +6,7 @@
 //                 &throw, &strike (quick knife), &slash (knife swing), &reload, &levelup, &blast (explosion
 //                 in front), &t=<s>: fixed 60 Hz steps, frozen <s> seconds after the action (screenshots)
 //   ?scene      : a map in game conditions (see the section below for its parameters)
+//   ?podium     : end-of-match podium (&map=<id>, &n=1..3 players, &t=<s> start time, &amb=day|dusk|night)
 //   ?chars      : remote players (see the options below)
 //   ?anims      : every clip of the character pack, frozen at &t=; &clip=<name> shows one clip over time
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -35,6 +36,7 @@ import { pickAmbiance, applyAmbiance } from "./ambiance";
 import { createPostFx } from "./postfx";
 import { getMap, setActiveMap } from "../shared/map";
 import { loadDecor } from "./props";
+import { Podium, ARM } from "./podium";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { SceneInstrumentation } from "@babylonjs/core/Instrumentation/sceneInstrumentation";
@@ -68,6 +70,7 @@ const bar = document.getElementById("bar")!;
 const link = (label: string, q: string) => { const a = document.createElement("a"); a.href = "?" + q; a.textContent = label; bar.append(a); };
 link("Toutes", "");
 for (const w of WEAPONS) link(w.name, "fps=" + w.id);
+link("Podium", "podium");
 
 const fps = params.get("fps");
 if (params.has("scene")) {
@@ -259,6 +262,41 @@ if (params.has("scene")) {
       const s = Vector3.Project(t.p, Matrix.Identity(), scene.getTransformMatrix(), vp);
       t.el.style.left = `${s.x}px`; t.el.style.top = `${s.y}px`;
     }
+  });
+} else if (params.has("podium")) {
+  // end-of-match celebration on a map (&map=<id>, its podium spot): &n players, &t start time (s), &freeze, &close (winner close-up)
+  scene.lights.forEach((l) => l.dispose());
+  const h = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
+  const sn = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
+  const amb = pickAmbiance("lab");
+  applyAmbiance(scene, h, sn, amb);
+  const map = getMap(params.get("map") ?? undefined);
+  setActiveMap(map);
+  buildWorld(scene, amb, map, params.has("noprops") ? undefined : await loadDecor());
+  const cam = new FreeCamera("cam", new Vector3(0, 4, 8), scene);
+  cam.minZ = 0.03; cam.maxZ = 400;
+  cam.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED;
+  const podium = new Podium(scene, weaponMat);
+  podium.place(map.podium);
+  const all = [
+    { name: "Greg", color: 1, weapon: WEAPONS.length - 1 }, { name: "Mannequin 2", color: 0, weapon: 7 }, { name: "xX_Sniper_Xx", color: 3, weapon: 4 },
+  ];
+  const ws = (params.get("w") ?? "").split(",").filter(Boolean).map(Number);
+  ws.forEach((w, i) => { if (all[i]) all[i].weapon = w; });
+  const top = all.slice(0, Math.max(1, Math.min(3, Number(params.get("n") ?? 3))));
+  (params.get("arm") ?? "").split(",").filter(Boolean).forEach((v, i) => { (ARM as Record<string, number>)[["upZ", "upX", "lowX", "lowZ", "gun"][i]] = Number(v); });
+  const t0 = Number(params.get("t") ?? 0) * 1000;
+  if (!params.has("nofx")) createPostFx(engine, scene, cam, amb.grade);
+  // &sim=<s>: seconds simulated before the first frame (headless captures render only a few frames)
+  for (let i = 0, n = Number(params.get("sim") ?? 0) * 30; i < n; i++) podium.sync(true, top, 1 / 30, cam, t0);
+  engine.runRenderLoop(() => {
+    const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
+    podium.sync(true, top, params.has("freeze") ? 0 : dt, cam, t0);
+    if (params.has("close")) { // &close=x,z : winner close-up from a fixed camera
+      const [x, z] = (params.get("close") || "1.6,3.6").split(",").map(Number);
+      cam.position.set(x, 4.9, z); cam.setTarget(new Vector3(0, 4.6, 0)); cam.fov = 1.2;
+    }
+    scene.render();
   });
 } else if (params.has("chars")) {
   // remote players: animations, outfits, tint, gun in hand, hitbox wireframes

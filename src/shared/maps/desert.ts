@@ -271,4 +271,5 @@ export const DESERT: MapDef = {
   land: "#d9b77e",
   lamps,
   decor: m.decor,
+  podium: { x: -4, y: 0, z: 3, yaw: Math.PI / 2 },
 };

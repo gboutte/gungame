@@ -151,4 +151,5 @@ export const ARENA: MapDef = {
   land: "#a7c47a",
   lamps,
   decor: m.decor,
+  podium: { x: 0, y: 2.4, z: 0, yaw: 0 }, // top of the central platform
 };
