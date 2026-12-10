@@ -128,3 +128,10 @@ export const SPAWN_POINTS: readonly SpawnPoint[] = [
   sp(3, 2.4, 0), sp(-3, 2.4, 0),
   sp(8, 0, 30), sp(-8, 0, -30),
 ];
+
+/** Spawns grouped around the center, used by the "spawn proche" dev option. */
+export const CLOSE_SPAWN_POINTS: readonly SpawnPoint[] = [
+  sp(3, 2.4, 0), sp(-3, 2.4, 0), sp(0, 0, 10.5), sp(0, 0, -10.5),
+  sp(8, 0, 8), sp(-8, 0, 8), sp(8, 0, -8), sp(-8, 0, -8),
+  sp(14, 0, 7), sp(-14, 0, -7), sp(14, 0, -7), sp(-14, 0, 7),
+];

@@ -27,8 +27,8 @@ export function collidesAt(x: number, y: number, z: number, boxes: readonly MapB
 }
 
 /** Integrates gravity and velocity, resolving collisions axis by axis with step-up. */
-export function stepBody(body: Body, dt: number, boxes: readonly MapBox[] = MAP_BOXES): void {
-  body.vy -= GRAVITY * dt;
+export function stepBody(body: Body, dt: number, boxes: readonly MapBox[] = MAP_BOXES, gravity = GRAVITY): void {
+  body.vy -= gravity * dt;
   if (body.vy < -40) body.vy = -40;
 
   // --- Y axis

@@ -1,5 +1,5 @@
 // DOM HUD. Writes only when values change, to keep layout work out of the frame loop.
-import { WEAPONS, LAST_LEVEL } from "../shared/weapons";
+import { WEAPONS } from "../shared/weapons";
 import { PLAYER_COLORS } from "../shared/constants";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -10,7 +10,7 @@ const CROSSHAIR: Record<string, string> = {
   burst: "burst", lmg: "lmg", shotgun: "shotgun", sniper: "sniper", knife: "knife",
 };
 
-export interface ScoreRow { id: string; name: string; color: number; level: number; kills: number; deaths: number; alive: boolean }
+export interface ScoreRow { id: string; name: string; color: number; level: number; weapon: number; kills: number; deaths: number; alive: boolean }
 
 function esc(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -20,7 +20,7 @@ export class Hud {
   private el = {
     hud: $("hud"), crosshair: $("crosshair"), hitmarker: $("hitmarker"), scope: $("scope"),
     vignette: $("vignette"), dmgDir: $("dmgDir"), killfeed: $("killfeed"), toast: $("toast"),
-    ladder: $("ladder"), hpFill: $("hpFill"), hpText: $("hpText"), weaponName: $("weaponName"),
+    ladder: $("ladder"), timer: $("timer"), hpFill: $("hpFill"), hpText: $("hpText"), weaponName: $("weaponName"),
     ammoText: $("ammoText"), protected: $("protected"), deathScreen: $("deathScreen"),
     deathBy: $("deathBy"), respawnIn: $("respawnIn"), scoreboard: $("scoreboard"), sbBody: $("sbBody"),
     endScreen: $("endScreen"), winnerName: $("winnerName"), podium: $("podium"), restartIn: $("restartIn"),
@@ -30,11 +30,6 @@ export class Hud {
   private toastTimer = 0;
   private vignette = 0;
 
-  constructor() {
-    this.el.ladder.innerHTML = WEAPONS.map((w, i) =>
-      `<div class="step${i === LAST_LEVEL ? " last" : ""}" data-i="${i}">${i === LAST_LEVEL ? "🔪" : i + 1}</div>`,
-    ).join("");
-  }
 
   private changed(key: string, v: unknown): boolean {
     if (this.last[key] === v) return false;
@@ -44,24 +39,40 @@ export class Hud {
 
   show(v: boolean) { this.el.hud.classList.toggle("hidden", !v); }
 
-  setHp(hp: number) {
-    if (!this.changed("hp", hp)) return;
+  setHp(hp: number, maxHp: number) {
+    if (!this.changed("hp", `${hp}/${maxHp}`)) return;
+    const pct = Math.max(0, Math.min(100, (hp / maxHp) * 100));
     this.el.hpText.textContent = String(hp);
-    this.el.hpFill.style.width = hp + "%";
-    this.el.hpFill.style.background = hp > 60 ? "var(--ok)" : hp > 30 ? "var(--accent)" : "var(--accent2)";
+    this.el.hpFill.style.width = pct + "%";
+    this.el.hpFill.style.background = pct > 60 ? "var(--ok)" : pct > 30 ? "var(--accent)" : "var(--accent2)";
   }
 
-  setWeapon(level: number) {
-    if (!this.changed("lvl", level)) return;
-    const w = WEAPONS[level];
-    this.el.weaponName.textContent = `${w.name} · ${level + 1}/${WEAPONS.length}`;
+  /** Weapon ladder at the top of the screen + current weapon name. */
+  setLadder(ladder: number[], level: number, progress: number, killsPerWeapon: number) {
+    const key = `${ladder.join(",")}|${level}|${progress}|${killsPerWeapon}`;
+    if (!this.changed("ladder", key)) return;
+    const last = ladder.length - 1;
+    const w = WEAPONS[ladder[level]];
+    if (!w) return;
+    const prog = killsPerWeapon > 1 && level < last ? ` (${progress}/${killsPerWeapon})` : "";
+    this.el.weaponName.textContent = `${w.name} · ${level + 1}/${ladder.length}${prog}`;
     this.el.crosshair.dataset.style = CROSSHAIR[w.id] ?? "rifle";
-    this.el.ladder.querySelectorAll<HTMLElement>(".step").forEach((s, i) => {
-      s.classList.toggle("done", i < level);
-      s.classList.toggle("cur", i === level);
-      if (i === level) s.textContent = i === LAST_LEVEL ? "🔪 Couteau" : `${i + 1}. ${w.name}`;
-      else s.textContent = i === LAST_LEVEL ? "🔪" : String(i + 1);
-    });
+    this.el.ladder.innerHTML = ladder.map((wi, i) => {
+      const name = WEAPONS[wi]?.name ?? "?";
+      const icon = WEAPONS[wi]?.melee ? "🔪" : String(i + 1);
+      const cls = `step${i === last ? " last" : ""}${i < level ? " done" : ""}${i === level ? " cur" : ""}`;
+      const label = i === level ? `${icon === "🔪" ? "🔪" : i + 1 + "."} ${name}${prog}` : icon;
+      return `<div class="${cls}" title="${esc(name)}">${esc(label)}</div>`;
+    }).join("");
+  }
+
+  /** Remaining time (ms), or -1 when there is no time limit. */
+  setTimer(ms: number) {
+    const txt = ms < 0 ? "" : `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+    if (!this.changed("timer", txt)) return;
+    this.el.timer.textContent = txt;
+    this.el.timer.classList.toggle("hidden", !txt);
+    this.el.timer.classList.toggle("low", ms >= 0 && ms < 30000);
   }
 
   setAmmo(ammo: number, mag: number, reloading: boolean) {
@@ -123,6 +134,27 @@ export class Hud {
     setTimeout(() => row.remove(), 6000);
   }
 
+  setDevBadge(text: string) {
+    if (!this.changed("dev", text)) return;
+    let el = document.getElementById("devBadge");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "devBadge";
+      this.el.hud.appendChild(el);
+    }
+    el.textContent = text ? `DEV · ${text}` : "";
+    el.classList.toggle("hidden", !text);
+  }
+
+  devlog(by: string, text: string) {
+    const row = document.createElement("div");
+    row.className = "kf dev";
+    row.innerHTML = `<span class="w">[dev]</span><span>${esc(by)}</span><span class="w">${esc(text)}</span>`;
+    this.el.killfeed.prepend(row);
+    while (this.el.killfeed.children.length > 5) this.el.killfeed.lastChild?.remove();
+    setTimeout(() => row.remove(), 5000);
+  }
+
   toast(title: string, sub = "") {
     this.el.toast.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : "");
     this.el.toast.classList.add("show");
@@ -138,11 +170,12 @@ export class Hud {
     if (this.changed("respawn", txt)) this.el.respawnIn.textContent = txt;
   }
 
-  scoreboard(show: boolean, rows: ScoreRow[], meId: string) {
+  scoreboard(show: boolean, rows: ScoreRow[], meId: string, summary = "") {
     this.el.scoreboard.classList.toggle("hidden", !show);
     if (!show) return;
+    if (this.changed("sbTitle", summary)) $("sbTitle").innerHTML = `Scores<small>${esc(summary)}</small>`;
     const html = rows.map((r) =>
-      `<tr class="${r.id === meId ? "me" : ""}${r.alive ? "" : " dead"}"><td><span class="dot" style="background:${PLAYER_COLORS[r.color % PLAYER_COLORS.length]}"></span></td><td>${esc(r.name)}</td><td>${r.level + 1}. ${esc(WEAPONS[r.level].name)}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`,
+      `<tr class="${r.id === meId ? "me" : ""}${r.alive ? "" : " dead"}"><td><span class="dot" style="background:${PLAYER_COLORS[r.color % PLAYER_COLORS.length]}"></span></td><td>${esc(r.name)}</td><td>${r.level + 1}. ${esc(WEAPONS[r.weapon]?.name ?? "?")}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`,
     ).join("");
     if (this.changed("sb", html)) this.el.sbBody.innerHTML = html;
   }

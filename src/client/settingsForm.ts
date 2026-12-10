@@ -1,0 +1,49 @@
+// Match settings form, used in the lobby ("Créer une partie") and in the F2 menu.
+import { DEFAULT_SETTINGS, sanitizeSettings, type GameSettings } from "../shared/settings";
+import { MAX_PLAYERS } from "../shared/constants";
+
+type Field =
+  | { key: keyof GameSettings; label: string; hint?: string; kind: "select"; options: [string | number, string][] }
+  | { key: keyof GameSettings; label: string; hint?: string; kind: "bool" };
+
+const FIELDS: (Field | string)[] = [
+  "Règles",
+  { key: "ladder", label: "Parcours", kind: "select", options: [["normal", "Normal (10 armes)"], ["short", "Court (5 armes)"], ["random", "Aléatoire (10, ordre au hasard)"]] },
+  { key: "killsPerWeapon", label: "Kills par arme", kind: "select", options: [[1, "1"], [2, "2"]] },
+  { key: "knifeDemote", label: "Rétrogradation au couteau", hint: "Tué au couteau = une arme en moins (actif avec le couteau permanent, à venir)", kind: "bool" },
+  { key: "timeLimitMin", label: "Limite de temps", hint: "Le plus avancé gagne à la fin", kind: "select", options: [[0, "Aucune"], [5, "5 min"], [10, "10 min"], [15, "15 min"]] },
+  "Joueurs",
+  { key: "maxHp", label: "PV max", kind: "select", options: [[50, "50"], [100, "100"], [150, "150"]] },
+  { key: "regen", label: "Régénération", hint: "Après 4 s sans dégâts", kind: "bool" },
+  { key: "respawnSec", label: "Réapparition", kind: "select", options: [[0, "Instantanée"], [3, "3 s"], [5, "5 s"]] },
+  { key: "spawnProtectionSec", label: "Protection d'apparition", kind: "select", options: [[0, "Aucune"], [1.5, "1,5 s"], [3, "3 s"]] },
+  { key: "maxPlayers", label: "Joueurs max", kind: "select", options: Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => [i + 2, String(i + 2)] as [number, string]) },
+  "Modificateurs",
+  { key: "headshotOnly", label: "Headshots uniquement", kind: "bool" },
+  { key: "instagib", label: "One-shot", hint: "Toute touche tue", kind: "bool" },
+  { key: "lowGravity", label: "Gravité lunaire", kind: "bool" },
+  { key: "fast", label: "Vitesse x1.5", kind: "bool" },
+];
+
+export function renderSettingsForm(values: GameSettings = DEFAULT_SETTINGS): string {
+  return `<div class="settings-form">${FIELDS.map((f) => {
+    if (typeof f === "string") return `<div class="grp">${f}</div>`;
+    const hint = f.hint ? `<small>${f.hint}</small>` : "";
+    const v = values[f.key];
+    const input = f.kind === "bool"
+      ? `<input type="checkbox" data-k="${f.key}" ${v ? "checked" : ""} />`
+      : `<select data-k="${f.key}">${f.options.map(([ov, ol]) =>
+          `<option value="${ov}" ${String(ov) === String(v) ? "selected" : ""}>${ol}</option>`).join("")}</select>`;
+    return `<label class="row"><span>${f.label}${hint}</span>${input}</label>`;
+  }).join("")}</div>`;
+}
+
+export function readSettingsForm(root: HTMLElement): GameSettings {
+  const raw: Record<string, unknown> = {};
+  root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((el) => {
+    const k = el.dataset.k!;
+    if (el instanceof HTMLInputElement && el.type === "checkbox") raw[k] = el.checked;
+    else raw[k] = k === "ladder" ? el.value : Number(el.value);
+  });
+  return sanitizeSettings(raw);
+}
