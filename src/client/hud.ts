@@ -12,7 +12,7 @@ const CROSSHAIR: Record<string, string> = {
   burst: "burst", lmg: "lmg", shotgun: "shotgun", sniper: "sniper", knife: "knife",
 };
 
-export interface ScoreRow { id: string; name: string; color: number; level: number; weapon: number; kills: number; deaths: number; alive: boolean }
+export interface ScoreRow { id: string; name: string; color: number; level: number; weapon: number; kills: number; deaths: number; alive: boolean; away?: boolean }
 
 function esc(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -325,7 +325,7 @@ export class Hud {
     if (!show) return;
     if (this.changed("sbTitle", summary)) $("sbTitle").innerHTML = `Scores<small>${esc(summary)}</small>`;
     const html = rows.map((r) =>
-      `<tr class="${r.id === meId ? "me" : ""}${r.alive ? "" : " dead"}"><td><span class="dot" style="background:${PLAYER_COLORS[r.color % PLAYER_COLORS.length]}"></span></td><td>${esc(r.name)}</td><td>${r.level + 1}. ${esc(WEAPONS[r.weapon]?.name ?? "?")}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`,
+      `<tr class="${r.id === meId ? "me" : ""}${r.alive ? "" : " dead"}"><td><span class="dot" style="background:${PLAYER_COLORS[r.color % PLAYER_COLORS.length]}"></span></td><td>${esc(r.name)}${r.away ? " (déconnecté)" : ""}</td><td>${r.level + 1}. ${esc(WEAPONS[r.weapon]?.name ?? "?")}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`,
     ).join("");
     if (this.changed("sb", html)) this.el.sbBody.innerHTML = html;
     // last kills, with how long ago (rewritten at most once a second)

@@ -65,7 +65,7 @@ interface PlayerView {
   name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean; nadeAt: number;
   hp: number; level: number; weapon: number; progress: number;
   kills: number; deaths: number; alive: boolean; protected: boolean; life: number;
-  dummy: boolean; god: boolean; spectator?: boolean;
+  dummy: boolean; god: boolean; spectator?: boolean; away?: boolean;
 }
 interface StateView {
   phase: string; winner: string; restartAt: number; ownerId: string; leaderId?: string; name?: string;
@@ -466,10 +466,10 @@ export class Game {
   pausePlayers() {
     const st = this.state;
     if (!st?.players) return [];
-    const rows: { id: string; name: string; color: number; level: number; weapon: number; kills: number; me: boolean; owner: boolean; dummy: boolean }[] = [];
+    const rows: { id: string; name: string; color: number; level: number; weapon: number; kills: number; me: boolean; owner: boolean; dummy: boolean; away: boolean }[] = [];
     st.players.forEach((p, id) => rows.push({
       id, name: p.name, color: p.color, level: p.level, weapon: p.weapon, kills: p.kills,
-      me: id === this.room.sessionId, owner: id === st.ownerId, dummy: !!p.dummy,
+      me: id === this.room.sessionId, owner: id === st.ownerId, dummy: !!p.dummy, away: !!p.away,
     }));
     return rows.sort((a, b) => b.level - a.level || b.kills - a.kills);
   }
@@ -1324,7 +1324,7 @@ export class Game {
   private scoreRows(): ScoreRow[] {
     const rows: ScoreRow[] = [];
     this.state.players.forEach((p, id) => !p.spectator && rows.push({
-      id, name: p.name, color: p.color, level: p.level, weapon: p.weapon, kills: p.kills, deaths: p.deaths, alive: p.alive,
+      id, name: p.name, color: p.color, level: p.level, weapon: p.weapon, kills: p.kills, deaths: p.deaths, alive: p.alive, away: !!p.away,
     }));
     rows.sort((a, b) => b.level - a.level || b.kills - a.kills || a.deaths - b.deaths);
     return rows;
