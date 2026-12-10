@@ -2,6 +2,7 @@
 // used in the lobby ("Créer une partie") and in the F2 menu.
 import { DEFAULT_SETTINGS, settingsSummary, type GameSettings } from "../shared/settings";
 import { loadPresets, savePreset, deletePreset } from "./history";
+import { MAP_LIST, getMap } from "../shared/map";
 
 export interface Preset { id: string; label: string; desc: string; settings: GameSettings }
 
@@ -32,12 +33,15 @@ export const PRESETS: Preset[] = [
   },
 ];
 
-const same = (a: GameSettings, b: GameSettings) => JSON.stringify({ ...a, maxPlayers: 0, faaah: false }) === JSON.stringify({ ...b, maxPlayers: 0, faaah: false });
+// the map, player count and faaah are chosen apart from the mode: ignored when matching a preset
+const IGNORED = new Set<keyof GameSettings>(["maxPlayers", "faaah", "map"]);
+const same = (a: GameSettings, b: GameSettings) =>
+  (Object.keys(DEFAULT_SETTINGS) as (keyof GameSettings)[]).every((k) => IGNORED.has(k) || a[k] === b[k]);
 
 function allPresets(): (Preset & { mine?: boolean })[] {
   return [
     ...PRESETS,
-    ...loadPresets().map((p) => ({ id: "u:" + p.id, label: p.name, desc: settingsSummary(p.settings), settings: p.settings, mine: true })),
+    ...loadPresets().map((p) => ({ id: "u:" + p.id, label: p.name, desc: settingsSummary(p.settings, false), settings: p.settings, mine: true })),
   ];
 }
 
@@ -46,21 +50,29 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 /**
  * Chips for every preset (built-in, then the player's own with a delete cross), "Perso", and a
  * "save these settings" inline form. `get`/`set` read and write the settings form it drives.
+ * `maps`: also a row of map chips (lobby only: the map is fixed for the life of a room).
  */
 export function mountPresetPicker(root: HTMLElement, opts: {
   get: () => GameSettings;
   set: (s: GameSettings) => void;
   onCustom?: () => void;
+  maps?: boolean;
 }) {
   root.classList.add("preset-picker");
   const render = () => {
     const cur = opts.get();
+    const map = getMap(cur.map);
+    const maps = opts.maps
+      ? `<div class="muted small" style="margin:0 0 4px">Carte</div><div class="chips maps" style="margin-bottom:6px">${MAP_LIST.map((m) =>
+          `<button type="button" data-map="${esc(m.id)}" class="${m.id === map.id ? "on" : ""}" title="${esc(m.desc)}">${esc(m.name)}</button>`).join("")}</div>
+        <p class="muted small pdesc" style="margin:0 0 12px">${esc(map.desc)}</p><div class="muted small" style="margin:0 0 4px">Règles</div>`
+      : "";
     const list = allPresets();
     const match = list.find((p) => same(p.settings, cur));
-    root.innerHTML = `<div class="chips">${list.map((p) => `<span class="chip-wrap${p.mine ? " mine" : ""}"><button type="button" data-p="${esc(p.id)}" class="${match?.id === p.id ? "on" : ""}" title="${esc(p.desc)}">${p.mine ? "★ " : ""}${esc(p.label)}</button>${
+    root.innerHTML = `${maps}<div class="chips">${list.map((p) => `<span class="chip-wrap${p.mine ? " mine" : ""}"><button type="button" data-p="${esc(p.id)}" class="${match?.id === p.id ? "on" : ""}" title="${esc(p.desc)}">${p.mine ? "★ " : ""}${esc(p.label)}</button>${
         p.mine ? `<button type="button" class="del" data-del="${esc(p.id)}" title="Supprimer ce préréglage" aria-label="Supprimer ${esc(p.label)}">×</button>` : ""}</span>`).join("")}<button type="button" data-p="custom" class="${match ? "" : "on"}">Perso</button>
       </div>
-      <p class="muted small pdesc">${esc(match ? match.desc : "Réglages personnalisés : " + settingsSummary(cur))}</p>
+      <p class="muted small pdesc">${esc(match ? match.desc : "Réglages personnalisés : " + settingsSummary(cur, false))}</p>
       <form class="save-preset">
         <input maxlength="24" placeholder="Nom de mon préréglage" aria-label="Nom du préréglage" />
         <button type="submit" class="btn">★ Enregistrer</button>
@@ -70,10 +82,12 @@ export function mountPresetPicker(root: HTMLElement, opts: {
     const t = e.target as HTMLElement;
     const del = t.closest<HTMLElement>("[data-del]");
     if (del) { deletePreset(del.dataset.del!.slice(2)); render(); return; }
+    const mb = t.closest<HTMLElement>("[data-map]");
+    if (mb) { opts.set({ ...opts.get(), map: mb.dataset.map! }); render(); return; }
     const b = t.closest<HTMLElement>("[data-p]");
     if (!b) return;
     const p = allPresets().find((x) => x.id === b.dataset.p);
-    if (p) { const cur = opts.get(); opts.set({ ...p.settings, maxPlayers: cur.maxPlayers, faaah: cur.faaah }); } // keep player count & faaah
+    if (p) { const cur = opts.get(); opts.set({ ...p.settings, maxPlayers: cur.maxPlayers, faaah: cur.faaah, map: cur.map }); } // keep player count, faaah & map
     else opts.onCustom?.();
     render();
   });

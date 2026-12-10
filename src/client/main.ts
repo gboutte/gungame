@@ -144,6 +144,7 @@ const picker = mountPresetPicker($("presets"), {
   get: () => readSettingsForm(createSettings),
   set: setMatchSettings,
   onCustom: () => { ($("settingsDetails") as HTMLDetailsElement).open = true; },
+  maps: true,
 });
 createSettings.addEventListener("change", () => {
   localStorage.setItem(MATCH_KEY, JSON.stringify(readSettingsForm(createSettings)));

@@ -12,7 +12,7 @@ import {
   sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
   REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings,
 } from "../shared/settings";
-import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
+import { getMap, type MapBox, type MapDef, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import { GRENADE_SELF_MULT, GRENADE_WEAPON, grenadeDamage, simulateGrenade } from "../shared/grenade";
 import { FEATURES } from "./features";
@@ -65,10 +65,10 @@ function isNum(n: unknown): n is number {
 }
 
 /** Generous "is this position inside the level geometry?" check (shrunk body). */
-function insideGeometry(x: number, y: number, z: number, h = PLAYER_HEIGHT): boolean {
+function insideGeometry(boxes: readonly MapBox[], x: number, y: number, z: number, h = PLAYER_HEIGHT): boolean {
   const r = PLAYER_RADIUS - 0.12;
   const y0 = y + 0.15, y1 = y + h - 0.15;
-  for (const b of MAP_BOXES) {
+  for (const b of boxes) {
     if (x + r > b.min[0] && x - r < b.max[0] && y1 > b.min[1] && y0 < b.max[1] &&
         z + r > b.min[2] && z - r < b.max[2]) return true;
   }
@@ -76,9 +76,9 @@ function insideGeometry(x: number, y: number, z: number, h = PLAYER_HEIGHT): boo
 }
 
 /** Height of the highest surface under (x, z) that is not above `fromY` + a step. */
-function groundAt(x: number, z: number, fromY: number): number {
+function groundAt(boxes: readonly MapBox[], x: number, z: number, fromY: number): number {
   let y = 0;
-  for (const b of MAP_BOXES) {
+  for (const b of boxes) {
     if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2] && b.max[1] <= fromY + 0.5) y = Math.max(y, b.max[1]);
   }
   return y;
@@ -95,6 +95,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   /** After a movement tuning change, the previous (looser) limits stay valid for a moment. */
   private moveGrace = { until: 0, speed: 0, jumpV: 0 };
   private cfg: GameSettings = DEFAULT_SETTINGS;
+  /** Chosen at creation (`cfg.map`), never changes afterwards: collisions, raycasts, spawns. */
+  private map: MapDef = getMap(DEFAULT_SETTINGS.map);
   /** Grenades in flight: they explode at `at` (server time) at the simulated point. */
   private nades: { owner: string; at: number; pos: [number, number, number]; radius: number; damage: number }[] = [];
   private lastTickAt = Date.now();
@@ -242,6 +244,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private applySettings(s: GameSettings) {
     if (!FEATURES.faaah) s = { ...s, faaah: false };
     this.cfg = s;
+    this.map = getMap(s.map);
     this.mpCache = null;
     this.state.settings = JSON.stringify(s);
     this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder));
@@ -312,7 +315,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   }
 
   private pickSpawn(id: string): SpawnPoint {
-    const points = this.state.dev.closeSpawn ? CLOSE_SPAWN_POINTS : SPAWN_POINTS;
+    const points = this.state.dev.closeSpawn ? this.map.closeSpawns : this.map.spawns;
 
     // Pick among the spawn points farthest from living enemies.
     const enemies: Player[] = [];
@@ -350,10 +353,10 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const up = m.y - p.y;
     const okHoriz = horiz <= maxSpeed * dt * 1.5 + 0.6;
     const okUp = up <= jumpV * dt * 1.3 + STEP_HEIGHT + 0.3;
-    const inBounds = Math.abs(m.x) < 32 && Math.abs(m.z) < 32 && m.y > -1 && m.y < 12;
+    const inBounds = Math.abs(m.x) < this.map.halfX && Math.abs(m.z) < this.map.halfZ && m.y > -1 && m.y < 12;
     const h = p.crouch ? PLAYER_HEIGHT - CROUCH_DROP : PLAYER_HEIGHT;
 
-    if (okHoriz && okUp && inBounds && !insideGeometry(m.x, m.y, m.z, h)) {
+    if (okHoriz && okUp && inBounds && !insideGeometry(this.map.boxes, m.x, m.y, m.z, h)) {
       p.x = m.x; p.y = m.y; p.z = m.z;
     } else {
       client.send("correct", { life: p.life, x: p.x, y: p.y, z: p.z } satisfies CorrectMsg);
@@ -434,7 +437,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       if (len < 1e-6) continue;
       dx /= len; dy /= len; dz /= len;
 
-      const wall = raycastMap(ox, oy, oz, dx, dy, dz, w.range);
+      const wall = raycastMap(ox, oy, oz, dx, dy, dz, w.range, this.map.boxes);
       let best = wall ? wall.dist : w.range;
       let victim: string | null = null;
       let head = false;
@@ -519,7 +522,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         break;
       }
       case "settings": {
-        const s = sanitizeSettings({ ...this.cfg, ...(m.value ?? {}) });
+        const s = sanitizeSettings({ ...this.cfg, ...(m.value ?? {}), map: this.cfg.map }); // the map is fixed
         this.applySettings(s);
         this.restartMatch();
         log(`Paramètres appliqués, partie relancée : ${settingsSummary(s)}`);
@@ -587,9 +590,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     for (let k = 0; k < 12; k++) {
       const a = p.yaw + angle + k * (Math.PI / 6);
       const x = p.x + Math.sin(a) * dist, z = p.z + Math.cos(a) * dist;
-      if (Math.abs(x) > 31 || Math.abs(z) > 31 || insideGeometry(x, p.y, z)) continue;
-      const y = groundAt(x, z, p.y);
-      if (insideGeometry(x, y, z)) continue;
+      if (Math.abs(x) > this.map.halfX - 1 || Math.abs(z) > this.map.halfZ - 1 || insideGeometry(this.map.boxes, x, p.y, z)) continue;
+      const y = groundAt(this.map.boxes, x, z, p.y);
+      if (insideGeometry(this.map.boxes, x, y, z)) continue;
       return { x, y, z, yaw: Math.atan2(p.x - x, p.z - z) };
     }
     return null;
@@ -600,7 +603,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     let n = 0;
     this.state.players.forEach((p) => { if (p.dummy) n++; });
     if (n >= 6) return false;
-    const spot = (owner.alive && this.freeSpotNear(owner, 7, (n % 3 - 1) * 0.35)) || CLOSE_SPAWN_POINTS[n % CLOSE_SPAWN_POINTS.length];
+    const spot = (owner.alive && this.freeSpotNear(owner, 7, (n % 3 - 1) * 0.35)) || this.map.closeSpawns[n % this.map.closeSpawns.length];
     const id = `dummy_${++this.dummyCount}`;
     const p = new Player();
     p.name = `Mannequin ${this.dummyCount}`;
@@ -646,7 +649,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     p.nadeAt = now + (this.state.dev.infiniteAmmo ? 500 : mp.nadeRecharge * 1000);
     if (p.protected) { p.protected = false; r.protectedUntil = 0; }
     const gravity = mp.gravity * mp.nadeGravity;
-    const path = simulateGrenade(o, v, mp.nadeFuse, gravity, mp.nadeBounce);
+    const path = simulateGrenade(o, v, mp.nadeFuse, gravity, mp.nadeBounce, this.map.boxes);
     this.nades.push({ owner: id, at: now + mp.nadeFuse * 1000, pos: path.end, radius: mp.nadeRadius, damage: mp.nadeDamage });
     this.broadcast("nade", {
       id, o, v, fuse: mp.nadeFuse, gravity, bounce: mp.nadeBounce,
@@ -673,7 +676,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         const dx = o.x - x, dy = ty - ey, dz = o.z - z;
         const len = Math.hypot(dx, dy, dz);
         if (len < 1e-3) return true;
-        const wall = raycastMap(x, ey, z, dx / len, dy / len, dz / len, len);
+        const wall = raycastMap(x, ey, z, dx / len, dy / len, dz / len, len, this.map.boxes);
         return !wall;
       });
       if (!visible) return;
@@ -707,7 +710,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     const target = Math.max(now - MAX_LAG_COMPENSATION_MS, Math.min(now, isNum(m.t) ? m.t : now));
     const snap = this.snapshotAt(target);
-    const wall = raycastMap(ox, oy, oz, dx, dy, dz, knife.range);
+    const wall = raycastMap(ox, oy, oz, dx, dy, dz, knife.range, this.map.boxes);
     let best = wall ? wall.dist : knife.range;
     let victim: string | null = null;
     let back = false;
@@ -875,9 +878,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const a = m.at;
     if (id === this.state.ownerId && Array.isArray(a) && a.length === 4 && a.every(isNum)) {
       const [x, y, z, yaw] = a;
-      if (Math.abs(x) < 31.5 && Math.abs(z) < 31.5) {
-        const gy = groundAt(x, z, y);
-        if (!insideGeometry(x, gy, z)) at = { x, y: gy, z, yaw };
+      if (Math.abs(x) < this.map.halfX - 0.5 && Math.abs(z) < this.map.halfZ - 0.5) {
+        const gy = groundAt(this.map.boxes, x, z, y);
+        if (!insideGeometry(this.map.boxes, x, gy, z)) at = { x, y: gy, z, yaw };
       }
     }
     if (this.state.phase === "playing") this.spawn(id, at);

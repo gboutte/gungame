@@ -1,4 +1,5 @@
-// Builds the static arena as a handful of merged, frozen meshes.
+// Builds the selected map as a handful of merged, frozen meshes: arena (boxes + trims + floor),
+// scenery (outside the walls), sky, and at night the baked lamps (fixtures + additive glow).
 import type { Scene } from "@babylonjs/core/scene";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
@@ -12,7 +13,7 @@ import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
-import { MAP_BOXES, MAP_COLORS, type MapBox } from "../shared/map";
+import { getMap, type BoxKind, type LampDef, type MapBox, type MapDef, type SceneryKind } from "../shared/map";
 import { AMBIANCES, type Ambiance } from "./ambiance";
 
 function paint(mesh: Mesh, hex: string, jitter = 0) {
@@ -29,77 +30,59 @@ function paint(mesh: Mesh, hex: string, jitter = 0) {
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
 }
 
-export function buildWorld(scene: Scene, amb: Ambiance = AMBIANCES.day): { arena: Mesh; scenery: Mesh } {
+export function buildWorld(scene: Scene, amb: Ambiance = AMBIANCES.day, map: MapDef = getMap(undefined)): { arena: Mesh; scenery: Mesh } {
   const parts: Mesh[] = [];
   const decor: Mesh[] = [];
+  const theme = map.scenery;
 
-  // Floor as concrete slabs with dark joints (visual only, the physics floor is one box).
-  const tile = 4;
-  const grout = CreateBox("grout", { width: 64, height: 0.2, depth: 64 }, scene);
+  // Floor as slabs with dark joints (visual only, the physics floor is one box).
+  const { tile } = map.floor;
+  const hx = map.halfX, hz = map.halfZ;
+  const grout = CreateBox("grout", { width: hx * 2, height: 0.2, depth: hz * 2 }, scene);
   grout.position.y = -0.13;
-  paint(grout, "#a8977a");
+  paint(grout, map.floor.grout);
   parts.push(grout);
-  for (let x = -32; x < 32; x += tile) {
-    for (let z = -32; z < 32; z += tile) {
-      const m = CreateBox("t", { width: tile - 0.06, height: 0.2, depth: tile - 0.06 }, scene);
-      m.position.set(x + tile / 2, -0.1, z + tile / 2);
-      const even = ((x + z) / tile) % 2 === 0;
-      paint(m, even ? "#e9d9b4" : "#dfcca2", 0.04);
+  for (let x = -hx; x < hx - 1e-6; x += tile) {
+    for (let z = -hz; z < hz - 1e-6; z += tile) {
+      const w = Math.min(tile, hx - x), d = Math.min(tile, hz - z);
+      const m = CreateBox("t", { width: w - 0.06, height: 0.2, depth: d - 0.06 }, scene);
+      m.position.set(x + w / 2, -0.1, z + d / 2);
+      const odd = Math.abs(Math.round((x + z) / tile)) % 2 === 1;
+      paint(m, map.floor.color(x + w / 2, z + d / 2, odd), 0.04);
       parts.push(m);
     }
   }
 
-  for (const b of MAP_BOXES.slice(1)) {
+  const add: Add = (x, y, z, w, h, d, hex, rotY = 0, rotZ = 0) => {
+    const p = CreateBox("d", { width: w, height: h, depth: d }, scene);
+    p.position.set(x, y, z);
+    p.rotation.set(0, rotY, rotZ);
+    paint(p, hex, 0.03);
+    parts.push(p);
+  };
+  for (const b of map.boxes) {
+    if (b.kind === "floor") continue;
     const sx = b.max[0] - b.min[0], sy = b.max[1] - b.min[1], sz = b.max[2] - b.min[2];
     const m = CreateBox("b", { width: sx, height: sy, depth: sz }, scene);
     m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
     paint(m, b.color, 0.06);
     parts.push(m);
-    detail(b, (x, y, z, w, h, d, hex, rotY = 0, rotZ = 0) => {
-      const p = CreateBox("d", { width: w, height: h, depth: d }, scene);
-      p.position.set(x, y, z);
-      p.rotation.set(0, rotY, rotZ);
-      paint(p, hex, 0.03);
-      parts.push(p);
-    });
+    detail(b, add, theme);
     // a darker cap on tall walls/containers gives a nice low-poly silhouette
-    if (sy > 2 && (sx > 1.2 || sz > 1.2)) {
+    if (CAPPED.has(b.kind) && sy > 2 && (sx > 1.2 || sz > 1.2)) {
       const cap = CreateBox("c", { width: sx + 0.12, height: 0.18, depth: sz + 0.12 }, scene);
       cap.position.set(m.position.x, b.max[1] + 0.09, m.position.z);
-      const c = Color3.FromHexString(b.color).scale(0.72);
-      paint(cap, c.toHexString());
+      paint(cap, shade(b.color, theme === "desert" ? 0.86 : 0.72));
       parts.push(cap);
     }
   }
 
-  // Scenery outside the walls: low-poly mountains & trees.
+  // Scenery outside the walls.
   const rand = mulberry32(7);
-  for (let i = 0; i < 26; i++) {
-    const a = (i / 26) * Math.PI * 2 + rand() * 0.2;
-    const r = 70 + rand() * 40;
-    const h = 18 + rand() * 30;
-    const m = CreateCylinder("mtn", { diameterTop: 0, diameterBottom: 30 + rand() * 30, height: h, tessellation: 5 }, scene);
-    m.position.set(Math.cos(a) * r, h / 2 - 1, Math.sin(a) * r);
-    m.rotation.y = rand() * Math.PI;
-    paint(m, ["#7d8fb3", "#8fa1c4", "#6f80a6"][i % 3], 0.08);
-    decor.push(m);
-  }
-  for (let i = 0; i < 40; i++) {
-    const a = rand() * Math.PI * 2;
-    const r = 38 + rand() * 22;
-    const s = 0.8 + rand() * 0.8;
-    const trunk = CreateCylinder("tr", { diameter: 0.5 * s, height: 2 * s, tessellation: 5 }, scene);
-    trunk.position.set(Math.cos(a) * r, s, Math.sin(a) * r);
-    paint(trunk, "#7a5232");
-    const crown = CreateCylinder("cr", { diameterTop: 0, diameterBottom: 3.2 * s, height: 5 * s, tessellation: 6 }, scene);
-    crown.position.set(trunk.position.x, 2 * s + 2.4 * s, trunk.position.z);
-    paint(crown, ["#3f8f5a", "#4fa36a", "#2f7a4c"][i % 3], 0.1);
-    decor.push(trunk, crown);
-  }
-  const ground = CreateBox("g", { width: 400, height: 1, depth: 400 }, scene);
-  ground.position.y = -0.7;
-  paint(ground, "#a7c47a");
-  decor.push(ground);
+  const deco: Deco = (m, hex, jitter = 0) => { paint(m, hex, jitter); decor.push(m); return m; };
+  if (theme === "harbor") harborScenery(scene, map, deco, rand);
+  else if (theme === "desert") desertScenery(scene, map, deco, rand);
+  else hillsScenery(scene, map, deco, rand);
   const land = Color3.FromHexString(amb.land);
   for (const d of decor) {
     const c = d.getVerticesData(VertexBuffer.ColorKind)!;
@@ -125,9 +108,205 @@ export function buildWorld(scene: Scene, amb: Ambiance = AMBIANCES.day): { arena
   const scenery = merge(decor, "scenery");
 
   buildSky(scene, amb);
-  if (amb.lamps) buildLamps(scene, mat);
+  if (amb.lamps && map.lamps.length) {
+    // sodium orange on the docks, warm tungsten elsewhere
+    buildLamps(scene, mat, map.lamps, theme === "harbor" ? new Color3(1, 0.62, 0.3) : new Color3(1, 0.72, 0.38));
+  }
 
   return { arena, scenery };
+}
+
+/** Kinds that get the dark top cap. */
+const CAPPED = new Set<BoxKind>(["wall", "building", "container", "pillar", "block"]);
+
+// -------------------------------------------------------------------- scenery
+type Deco = (m: Mesh, hex: string, jitter?: number) => Mesh;
+
+/** Original arena look: green land, low-poly blue mountains and pine trees. */
+function hillsScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number) {
+  const r0 = Math.max(map.halfX, map.halfZ) + 6;
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + rand() * 0.2;
+    const r = 70 + rand() * 40;
+    const h = 18 + rand() * 30;
+    const m = CreateCylinder("mtn", { diameterTop: 0, diameterBottom: 30 + rand() * 30, height: h, tessellation: 5 }, scene);
+    m.position.set(Math.cos(a) * r, h / 2 - 1, Math.sin(a) * r);
+    m.rotation.y = rand() * Math.PI;
+    deco(m, ["#7d8fb3", "#8fa1c4", "#6f80a6"][i % 3], 0.08);
+  }
+  for (let i = 0; i < 40; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = r0 + rand() * 22;
+    const s = 0.8 + rand() * 0.8;
+    const trunk = CreateCylinder("tr", { diameter: 0.5 * s, height: 2 * s, tessellation: 5 }, scene);
+    trunk.position.set(Math.cos(a) * r, s, Math.sin(a) * r);
+    deco(trunk, "#7a5232");
+    const crown = CreateCylinder("cr", { diameterTop: 0, diameterBottom: 3.2 * s, height: 5 * s, tessellation: 6 }, scene);
+    crown.position.set(trunk.position.x, 2 * s + 2.4 * s, trunk.position.z);
+    deco(crown, ["#3f8f5a", "#4fa36a", "#2f7a4c"][i % 3], 0.1);
+  }
+  const ground = CreateBox("g", { width: 400, height: 1, depth: 400 }, scene);
+  ground.position.y = -0.7;
+  deco(ground, map.land);
+}
+
+const CONTAINER_COLORS = ["#c8552f", "#2f6db5", "#2e8b80", "#d9a032", "#7d3f8c", "#b83a3a", "#3f7f4a", "#8a8f96"];
+
+/** Container terminal: sea to the east with ships, quay cranes, container stacks, city and hills inland. */
+function harborScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number) {
+  const hx = map.halfX, hz = map.halfZ;
+  const boxAt = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, jit = 0.05, rotY = 0) => {
+    const b = CreateBox("hb", { width: w, height: h, depth: d }, scene);
+    b.position.set(x, y + h / 2, z);
+    b.rotation.y = rotY;
+    return deco(b, hex, jit);
+  };
+  boxAt(-200 + hx + 3, -1.2, 0, 400, 1, 400, map.land, 0); // land
+  boxAt(hx + 3 + 200, -2.1, 0, 400, 1, 400, "#2c6684", 0.04); // sea, a metre below the quay
+  boxAt(hx + 1.5, -1.4, 0, 3, 1.4, 400, "#9a9893", 0.02); // outer quay edge
+  // ship-to-shore cranes on the outer quay, booms over the sea
+  for (const [cz, hex] of [[-hz + 8, "#d0402f"], [-2, "#e8e4da"], [hz - 7, "#d0402f"]] as [number, string][]) {
+    const x = hx + 9;
+    for (const dx of [-3, 3]) for (const dz of [-4, 4]) boxAt(x + dx, 0, cz + dz, 0.9, 24, 0.9, hex, 0.02);
+    boxAt(x + 14, 23, cz - 4, 56, 1.6, 1.2, hex, 0.02);
+    boxAt(x + 14, 23, cz + 4, 56, 1.6, 1.2, hex, 0.02);
+    boxAt(x, 17, cz, 7.5, 1.2, 9, hex, 0.02);
+    boxAt(x - 7, 22, cz, 6, 4.5, 9.6, "#d8d5cc", 0.02); // machine house
+    boxAt(x + 3, 19.8, cz, 2.4, 2.2, 2.4, "#3b4b5c", 0.02); // cabin
+  }
+  // ships at berth
+  const ship = (x: number, z: number, len: number, hull: string) => {
+    boxAt(x, -2.5, z, 14, 8, len, hull, 0.03);
+    boxAt(x, 5.5, z, 14.4, 0.5, len, "#c84a3a", 0.02);
+    boxAt(x, 5.5, z + len / 2 - 8, 11, 9, 7, "#ecebe6", 0.02);
+    boxAt(x, 14.5, z + len / 2 - 8, 12, 2.2, 5, "#ecebe6", 0.02);
+    for (let k = -len / 2 + 6; k < len / 2 - 14; k += 6.5) {
+      for (let row = 0; row < 3; row++) boxAt(x - 4.4 + row * 4.4, 6, z + k, 4, 2.6 + (row % 2) * 2.6, 6, CONTAINER_COLORS[Math.floor(rand() * 8)], 0.06);
+    }
+  };
+  ship(hx + 34, -14, 90, "#2a3542");
+  ship(hx + 95, 70, 110, "#6b2b2b");
+  // container stacks behind the other walls (tops visible over them)
+  const stacks = (x0: number, z0: number, alongX: boolean, n: number) => {
+    for (let i = 0; i < n; i++) {
+      const tiers = 1 + Math.floor(rand() * 3.4);
+      for (let t = 0; t < tiers; t++) {
+        const c = CONTAINER_COLORS[Math.floor(rand() * CONTAINER_COLORS.length)];
+        if (alongX) boxAt(x0 + i * 6.6, t * 2.6, z0, 6.1, 2.6, 2.44, c, 0.06);
+        else boxAt(x0, t * 2.6, z0 + i * 6.6, 2.44, 2.6, 6.1, c, 0.06);
+      }
+    }
+  };
+  for (let row = 0; row < 3; row++) {
+    stacks(-hx + 2, hz + 4 + row * 3, true, Math.floor((hx * 2) / 6.6));
+    stacks(-hx + 2, -hz - 4 - row * 3, true, Math.floor((hx * 2) / 6.6));
+    stacks(-hx - 4 - row * 3, -hz + 2, false, Math.floor((hz * 2) / 6.6));
+  }
+  // warehouses and town inland, then hills
+  for (let i = 0; i < 18; i++) {
+    const a = Math.PI * 0.55 + (i / 18) * Math.PI * 0.9 + rand() * 0.05;
+    const r = 75 + rand() * 30;
+    boxAt(Math.cos(a) * r, -0.5, Math.sin(a) * r, 12 + rand() * 18, 8 + rand() * 18, 10 + rand() * 10,
+      ["#9aa3ad", "#b6aa98", "#8c7f74", "#a8b4bb"][i % 4], 0.05, a);
+  }
+  for (let i = 0; i < 16; i++) {
+    const a = Math.PI * 0.5 + (i / 16) * Math.PI + rand() * 0.1;
+    const r = 130 + rand() * 30;
+    const h = 20 + rand() * 25;
+    const m = CreateCylinder("mtn", { diameterTop: 0, diameterBottom: 40 + rand() * 30, height: h, tessellation: 5 }, scene);
+    m.position.set(Math.cos(a) * r, h / 2 - 1, Math.sin(a) * r);
+    m.rotation.y = rand() * Math.PI;
+    deco(m, ["#7d8fb3", "#8fa1c4", "#6f80a6"][i % 3], 0.08);
+  }
+  // lighthouse at the end of the breakwater
+  const lh = CreateCylinder("lh", { diameterTop: 3, diameterBottom: 4.5, height: 20, tessellation: 8 }, scene);
+  lh.position.set(hx + 70, 9, -hz - 50);
+  deco(lh, "#f1eee6");
+  const lt = CreateCylinder("lt", { diameter: 3.4, height: 3, tessellation: 8 }, scene);
+  lt.position.set(hx + 70, 20.5, -hz - 50);
+  deco(lt, "#c84a3a");
+  boxAt(hx + 40, -1.6, -hz - 50, 60, 1.6, 5, "#8f8b83", 0.03);
+}
+
+/** Desert village: sand, more flat-roofed houses beyond the walls, palms, dunes and mesas. */
+function desertScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number) {
+  const hx = map.halfX, hz = map.halfZ;
+  const boxAt = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, jit = 0.05) => {
+    const b = CreateBox("hb", { width: w, height: h, depth: d }, scene);
+    b.position.set(x, y + h / 2, z);
+    return deco(b, hex, jit);
+  };
+  boxAt(0, -1.2, 0, 400, 1, 400, map.land, 0.02);
+  const WALLS = ["#e3c99a", "#d9b98a", "#efe2c8", "#d49b72", "#c9a46e", "#e8d6b4"];
+  // the village goes on beyond the walls: a ring of houses, some tall enough to show over them
+  const ring = (side: "n" | "s" | "e" | "w") => {
+    const alongX = side === "n" || side === "s";
+    const len = alongX ? hx * 2 + 6 : hz * 2 + 6;
+    const sgn = side === "n" || side === "e" ? 1 : -1;
+    for (let u = -len / 2; u < len / 2;) {
+      const w = 5 + rand() * 6, d = 6 + rand() * 6, h = 6 + rand() * 6;
+      const along = u + w / 2;
+      const out = (alongX ? hz : hx) + 1.5 + d / 2 + rand() * 3;
+      const px = alongX ? along : sgn * out, pz = alongX ? sgn * out : along;
+      const c = WALLS[Math.floor(rand() * WALLS.length)];
+      const bw = alongX ? w : d, bd = alongX ? d : w;
+      boxAt(px, 0, pz, bw, h, bd, c);
+      boxAt(px, h, pz, bw + 0.2, 0.45, bd + 0.2, shade(c, 0.85), 0.02); // parapet
+      if (rand() < 0.35) boxAt(px + (rand() - 0.5) * 2, h, pz + (rand() - 0.5) * 2, 2.4, 2.3, 2.4, c); // roof room
+      u += w + 0.4;
+    }
+  };
+  ring("n"); ring("s"); ring("e"); ring("w");
+  // watch tower beyond the north-west corner (landmark)
+  boxAt(-hx - 14, 0, hz + 14, 5, 22, 5, "#d7b98c", 0.02);
+  boxAt(-hx - 14, 22, hz + 14, 6.2, 1, 6.2, "#b9966a", 0.02);
+  boxAt(-hx - 14, 23, hz + 14, 3, 3, 3, "#d7b98c", 0.02);
+  // palms between the houses and the dunes
+  for (let i = 0; i < 34; i++) {
+    const a = rand() * Math.PI * 2;
+    const r = Math.max(hx, hz) + 24 + rand() * 30;
+    palm(scene, deco, Math.cos(a) * r, Math.sin(a) * r, 0.9 + rand() * 0.5, rand);
+  }
+  // dunes, then mesas on the horizon
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2 + rand() * 0.2;
+    const r = 100 + rand() * 40;
+    const d = CreateSphere("dune", { diameter: 34 + rand() * 30, segments: 4 }, scene);
+    d.scaling.y = 0.22 + rand() * 0.15;
+    d.position.set(Math.cos(a) * r, -1, Math.sin(a) * r);
+    deco(d, ["#e2bd83", "#d8ae72", "#e8c995"][i % 3], 0.05);
+  }
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + rand() * 0.4;
+    const r = 155 + rand() * 30;
+    const h = 22 + rand() * 26;
+    const w = 40 + rand() * 40;
+    const m = CreateCylinder("mesa", { diameterTop: w * 0.7, diameterBottom: w, height: h, tessellation: 7 }, scene);
+    m.position.set(Math.cos(a) * r, h / 2 - 1, Math.sin(a) * r);
+    m.rotation.y = rand() * Math.PI;
+    deco(m, ["#c27a4f", "#b56c45", "#cf8c5c"][i % 3], 0.06);
+  }
+}
+
+function palm(scene: Scene, deco: Deco, x: number, z: number, s: number, rand: () => number) {
+  const tilt = (0.08 + rand() * 0.12), dir = rand() * Math.PI * 2;
+  const tx = Math.cos(dir), tz = Math.sin(dir);
+  let px = x, py = 0, pz = z;
+  for (let k = 0; k < 3; k++) {
+    const t = tilt * (k + 1);
+    const seg = CreateCylinder("pt", { diameterTop: 0.36 * s, diameterBottom: 0.5 * s, height: 2.5 * s, tessellation: 5 }, scene);
+    seg.position.set(px + tx * Math.sin(t) * 1.25 * s, py + Math.cos(t) * 1.25 * s, pz + tz * Math.sin(t) * 1.25 * s);
+    seg.rotation.set(tz * t, 0, -tx * t);
+    deco(seg, k % 2 ? "#8a6845" : "#7a5a3a");
+    px += tx * Math.sin(t) * 2.4 * s; pz += tz * Math.sin(t) * 2.4 * s; py += Math.cos(t) * 2.4 * s;
+  }
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI * 2 + rand() * 0.3;
+    const leaf = CreateBox("pl", { width: 3.4 * s, height: 0.08, depth: 0.7 * s }, scene);
+    leaf.position.set(px + Math.cos(a) * 1.5 * s, py - 0.35 * s, pz + Math.sin(a) * 1.5 * s);
+    leaf.rotation.set(0, -a, -0.45);
+    deco(leaf, ["#4f8a3a", "#5f9a44", "#3f7a32"][k % 3], 0.08);
+  }
 }
 
 // ------------------------------------------------------------------------- sky
@@ -183,12 +362,11 @@ function buildSky(scene: Scene, amb: Ambiance) {
 }
 
 // ---------------------------------------------------------------------- lamps
-// Night only. Wall lamps on the outer walls, all baked: the fixtures join the lit world material,
-// the light itself is additive quads (bulb glow, wall wash, floor pool) merged into one mesh.
-function buildLamps(scene: Scene, worldMat: StandardMaterial) {
+// Night only. Wall lamps placed by the map, all baked: the fixtures are one mesh with the lit world
+// material, the light itself is additive quads (bulb glow, wall wash, floor pool) merged into one mesh.
+function buildLamps(scene: Scene, worldMat: StandardMaterial, lamps: readonly LampDef[], warm: Color3) {
   const fixtures: Mesh[] = [];
   const light: Mesh[] = [];
-  const warm = new Color3(1, 0.72, 0.38);
   const quad = (w: number, h: number, at: Vector3, normal: Vector3, k: number) => {
     const p = CreatePlane("l", { width: w, height: h, sideOrientation: Mesh.DOUBLESIDE }, scene);
     p.position = at;
@@ -196,40 +374,39 @@ function buildLamps(scene: Scene, worldMat: StandardMaterial) {
     paint(p, warm.scale(k).toHexString());
     light.push(p);
   };
-  const Y = 4.4;
-  for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-    for (const u of [-24, -8, 8, 24]) {
-      const n = new Vector3(nx, 0, nz);
-      const t = new Vector3(nz, 0, nx); // along the wall
-      const wall = n.scale(-32); // inner face
-      const base = wall.add(t.scale(u));
-      const box = (w: number, h: number, d: number, out: number, y: number, hex: string) => {
-        const b = CreateBox("lf", { width: nx ? d : w, height: h, depth: nx ? w : d }, scene);
-        b.position = base.add(n.scale(out)).add(new Vector3(0, y, 0));
-        paint(b, hex);
-        fixtures.push(b);
-      };
-      box(0.34, 0.5, 0.06, 0.03, Y + 0.05, "#2d2f35"); // wall plate
-      box(0.08, 0.08, 0.5, 0.28, Y + 0.2, "#2d2f35"); // arm
-      box(0.56, 0.14, 0.42, 0.55, Y + 0.18, "#3a3d44"); // shade
-      const bulb = base.add(n.scale(0.55)).add(new Vector3(0, Y + 0.06, 0));
-      // bulb face + crossed glow quads
-      const b = CreatePlane("bulb", { width: 0.46, height: 0.34 }, scene);
-      b.position = bulb.clone();
-      b.rotation.x = -Math.PI / 2; // facing down
-      b.rotation.y = nx ? Math.PI / 2 : 0;
-      paint(b, "#fff2d6");
-      light.push(b);
-      quad(1.8, 1.8, bulb, n, 0.85);
-      quad(1.8, 1.8, bulb, t, 0.6);
-      // wall wash and floor pool
-      quad(6, 7, base.add(n.scale(0.04)).add(new Vector3(0, Y - 0.6, 0)), n, 0.42);
-      const pool = CreatePlane("pool", { size: 9 }, scene);
-      pool.position = base.add(n.scale(3)).add(new Vector3(0, 0.02, 0));
-      pool.rotation.x = Math.PI / 2;
-      paint(pool, warm.scale(0.5).toHexString());
-      light.push(pool);
-    }
+  for (const L of lamps) {
+    const { nx, nz } = L, Y = L.y;
+    const n = new Vector3(nx, 0, nz);
+    const t = new Vector3(nz, 0, nx); // along the wall
+    const base = new Vector3(L.x, 0, L.z); // on the wall face
+    const box = (w: number, h: number, d: number, out: number, y: number, hex: string) => {
+      const b = CreateBox("lf", { width: nx ? d : w, height: h, depth: nx ? w : d }, scene);
+      b.position = base.add(n.scale(out)).add(new Vector3(0, y, 0));
+      paint(b, hex);
+      fixtures.push(b);
+    };
+    box(0.34, 0.5, 0.06, 0.03, Y + 0.05, "#2d2f35"); // wall plate
+    box(0.08, 0.08, 0.5, 0.28, Y + 0.2, "#2d2f35"); // arm
+    box(0.56, 0.14, 0.42, 0.55, Y + 0.18, "#3a3d44"); // shade
+    const bulb = base.add(n.scale(0.55)).add(new Vector3(0, Y + 0.06, 0));
+    // bulb face + crossed glow quads
+    const b = CreatePlane("bulb", { width: 0.46, height: 0.34 }, scene);
+    b.position = bulb.clone();
+    b.rotation.x = -Math.PI / 2; // facing down
+    b.rotation.y = nx ? Math.PI / 2 : 0;
+    paint(b, "#fff2d6");
+    light.push(b);
+    quad(1.8, 1.8, bulb, n, 0.85);
+    quad(1.8, 1.8, bulb, t, 0.6);
+    // wall wash and floor pool
+    const top = Y + (Y >= 4.4 ? 2.9 : 1), bottom = Math.max(0.1, Y - 4.1); // low lamps: stay on the wall
+    quad(6, top - bottom, base.add(n.scale(0.04)).add(new Vector3(0, (top + bottom) / 2, 0)), n, 0.42);
+    const size = L.pool ?? 9;
+    const pool = CreatePlane("pool", { size }, scene);
+    pool.position = base.add(n.scale(size / 3)).add(new Vector3(0, 0.02, 0));
+    pool.rotation.x = Math.PI / 2;
+    paint(pool, warm.scale(0.5).toHexString());
+    light.push(pool);
   }
   const fx = Mesh.MergeMeshes(fixtures, true, true, undefined, false, false)!;
   fx.material = worldMat;
@@ -263,8 +440,9 @@ function buildLamps(scene: Scene, worldMat: StandardMaterial) {
 }
 
 // ------------------------------------------------------------------- box details
-// Purely visual trims added around a collision box. They hug its faces (protruding a few cm at most),
-// so what you see is what you collide with and what stops bullets.
+// Purely visual trims added around a collision box, chosen by its kind (and the map's theme).
+// They hug its faces (protruding a few cm at most), so what you see is what you collide with and
+// what stops bullets.
 type Add = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, rotY?: number, rotZ?: number) => void;
 
 const shade = (hex: string, k: number) => {
@@ -272,92 +450,150 @@ const shade = (hex: string, k: number) => {
   return new Color3(Math.min(1, c.r * k), Math.min(1, c.g * k), Math.min(1, c.b * k)).toHexString();
 };
 
-function detail(b: MapBox, add: Add) {
+function detail(b: MapBox, add: Add, theme: SceneryKind) {
   const [x0, y0, z0] = b.min, [x1, y1, z1] = b.max;
   const sx = x1 - x0, sy = y1 - y0, sz = z1 - z0;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
-  const C = MAP_COLORS;
   const P = 0.03; // protrusion
+  const along = sx >= sz ? "x" : "z";
+  const L = along === "x" ? sx : sz, T = along === "x" ? sz : sx;
+  /** Strip on both long faces at position u along the box. */
+  const onLongFaces = (u: number, y: number, w: number, h: number, depth: number, hex: string) => {
+    for (const side of [-1, 1]) {
+      if (along === "x") add(cx + u, y, cz + side * (T / 2 + depth / 2), w, h, depth, hex);
+      else add(cx + side * (T / 2 + depth / 2), y, cz + u, depth, h, w, hex);
+    }
+  };
 
-  if (C.containers.includes(b.color)) {
-    // corrugated long sides, dark frame, lock bars on the doors
-    const along = sx >= sz ? "x" : "z";
-    const L = along === "x" ? sx : sz, T = along === "x" ? sz : sx;
-    const rib = shade(b.color, 0.82);
-    for (let u = -L / 2 + 0.35; u <= L / 2 - 0.3; u += 0.36) {
-      for (const side of [-1, 1]) {
-        if (along === "x") add(cx + u, cy, cz + side * (T / 2 + P / 2), 0.13, sy - 0.24, P, rib);
-        else add(cx + side * (T / 2 + P / 2), cy, cz + u, P, sy - 0.24, 0.13, rib);
+  switch (b.kind) {
+    case "container": {
+      // corrugated long sides, dark frame, lock bars on the doors
+      const rib = shade(b.color, 0.82);
+      for (let u = -L / 2 + 0.35; u <= L / 2 - 0.3; u += 0.36) onLongFaces(u, cy, 0.13, sy - 0.24, P, rib);
+      const frame = shade(b.color, 0.55);
+      add(cx, y1 - 0.06, cz, sx + 2 * P, 0.12, sz + 2 * P, frame);
+      add(cx, y0 + 0.06, cz, sx + 2 * P, 0.12, sz + 2 * P, frame);
+      for (const end of [-1, 1]) {
+        for (const k of [-0.25, -0.08, 0.08, 0.25]) {
+          if (along === "x") add(cx + end * (L / 2 + P / 2), cy, cz + k * T, P, sy - 0.3, 0.05, "#3a3d42");
+          else add(cx + k * T, cy, cz + end * (L / 2 + P / 2), 0.05, sy - 0.3, P, "#3a3d42");
+        }
       }
+      return;
     }
-    const frame = shade(b.color, 0.55);
-    add(cx, y1 - 0.06, cz, sx + 2 * P, 0.12, sz + 2 * P, frame);
-    add(cx, y0 + 0.06, cz, sx + 2 * P, 0.12, sz + 2 * P, frame);
-    for (const end of [-1, 1]) {
-      for (const k of [-0.25, -0.08, 0.08, 0.25]) {
-        if (along === "x") add(cx + end * (L / 2 + P / 2), cy, cz + k * T, P, sy - 0.3, 0.05, "#3a3d42");
-        else add(cx + k * T, cy, cz + end * (L / 2 + P / 2), 0.05, sy - 0.3, P, "#3a3d42");
+    case "crate": {
+      // plank frame on every edge + a diagonal brace on the sides
+      const e = 0.09, fr = shade(b.color, 0.72);
+      for (const yy of [y0 + e / 2, y1 - e / 2]) {
+        for (const zz of [z0 + e / 2 - P, z1 - e / 2 + P]) add(cx, yy, zz, sx + 2 * P, e, e, fr);
+        for (const xx of [x0 + e / 2 - P, x1 - e / 2 + P]) add(xx, yy, cz, e, e, sz + 2 * P, fr);
       }
+      for (const xx of [x0 + e / 2 - P, x1 - e / 2 + P]) for (const zz of [z0 + e / 2 - P, z1 - e / 2 + P]) add(xx, cy, zz, e, sy, e, fr);
+      const diag = (len: number, h: number) => Math.hypot(len, h);
+      const ang = (len: number, h: number) => Math.atan2(h, len);
+      add(cx, cy, z1 + P / 2, diag(sx - 2 * e, sy - 2 * e), e * 0.8, P, fr, 0, ang(sx - 2 * e, sy - 2 * e));
+      add(cx, cy, z0 - P / 2, diag(sx - 2 * e, sy - 2 * e), e * 0.8, P, fr, 0, -ang(sx - 2 * e, sy - 2 * e));
+      add(x1 + P / 2, cy, cz, diag(sz - 2 * e, sy - 2 * e), e * 0.8, P, fr, Math.PI / 2, ang(sz - 2 * e, sy - 2 * e));
+      add(x0 - P / 2, cy, cz, diag(sz - 2 * e, sy - 2 * e), e * 0.8, P, fr, Math.PI / 2, -ang(sz - 2 * e, sy - 2 * e));
+      return;
     }
-    return;
-  }
-
-  if (b.color === C.crate || b.color === C.crateDark) {
-    // plank frame on every edge + a diagonal brace on the sides
-    const e = 0.09, fr = shade(b.color, 0.72);
-    for (const yy of [y0 + e / 2, y1 - e / 2]) {
-      for (const zz of [z0 + e / 2 - P, z1 - e / 2 + P]) add(cx, yy, zz, sx + 2 * P, e, e, fr);
-      for (const xx of [x0 + e / 2 - P, x1 - e / 2 + P]) add(xx, yy, cz, e, e, sz + 2 * P, fr);
-    }
-    for (const xx of [x0 + e / 2 - P, x1 - e / 2 + P]) for (const zz of [z0 + e / 2 - P, z1 - e / 2 + P]) add(xx, cy, zz, e, sy, e, fr);
-    const diag = (len: number, h: number) => Math.hypot(len, h);
-    const ang = (len: number, h: number) => Math.atan2(h, len);
-    add(cx, cy, z1 + P / 2, diag(sx - 2 * e, sy - 2 * e), e * 0.8, P, fr, 0, ang(sx - 2 * e, sy - 2 * e));
-    add(cx, cy, z0 - P / 2, diag(sx - 2 * e, sy - 2 * e), e * 0.8, P, fr, 0, -ang(sx - 2 * e, sy - 2 * e));
-    add(x1 + P / 2, cy, cz, diag(sz - 2 * e, sy - 2 * e), e * 0.8, P, fr, Math.PI / 2, ang(sz - 2 * e, sy - 2 * e));
-    add(x0 - P / 2, cy, cz, diag(sz - 2 * e, sy - 2 * e), e * 0.8, P, fr, Math.PI / 2, -ang(sz - 2 * e, sy - 2 * e));
-    return;
-  }
-
-  if (b.color === C.outer || b.color === C.building) {
-    // skirting + pilasters along the long faces
-    const dark = shade(b.color, 0.7);
-    add(cx, y0 + 0.17, cz, sx + 2 * P, 0.34, sz + 2 * P, dark);
-    const along = sx >= sz ? "x" : "z";
-    const L = along === "x" ? sx : sz, T = along === "x" ? sz : sx;
-    const step = b.color === C.outer ? 8 : 2.75;
-    const pil = shade(b.color, 0.88);
-    for (let u = -L / 2 + step / 2; u < L / 2; u += step) {
-      for (const side of [-1, 1]) {
-        if (along === "x") add(cx + u, cy, cz + side * (T / 2 + 0.04), 0.45, sy, 0.08, pil);
-        else add(cx + side * (T / 2 + 0.04), cy, cz + u, 0.08, sy, 0.45, pil);
+    case "wall":
+    case "building": {
+      if (theme === "desert") {
+        // lime plaster: darker base band, light cornice on top, small dark windows high on long walls
+        add(cx, y0 + 0.25, cz, sx + 2 * P, 0.5, sz + 2 * P, shade(b.color, 0.8));
+        add(cx, y1 - 0.12, cz, sx + 0.1, 0.24, sz + 0.1, shade(b.color, 1.08));
+        if (sy >= 4 && T >= 1.5 && L >= 4) {
+          for (let u = -L / 2 + 2.4; u <= L / 2 - 2.4; u += 4.2) {
+            onLongFaces(u, y0 + 3.3, 0.7, 0.9, 0.04, "#4a3b30");
+            onLongFaces(u, y0 + 2.8, 0.9, 0.08, 0.07, shade(b.color, 1.1)); // sill
+          }
+        }
+        return;
       }
+      if (theme === "harbor") {
+        // brick warehouse / concrete fence: dark skirting, panel joints, a light band near the top
+        add(cx, y0 + 0.2, cz, sx + 2 * P, 0.4, sz + 2 * P, shade(b.color, 0.65));
+        const step = b.kind === "wall" ? 4 : 3;
+        for (let u = -L / 2 + step; u < L / 2 - 0.5; u += step) onLongFaces(u, cy, 0.08, sy, 0.03, shade(b.color, 0.7));
+        if (sy > 3) onLongFaces(0, y1 - 0.6, L, 0.18, 0.03, shade(b.color, 1.18));
+        return;
+      }
+      // skirting + pilasters along the long faces
+      add(cx, y0 + 0.17, cz, sx + 2 * P, 0.34, sz + 2 * P, shade(b.color, 0.7));
+      const step = b.kind === "wall" ? 8 : 2.75;
+      const pil = shade(b.color, 0.88);
+      for (let u = -L / 2 + step / 2; u < L / 2; u += step) onLongFaces(u, cy, 0.45, sy, 0.08, pil);
+      return;
     }
-    return;
-  }
-
-  if (b.color === C.platform || b.color === C.stairs) {
-    // light nosing on the top edges: steps and ledges read clearly
-    const nose = shade(b.color, 1.22), w = 0.08;
-    add(cx, y1 + 0.005, z0 + w / 2, sx, 0.02, w, nose);
-    add(cx, y1 + 0.005, z1 - w / 2, sx, 0.02, w, nose);
-    add(x0 + w / 2, y1 + 0.005, cz, w, 0.02, sz, nose);
-    add(x1 - w / 2, y1 + 0.005, cz, w, 0.02, sz, nose);
-    if (b.color === C.platform) add(cx, y0 + 0.15, cz, sx + 2 * P, 0.3, sz + 2 * P, shade(b.color, 0.7));
-    return;
-  }
-
-  if (b.color === C.pillar) {
-    const d = shade(b.color, 0.7);
-    add(cx, y0 + 0.2, cz, sx + 0.16, 0.4, sz + 0.16, d);
-    add(cx, y1 - 0.15, cz, sx + 0.16, 0.3, sz + 0.16, d);
-    return;
-  }
-
-  if (b.color === C.cover) {
-    // painted concrete barrier: dark foot, light rounded-looking top
-    add(cx, y0 + 0.08, cz, sx + 2 * P, 0.16, sz + 2 * P, "#5b5750");
-    add(cx, y1 - 0.04, cz, sx + 2 * P, 0.08, sz + 2 * P, shade(b.color, 1.15));
+    case "platform":
+    case "stairs": {
+      // light nosing on the top edges: steps and ledges read clearly
+      const nose = shade(b.color, 1.22), w = 0.08;
+      add(cx, y1 + 0.005, z0 + w / 2, sx, 0.02, w, nose);
+      add(cx, y1 + 0.005, z1 - w / 2, sx, 0.02, w, nose);
+      add(x0 + w / 2, y1 + 0.005, cz, w, 0.02, sz, nose);
+      add(x1 - w / 2, y1 + 0.005, cz, w, 0.02, sz, nose);
+      if (b.kind === "platform") {
+        if (y0 > 0.5) add(cx, y0 + 0.08, cz, sx + 2 * P, 0.16, sz + 2 * P, shade(b.color, 0.7)); // slab edge (gallery)
+        else add(cx, y0 + 0.15, cz, sx + 2 * P, 0.3, sz + 2 * P, shade(b.color, 0.7));
+      }
+      return;
+    }
+    case "pillar": {
+      const d = shade(b.color, 0.7);
+      add(cx, y0 + 0.2, cz, sx + 0.16, 0.4, sz + 0.16, d);
+      add(cx, y1 - 0.15, cz, sx + 0.16, 0.3, sz + 0.16, d);
+      return;
+    }
+    case "cover": {
+      // painted concrete barrier: dark foot, light rounded-looking top
+      add(cx, y0 + 0.08, cz, sx + 2 * P, 0.16, sz + 2 * P, "#5b5750");
+      add(cx, y1 - 0.04, cz, sx + 2 * P, 0.08, sz + 2 * P, shade(b.color, 1.15));
+      return;
+    }
+    case "rail": {
+      // steel parapet: light top bar, posts every metre or so, kick plate
+      add(cx, y1 - 0.04, cz, sx + 0.06, 0.08, sz + 0.06, shade(b.color, 1.25));
+      add(cx, y0 + 0.08, cz, sx + 2 * P, 0.16, sz + 2 * P, shade(b.color, 0.6));
+      const n = Math.max(1, Math.round(L / 1.2));
+      for (let i = 0; i <= n; i++) {
+        const u = -L / 2 + (i * L) / n;
+        if (along === "x") add(cx + u, cy, cz, 0.07, sy, T + 0.06, shade(b.color, 0.7));
+        else add(cx, cy, cz + u, T + 0.06, sy, 0.07, shade(b.color, 0.7));
+      }
+      return;
+    }
+    case "arch": {
+      // lintel over a passage: darker soffit, light frame bands, a keystone
+      add(cx, y0 + 0.05, cz, sx + 2 * P, 0.1, sz + 2 * P, shade(b.color, 0.72));
+      add(cx, y1 - 0.1, cz, sx + 0.1, 0.2, sz + 0.1, shade(b.color, 1.08));
+      onLongFaces(0, cy, 0.5, sy * 0.8, 0.05, shade(b.color, 0.9));
+      return;
+    }
+    case "door": {
+      // wooden door: vertical boards, frame, iron studs
+      const fr = shade(b.color, 0.65);
+      const w = along === "x" ? sx : sz;
+      for (let u = -w / 2 + 0.22; u < w / 2 - 0.1; u += 0.22) onLongFaces(u, cy, 0.03, sy - 0.1, 0.02, shade(b.color, 0.8));
+      onLongFaces(0, y1 - 0.05, w + 0.12, 0.1, 0.04, fr);
+      onLongFaces(-w / 2 - 0.03, cy, 0.1, sy, 0.04, fr);
+      onLongFaces(w / 2 + 0.03, cy, 0.1, sy, 0.04, fr);
+      onLongFaces(0, y0 + sy * 0.3, w - 0.1, 0.06, 0.03, "#3b3a38");
+      onLongFaces(0, y0 + sy * 0.72, w - 0.1, 0.06, 0.03, "#3b3a38");
+      onLongFaces(w * 0.32, y0 + 1.05, 0.08, 0.12, 0.05, "#c9a24a"); // handle
+      return;
+    }
+    case "roof": {
+      // awning or flat roof slab: darker edge band and stripes on top
+      add(cx, y0 + 0.03, cz, sx + 0.04, 0.06, sz + 0.04, shade(b.color, 0.7));
+      for (let u = -L / 2 + 0.5; u < L / 2 - 0.2; u += 1) {
+        if (along === "x") add(cx + u, y1 + 0.004, cz, 0.45, 0.01, T, shade(b.color, 1.15));
+        else add(cx, y1 + 0.004, cz + u, T, 0.01, 0.45, shade(b.color, 1.15));
+      }
+      return;
+    }
+    default:
   }
 }
 
