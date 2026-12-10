@@ -1,6 +1,8 @@
 // Dev-only art direction lab (not built for production): http://localhost:5173/lab.html
 //   ?           : all weapons, old box models vs asset models, side view
 //   ?fps=<id>   : first-person framing of one weapon (hold right click to aim)
+//   ?chars      : remote players (see the options below)
+//   ?anims      : every clip of the character pack, frozen at &t=; &clip=<name> shows one clip over time
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
@@ -13,16 +15,17 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3, Matrix } from "@babylonjs/core/Maths/math.vector";
 import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
+import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { WEAPONS } from "../shared/weapons";
 import { buildWeaponMesh, modelStyle } from "./models";
 import { ViewModel } from "./viewmodel";
-import { Avatar } from "./avatar";
+import { Avatar, preloadCharacters } from "./avatar";
 import { Fx } from "./fx";
 import { buildWorld } from "./world";
 import { pickAmbiance, applyAmbiance } from "./ambiance";
 import { createPostFx } from "./postfx";
 import { SPAWN_POINTS } from "../shared/map";
-import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP } from "../shared/constants";
+import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP, CROUCH_DROP } from "../shared/constants";
 
 const canvas = document.getElementById("c") as HTMLCanvasElement;
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: true });
@@ -78,53 +81,111 @@ if (params.has("scene")) {
     fx.update(0.016);
     scene.render();
   });
+} else if (params.has("anims")) {
+  // every clip of the character pack, frozen at &t=<0..1> of its length (side view with &yaw)
+  const cam = new ArcRotateCamera("cam", -Math.PI / 2, 1.45, 16, new Vector3(0, 2, 2), scene);
+  cam.attachControl(canvas, true);
+  const ground = CreateGround("g", { width: 40, height: 40 }, scene);
+  const gm = new StandardMaterial("gm", scene); gm.diffuseColor = new Color3(0.55, 0.55, 0.5); ground.material = gm;
+  const labels = document.getElementById("labels")!;
+  preloadCharacters(scene).then((c) => {
+    const clip = params.get("clip");
+    const names = clip ? Array.from({ length: 9 }, () => clip) : c.animationGroups.map((g) => g.name);
+    names.forEach((name, i) => {
+      const frac = clip ? i / 8 : Number(params.get("t") ?? 0.5);
+      const inst = c.instantiateModelsToScene((n) => `${i}_${n}`, false, { doNotInstantiate: true });
+      const root = new TransformNode("r" + i, scene);
+      for (const n of inst.rootNodes) n.parent = root;
+      const col = i % 9, row = Math.floor(i / 9);
+      root.position.set((col - 4) * 1.5, row ? 2.6 : 0, row * 6);
+      root.rotation.y = Math.PI + Number(params.get("yaw") ?? 0);
+      for (const g of inst.animationGroups) {
+        if (g.name === `${i}_${name}`) { g.start(false, 1, g.from, g.to); g.goToFrame(g.from + (g.to - g.from) * frac); g.pause(); }
+        else g.stop();
+      }
+      const el = document.createElement("div"); el.textContent = clip ? frac.toFixed(2) : name; labels.append(el);
+      tags.push({ el, p: root.position.add(new Vector3(0, -0.15, 0)) });
+    });
+  });
+  const tags: { el: HTMLElement; p: Vector3 }[] = [];
+  engine.runRenderLoop(() => {
+    scene.render();
+    const vp = cam.viewport.toGlobal(engine.getRenderWidth(), engine.getRenderHeight());
+    for (const t of tags) {
+      const s = Vector3.Project(t.p, Matrix.Identity(), scene.getTransformMatrix(), vp);
+      t.el.style.left = `${s.x}px`; t.el.style.top = `${s.y}px`;
+    }
+  });
 } else if (params.has("chars")) {
-  // remote players: animations, tint, gun in hand, hitbox wireframes
-  const cam = new ArcRotateCamera("cam", -Math.PI / 2 + 0.35, 1.3, 7.5, new Vector3(0, 1, 0), scene);
+  // remote players: animations, outfits, tint, gun in hand, hitbox wireframes
+  //   default  : states row (idle, walk, sprint, crouch, crouch walk, shooting, protected, dead)
+  //   &weapons : idle pose with each of the 10 weapons
+  //   &prot    : spawn protection bubble (steady, toggling on/off, crouched) + leader crown
+  //   &side    : side view; &yaw= &pitch= : aim; &hitbox : hitbox wireframes; &stairs; &leader
+  const side = params.has("side");
+  const cam = new ArcRotateCamera("cam", -Math.PI / 2 + (side ? 0 : 0.35), 1.3, Number(params.get("dist") ?? 9.5), new Vector3(0, 1, 0), scene);
   cam.attachControl(canvas, true);
   const ground = CreateGround("g", { width: 40, height: 40 }, scene);
   const gm = new StandardMaterial("gm", scene); gm.diffuseColor = new Color3(0.55, 0.55, 0.5); ground.material = gm;
   const wire = new StandardMaterial("wire", scene); wire.wireframe = true; wire.emissiveColor = new Color3(1, 0.2, 0.2); wire.disableLighting = true;
-  const states: { moving: boolean; alive: boolean; prot: boolean; label: string }[] = [
-    { moving: false, alive: true, prot: false, label: "Idle" }, { moving: true, alive: true, prot: false, label: "Course" },
-    { moving: false, alive: true, prot: false, label: "Tir" }, { moving: false, alive: true, prot: true, label: "Protégé" },
-    { moving: false, alive: false, prot: false, label: "Mort" },
+  type St = { label: string; speed?: number; alive?: boolean; prot?: boolean | "toggle"; crouch?: boolean; shoot?: boolean; level?: number; leader?: boolean };
+  const walk = Avatar.walkSpeed;
+  let states: St[] = [
+    { label: "Idle" }, { label: "Marche", speed: walk }, { label: "Sprint", speed: walk * 1.4 },
+    { label: "Accroupi", crouch: true }, { label: "Accroupi marche", crouch: true, speed: walk / 2 },
+    { label: "Tir", shoot: true }, { label: "Protégé", prot: true }, { label: "Mort", alive: false },
   ];
-  const levels = [0, 4, 3, 7, 6];
+  if (params.has("weapons")) states = WEAPONS.map((w, i) => ({ label: w.name, level: i }));
+  if (params.has("prot")) states = [
+    { label: "Protégé", prot: true }, { label: "On / off", prot: "toggle" }, { label: "Accroupi", prot: true, crouch: true },
+    { label: "Marche", prot: true, speed: walk }, { label: "Leader", leader: true },
+  ];
+  if (params.has("leader")) states[0].leader = true;
+  const only = params.get("only")?.split(",");
+  if (only) states = states.filter((st) => only.includes(st.label));
+  const n = states.length;
+  const DX = n > 8 ? 1.25 : 1.6;
   const avs = states.map((st, i) => {
     const a = new Avatar(scene, "lab" + i, st.label, i, weaponMat);
-    a.setWeapon(levels[i]);
-    const x = (i - 2) * 1.6;
+    a.setWeapon(st.level ?? [0, 4, 3, 7, 6, 2, 5, 9][i % 8]);
+    if (st.leader) a.setLeader(true);
+    const x = (i - (n - 1) / 2) * DX;
     const y0 = params.has("stairs") ? i * 0.9 : 0;
     const body = CreateBox("hb", { width: BODY_HALF_WIDTH * 2, height: BODY_TOP, depth: BODY_HALF_WIDTH * 2 }, scene);
-    body.position.set(x, y0 + BODY_TOP / 2, 0); body.material = wire;
+    body.material = wire;
     const head = CreateBox("hh", { width: HEAD_HALF_WIDTH * 2, height: HEAD_TOP - BODY_TOP, depth: HEAD_HALF_WIDTH * 2 }, scene);
-    head.position.set(x, y0 + (HEAD_TOP + BODY_TOP) / 2, 0); head.material = wire;
+    head.material = wire;
     body.isVisible = head.isVisible = params.has("hitbox");
-    return { a, st, x, y0 };
+    return { a, st, x, y0, body, head, z: 0 };
   });
   const pitch = Number(params.get("pitch") ?? 0);
+  const yaw = Math.PI + (side ? -Math.PI / 2 : 0) + Number(params.get("yaw") ?? 0);
   setTimeout(() => {
     const out: Record<string, unknown> = {};
-    for (const m of scene.meshes) if (m.name.startsWith("weapon_")) {
-      m.computeWorldMatrix(true);
-      const b = m.getBoundingInfo().boundingBox;
-      out[m.name] = { size: b.extendSizeWorld.scale(2).asArray().map((v) => +v.toFixed(3)), c: b.centerWorld.asArray().map((v) => +v.toFixed(2)), abs: m.absoluteScaling.asArray().map((v) => +v.toFixed(4)), en: m.isEnabled(), vis: m.isVisible };
-    }
-    for (const n of scene.transformNodes) if (n.name.endsWith("Index1.R") || n.name.endsWith("Head") && n.name.startsWith("lab0")) {
-      const r = scene.getTransformNodeByName("p_lab0")!;
-      const inv = r.computeWorldMatrix(true).clone().invert();
-      const av = avs[0].a;
-      out.muzzleLocal = Vector3.TransformCoordinates(av.muzzle.getAbsolutePosition(), inv).asArray().map((v) => +v.toFixed(2));
-      if (n.name.startsWith("lab0")) out[n.name] = Vector3.TransformCoordinates(n.getAbsolutePosition(), inv).asArray().map((v) => +v.toFixed(2));
+    for (const { a, st } of avs) {
+      const r = a.root.computeWorldMatrix(true).clone().invert();
+      const head = scene.transformNodes.find((t) => t.name === `${a.id}_Head`);
+      out[st.label] = { speed: +a.speed.toFixed(2), sprint: a.sprinting, headBone: head ? +Vector3.TransformCoordinates(head.getAbsolutePosition(), r).y.toFixed(2) : null };
     }
     const pre = document.createElement("pre"); pre.id = "dbg"; pre.textContent = JSON.stringify(out); document.body.append(pre);
-  }, 1500);
+  }, 3000);
+  let t = 0;
   engine.runRenderLoop(() => {
-    const dt = engine.getDeltaTime() / 1000;
-    for (const { a, st, x, y0 } of avs) {
-      if (st.label === "Tir" && Math.random() < dt * 4) a.fired();
-      a.update(dt, { t: 0, x, y: y0, z: 0, yaw: Math.PI + Number(params.get("yaw") ?? 0), pitch }, st.moving, st.alive, st.prot);
+    const dt = Math.min(0.1, engine.getDeltaTime() / 1000 || 0.016);
+    t += dt;
+    for (const o of avs) {
+      const { a, st, x, y0, body, head } = o;
+      if (st.shoot && Math.random() < dt * 4) a.fired();
+      // treadmill: walks towards the camera over 3 m, then jumps back (seen as a teleport)
+      if (st.speed) { o.z -= st.speed * dt; if (o.z < -1.5) o.z += 3; }
+      const fx = side ? -o.z : 0, fz = side ? 0 : o.z; // along the facing direction
+      const crouch = !!st.crouch;
+      const prot = st.prot === "toggle" ? t % 2 < 1.2 : !!st.prot;
+      a.update(dt, { t: 0, x: x + fx, y: y0, z: fz + 1, yaw, pitch }, !!st.speed, st.alive ?? true, prot, crouch);
+      const drop = crouch ? CROUCH_DROP : 0;
+      body.scaling.y = (BODY_TOP - drop) / BODY_TOP;
+      body.position.set(x + fx, y0 + (BODY_TOP - drop) / 2, fz + 1);
+      head.position.set(x + fx, y0 + (HEAD_TOP + BODY_TOP) / 2 - drop, fz + 1);
     }
     scene.render();
   });

@@ -1040,6 +1040,7 @@ export class Game {
     if (moveChanged) {
       this.moveMods = (cfg.lowGravity ? 1 : 0) + (cfg.fast ? 2 : 0);
       this.moveParams = applyModifiers(this.baseMove, cfg);
+      Avatar.walkSpeed = this.moveParams.walkSpeed; // remote players above it are shown sprinting
     }
     let fx = 0, fz = 0;
     if (control) {
