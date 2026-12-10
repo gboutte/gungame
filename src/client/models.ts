@@ -183,7 +183,34 @@ function colorize(mesh: Mesh, c: Color3) {
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
 }
 
+// One hidden source mesh per (weapon, scale, style) and per scene. Weapons change at every kill, so what
+// callers get is a clone sharing the source's geometry: no vertex buffers are built during a fight.
+const sources = new WeakMap<Scene, Map<string, Mesh>>();
+
 export function buildWeaponMesh(scene: Scene, level: number, material: Material, scale = 1): Mesh {
+  let cache = sources.get(scene);
+  if (!cache) sources.set(scene, (cache = new Map()));
+  const key = `${level}|${scale}|${modelStyle.assets}`;
+  let src = cache.get(key);
+  if (!src) {
+    src = createWeaponMesh(scene, level, material, scale);
+    src.setEnabled(false);
+    cache.set(key, src);
+  }
+  const m = src.clone(src.name);
+  m.material = material;
+  m.setEnabled(true);
+  return m;
+}
+
+/** Builds every weapon once, so the first kill of a match does not pay for it. */
+export function prewarmWeapons(scene: Scene, material: Material, scales: number[]) {
+  for (let level = 0; level < WEAPONS.length; level++) {
+    for (const s of scales) buildWeaponMesh(scene, level, material, s).dispose();
+  }
+}
+
+function createWeaponMesh(scene: Scene, level: number, material: Material, scale: number): Mesh {
   const w = WEAPONS[level];
   const a = modelStyle.assets ? asset(w.id) : undefined;
   if (a) {

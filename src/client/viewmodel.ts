@@ -56,6 +56,7 @@ export class ViewModel {
   private holder: TransformNode;
   private gun: Mesh | null = null;
   private arms: Mesh | null = null;
+  private armsCache = new Map<string, Mesh>(); // per weapon and cuff colour, built once
   private cuff = Color3.FromHexString("#4a6b3a");
   level = -1;
   private kick = 0;
@@ -87,7 +88,10 @@ export class ViewModel {
 
   /** Gloved hands and sleeves holding the current gun (gun frame: +Z forward, origin at the grip). */
   private buildArms(id: string) {
-    this.arms?.dispose();
+    this.arms?.setEnabled(false);
+    const key = `${id}|${this.cuff.toHexString()}`;
+    const cached = this.armsCache.get(key);
+    if (cached) { cached.setEnabled(true); this.arms = cached; return; }
     const sc = this.scene;
     const parts: Mesh[] = [];
     // right hand wrapped around the grip
@@ -121,6 +125,7 @@ export class ViewModel {
     m.parent = this.holder;
     m.renderingGroupId = 1;
     m.isPickable = false;
+    this.armsCache.set(key, m);
     this.arms = m;
   }
 

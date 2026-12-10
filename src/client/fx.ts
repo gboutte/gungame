@@ -14,7 +14,7 @@ import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 
 interface Particle { m: InstancedMesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; spin: number }
-interface Tracer { m: Mesh; from: Vector3; dir: Vector3; len: number; d: number }
+interface Tracer { m: InstancedMesh; from: Vector3; dir: Vector3; len: number; d: number }
 interface Decal { m: InstancedMesh; life: number }
 interface Flash { m: Mesh; life: number }
 
@@ -67,14 +67,18 @@ export class Fx {
   private sparkBase: Mesh;
   private casingBase: Mesh;
   private holeBase: Mesh;
-  private tracerMat: StandardMaterial;
+  private tracerBase: Mesh;
   private flashMat: StandardMaterial;
   private flashLight: PointLight;
   private lightLife = 0;
   private tmp = new Vector3();
 
   constructor(private scene: Scene) {
-    this.tracerMat = emissive(scene, "tracer", new Color3(1, 0.86, 0.5));
+    // tracers are instances of one hidden box: one draw call for all of them
+    this.tracerBase = CreateBox("tr", { size: 1 }, scene);
+    this.tracerBase.material = emissive(scene, "tracer", new Color3(1, 0.86, 0.5));
+    this.tracerBase.isPickable = false;
+    this.tracerBase.isVisible = false;
 
     // muzzle flash: a 4-point star with a hot core
     const star = glowTexture(scene, "flashTex", (ctx, s) => {
@@ -147,8 +151,7 @@ export class Fx {
     let t = this.tracers.find((x) => x.d >= x.len);
     if (!t) {
       if (this.tracers.length > 60) return;
-      const m = CreateBox("tr", { size: 1 }, this.scene);
-      m.material = this.tracerMat;
+      const m = this.tracerBase.createInstance("tri");
       m.isPickable = false;
       t = { m, from: new Vector3(), dir: new Vector3(), len: 0, d: 0 };
       this.tracers.push(t);
@@ -166,7 +169,7 @@ export class Fx {
     const tail = Math.max(0, Math.min(t.d, t.len));
     const segLen = Math.max(0.01, head - tail);
     t.m.scaling.set(0.012, 0.012, segLen);
-    t.from.addToRef(t.dir.scale((head + tail) / 2), t.m.position);
+    t.dir.scaleToRef((head + tail) / 2, t.m.position).addInPlace(t.from);
     t.m.position.addToRef(t.dir, this.tmp);
     t.m.lookAt(this.tmp);
   }

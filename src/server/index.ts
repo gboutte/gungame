@@ -45,6 +45,8 @@ const server = defineServer({
     app.get("/healthz", (_req, res) => { res.send("ok"); });
 
     if (fs.existsSync(path.join(clientDir, "index.html"))) {
+      // Vite puts a content hash in every file name under /assets: they can be cached for good.
+      app.use("/assets", express.static(path.join(clientDir, "assets"), { maxAge: "1y", immutable: true, index: false }));
       app.use(express.static(clientDir, { maxAge: "1h", index: false }));
       app.get(/^\/(?!api|matchmake).*/, (_req, res) => {
         res.sendFile(path.join(clientDir, "index.html"));
