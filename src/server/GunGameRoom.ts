@@ -14,12 +14,13 @@ import {
 } from "../shared/settings";
 import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
+import { GRENADE_SELF_MULT, GRENADE_WEAPON, grenadeDamage, simulateGrenade } from "../shared/grenade";
 import {
   DEFAULT_MOVE, MOVE_KEYS, MOVE_LIMITS, applyModifiers, clampMoveParam, jumpVelocity, maxHorizSpeed, type MoveParams,
 } from "../shared/movement";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
-  SpawnMsg, CorrectMsg, MeleeMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg,
+  SpawnMsg, CorrectMsg, MeleeMsg, ThrowMsg, NadeMsg, BoomMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg,
 } from "../shared/protocol";
 
 interface Runtime {
@@ -83,6 +84,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   /** After a movement tuning change, the previous (looser) limits stay valid for a moment. */
   private moveGrace = { until: 0, speed: 0, jumpV: 0 };
   private cfg: GameSettings = DEFAULT_SETTINGS;
+  /** Grenades in flight: they explode at `at` (server time) at the simulated point. */
+  private nades: { owner: string; at: number; pos: [number, number, number]; radius: number; damage: number }[] = [];
   private lastTickAt = Date.now();
 
   private listingName = "";
@@ -103,6 +106,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.onMessage("input", (client, msg: InputMsg) => this.handleInput(client, msg));
     this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
     this.onMessage("melee", (client, msg: MeleeMsg) => this.handleMelee(client, msg));
+    this.onMessage("throw", (client, msg: ThrowMsg) => this.handleThrow(client, msg));
     this.onMessage("reload", (client) => this.handleReload(client));
     this.onMessage("dev", (client, msg: DevAction) => this.handleDev(client, msg));
     this.onMessage("ping", (client, c: number) => {
@@ -171,6 +175,14 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, crouch: p.crouch }); });
     this.history.push({ t: now, pos });
     while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift();
+
+    if (this.nades.length) {
+      const due = this.nades.filter((n) => n.at <= now);
+      if (due.length) {
+        this.nades = this.nades.filter((n) => n.at > now);
+        for (const n of due) this.explode(n);
+      }
+    }
 
     if (this.state.phase === "ended") {
       if (now >= this.state.restartAt) this.restartMatch();
@@ -242,6 +254,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   }
 
   private restartMatch() {
+    this.nades = [];
     this.state.phase = "playing";
     this.state.winner = "";
     if (this.cfg.ladder === "random") this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder("random"));
@@ -263,6 +276,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     p.x = pick.x; p.y = pick.y; p.z = pick.z; p.yaw = pick.yaw; p.pitch = 0;
     p.crouch = false;
+    p.nadeAt = 0; // a fresh grenade at each spawn
     p.hp = this.cfg.maxHp;
     p.alive = true;
     p.protected = !p.dummy && this.cfg.spawnProtectionSec > 0;
@@ -571,6 +585,64 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     return best?.pos;
   }
 
+  /** Grenade throw: validated, then simulated here; the explosion point is authoritative. */
+  private handleThrow(client: Client, m: ThrowMsg) {
+    const id = client.sessionId;
+    const p = this.state.players.get(id);
+    const r = this.rt.get(id);
+    if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    if (!Array.isArray(m.o) || !Array.isArray(m.v) || !m.o.every(isNum) || !m.v.every(isNum)) return;
+    const now = Date.now();
+    if (p.nadeAt && now < p.nadeAt - 300) return; // not recharged (small tolerance for clock jitter)
+    const mp = this.moveParams();
+    let o = m.o as [number, number, number];
+    const eyeY = p.y + EYE_HEIGHT - (p.crouch ? CROUCH_DROP : 0);
+    if (Math.hypot(o[0] - p.x, o[1] - eyeY, o[2] - p.z) > 1.6) o = [p.x, eyeY, p.z];
+    let v = m.v as [number, number, number];
+    const maxV = mp.nadeSpeed + maxHorizSpeed(mp) * 0.5 + jumpVelocity(mp) * 0.5 + 3;
+    const vl = Math.hypot(...v);
+    if (vl > maxV) v = v.map((c) => (c / vl) * maxV) as [number, number, number];
+
+    p.nadeAt = now + mp.nadeRecharge * 1000;
+    if (p.protected) { p.protected = false; r.protectedUntil = 0; }
+    const path = simulateGrenade(o, v, mp.nadeFuse, mp.gravity, mp.nadeBounce);
+    this.nades.push({ owner: id, at: now + mp.nadeFuse * 1000, pos: path.end, radius: mp.nadeRadius, damage: mp.nadeDamage });
+    this.broadcast("nade", {
+      id, o, v, fuse: mp.nadeFuse, gravity: mp.gravity, bounce: mp.nadeBounce,
+    } satisfies NadeMsg, { except: client });
+  }
+
+  private explode(n: { owner: string; pos: [number, number, number]; radius: number; damage: number }) {
+    const [x, y, z] = n.pos;
+    this.broadcast("boom", { id: n.owner, x, y, z, r: n.radius } satisfies BoomMsg);
+    if (this.state.phase !== "playing" || !this.state.players.get(n.owner)) return;
+    const hits: [string, number][] = [];
+    this.state.players.forEach((o, oid) => {
+      if (!o.alive || o.protected) return;
+      const top = o.crouch ? PLAYER_HEIGHT - CROUCH_DROP : PLAYER_HEIGHT;
+      // distance to the closest point of the player's body
+      const cx = Math.max(o.x - PLAYER_RADIUS, Math.min(x, o.x + PLAYER_RADIUS));
+      const cy = Math.max(o.y, Math.min(y, o.y + top));
+      const cz = Math.max(o.z - PLAYER_RADIUS, Math.min(z, o.z + PLAYER_RADIUS));
+      const d = Math.hypot(cx - x, cy - y, cz - z);
+      if (d >= n.radius) return;
+      // walls block the blast: at least one of feet / chest / head must be visible from the explosion
+      const ey = y + 0.15;
+      const visible = [o.y + 0.3, o.y + top * 0.55, o.y + top - 0.15].some((ty) => {
+        const dx = o.x - x, dy = ty - ey, dz = o.z - z;
+        const len = Math.hypot(dx, dy, dz);
+        if (len < 1e-3) return true;
+        const wall = raycastMap(x, ey, z, dx / len, dy / len, dz / len, len);
+        return !wall;
+      });
+      if (!visible) return;
+      let dmg = grenadeDamage(d, n.radius, n.damage);
+      if (oid === n.owner) dmg *= GRENADE_SELF_MULT;
+      if (dmg >= 1) hits.push([oid, Math.round(dmg)]);
+    });
+    for (const [vid, dmg] of hits) this.applyDamage(n.owner, vid, dmg, false, x, z, false, GRENADE_WEAPON);
+  }
+
   /** Quick knife attack (V): available with any weapon, one-shot in the back. */
   private handleMelee(client: Client, m: MeleeMsg) {
     const id = client.sessionId;
@@ -636,6 +708,19 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.clients.getById(victimId)?.send("damaged", { by: killerId, dmg, fromX, fromZ } satisfies DamagedMsg);
 
     if (!kill) return;
+
+    if (killerId === victimId) {
+      // suicide (own grenade): a death, no kill, no weapon lost
+      victim.alive = false;
+      victim.deaths++;
+      const sr = this.rt.get(victimId);
+      if (sr) sr.respawnAt = Date.now() + Math.max(500, this.cfg.respawnSec * 1000);
+      this.broadcast("kill", {
+        killer: killerId, victim: victimId, weapon: weaponOverride ?? killer.weapon, head: false,
+        killerName: killer.name, victimName: victim.name, killerOnLast: false, demoted: false,
+      } satisfies KillMsg);
+      return;
+    }
 
     const weapon = weaponOverride ?? killer.weapon;
     const wasLast = killer.level >= this.lastLevel;

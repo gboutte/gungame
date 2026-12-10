@@ -24,6 +24,12 @@ export interface MoveParams {
   crouchSpread: number;  // spread multiplier while crouched
   airSpread: number;     // spread multiplier in the air
   sprintFov: number;     // degrees added to the FOV while sprinting
+  nadeFuse: number;      // s, grenade fuse from the throw
+  nadeRadius: number;    // m, blast radius
+  nadeDamage: number;    // damage at the center (linear falloff)
+  nadeSpeed: number;     // m/s, throw speed
+  nadeBounce: number;    // 0..1, bounciness
+  nadeRecharge: number;  // s, before the next grenade
 }
 
 export const DEFAULT_MOVE: MoveParams = {
@@ -44,14 +50,21 @@ export const DEFAULT_MOVE: MoveParams = {
   crouchSpread: 0.7,
   airSpread: 2,
   sprintFov: 8,
+  nadeFuse: 2,
+  nadeRadius: 5,
+  nadeDamage: 120,
+  nadeSpeed: 16,
+  nadeBounce: 0.4,
+  nadeRecharge: 15,
 };
 
-export type MoveGroup = "move" | "jump" | "slide" | "aim";
+export type MoveGroup = "move" | "jump" | "slide" | "aim" | "nade";
 export const MOVE_GROUPS: { id: MoveGroup; label: string }[] = [
   { id: "move", label: "Déplacement" },
   { id: "jump", label: "Saut et gravité" },
   { id: "slide", label: "Glissade" },
   { id: "aim", label: "Tir en mouvement et caméra" },
+  { id: "nade", label: "Grenade" },
 ];
 
 /** Editable range of each parameter (F2 menu), also enforced by the server. */
@@ -73,6 +86,12 @@ export const MOVE_LIMITS: Record<keyof MoveParams, { min: number; max: number; s
   crouchSpread: { min: 0.3, max: 1, step: 0.05, label: "Dispersion accroupi (×)", group: "aim" },
   airSpread: { min: 1, max: 4, step: 0.25, label: "Dispersion en l'air (×)", group: "aim" },
   sprintFov: { min: 0, max: 20, step: 1, label: "FOV en plus au sprint (°)", group: "aim" },
+  nadeFuse: { min: 0.5, max: 4, step: 0.1, label: "Délai d'explosion (s)", group: "nade" },
+  nadeRadius: { min: 2, max: 10, step: 0.5, label: "Rayon (m)", group: "nade" },
+  nadeDamage: { min: 20, max: 250, step: 5, label: "Dégâts au centre", group: "nade" },
+  nadeSpeed: { min: 6, max: 30, step: 1, label: "Force du lancer (m/s)", group: "nade" },
+  nadeBounce: { min: 0, max: 0.8, step: 0.05, label: "Rebond", group: "nade" },
+  nadeRecharge: { min: 2, max: 60, step: 1, label: "Recharge (s)", group: "nade" },
 };
 
 export const MOVE_KEYS = Object.keys(DEFAULT_MOVE) as (keyof MoveParams)[];

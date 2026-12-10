@@ -129,6 +129,15 @@ export class Sfx {
     this.noiseBurst(dest, this.ctx!.currentTime, 0.03, 3500, 4, "bandpass");
   }
 
+  /** Grenade explosion (placeholder sound). */
+  explosion(gain = 1, pan = 0) {
+    const dest = this.out(0.9 * gain, pan);
+    if (!dest) return;
+    const t = this.ctx!.currentTime;
+    this.noiseBurst(dest, t, 0.7, 500, 0.8);
+    this.tone(dest, t, 0.5, 120, 30, "triangle", 1);
+  }
+
   jumpLand() {
     const dest = this.out(0.15, 0);
     if (!dest) return;

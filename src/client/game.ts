@@ -23,7 +23,7 @@ import {
   DEFAULT_MOVE, MOVE_KEYS, applyModifiers, newMoveState, resetMoveState, stepMove, type MoveParams, type MoveState,
 } from "../shared/movement";
 import type {
-  InputMsg, ShootMsg, MeleeMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
+  InputMsg, ShootMsg, MeleeMsg, ThrowMsg, NadeMsg, BoomMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
   ProgressMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
@@ -33,12 +33,14 @@ import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
+import { Grenades } from "./grenades";
+import { simulateGrenade, throwVelocity } from "../shared/grenade";
 import { DevMenu } from "./devmenu";
 
 export interface Settings { sens: number; volume: number; fov: number }
 
 interface PlayerView {
-  name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean;
+  name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean; nadeAt: number;
   hp: number; level: number; weapon: number; progress: number;
   kills: number; deaths: number; alive: boolean; protected: boolean; life: number;
   dummy: boolean; god: boolean;
@@ -73,6 +75,10 @@ export class Game {
   private meleePressed = false;
   private meleeUntil = 0; // quick knife attack in progress (no shooting)
   private meleeReadyAt = 0;
+  private nades!: Grenades;
+  private nadeHeld = false; // G held: aiming a throw (preview shown)
+  private nadeRelease = false; // G released: throw this frame
+  private nadeLockUntil = 0; // local guard until the server confirms the recharge
   private backstabAt = -1e9;
   private crouchPressed = false;
   private keyboardLocked = false;
@@ -155,6 +161,7 @@ export class Game {
     this.debug = new DebugOverlay(this.engine, scene, room);
     this.devMenu = new DevMenu(room, () => this.toggleDevMenu());
     this.fx = new Fx(scene);
+    this.nades = new Grenades(scene, this.fx);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
 
     this.bindInput();
@@ -215,7 +222,10 @@ export class Game {
     this.on(document, "mousedown", (e) => {
       if (!this.locked) return;
       if (e.button === 0) { this.mouseDown = true; }
-      if (e.button === 2) this.aimDown = true;
+      if (e.button === 2) {
+        if (this.nadeHeld) this.nadeHeld = false; // right click cancels the throw
+        else this.aimDown = true;
+      }
       if (e.button === 1) { e.preventDefault(); this.meleePressed = true; }
     });
     this.on(document, "mouseup", (e) => {
@@ -232,6 +242,7 @@ export class Game {
       if (!e.repeat) {
         if (e.code === "Space") this.jumpPressed = true;
         if (e.code === "KeyV") this.meleePressed = true;
+        if (e.code === "KeyG") this.nadeHeld = true;
         if (this.isCrouchKey(e.code)) this.crouchPressed = true;
       }
       this.keys.add(e.code);
@@ -240,6 +251,7 @@ export class Game {
     this.on(document, "keyup", (e) => {
       if (e.code === "Tab") { e.preventDefault(); this.showScores = false; }
       this.keys.delete(e.code);
+      if (e.code === "KeyG" && this.nadeHeld) { this.nadeHeld = false; this.nadeRelease = true; }
     });
     this.on(this.canvas, "click", () => { if (!this.locked) this.lock(); });
   }
@@ -373,6 +385,18 @@ export class Game {
       this.hud.toast(`${m.progress} / ${m.needed}`, "Encore un kill pour l'arme suivante");
     });
     room.onMessage("shot", (m: ShotFxMsg) => this.remoteShot(m));
+    room.onMessage("nade", (m: NadeMsg) => this.nades.spawn(m.id, m.o, m.v, m.fuse, m.gravity, m.bounce));
+    room.onMessage("boom", (m: BoomMsg) => {
+      this.nades.explode(m.id, m.x, m.y, m.z, m.r);
+      const dx = m.x - this.body.x, dz = m.z - this.body.z;
+      const dist = Math.hypot(dx, m.y - this.body.y, dz);
+      this.sfx.explosion(1 / (1 + dist * 0.08), Math.sin(Math.atan2(dx, dz) - this.yaw) * 0.8);
+      if (dist < m.r * 2.5 && this.isAlive()) { // camera kick
+        const k = 1 - dist / (m.r * 2.5);
+        this.recoilAccum += 0.05 * k;
+        this.pitch -= 0.05 * k;
+      }
+    });
     room.onMessage("win", () => this.sfx.win());
     room.onMessage("devlog", (m: DevLogMsg) => this.hud.devlog(m.by, m.text));
     room.onMessage("restart", () => this.hud.toast("Nouvelle partie !", "Bonne chance"));
@@ -483,6 +507,40 @@ export class Game {
   /** Eye height above the feet, lowered smoothly when crouching. */
   private eyeHeight() {
     return EYE_HEIGHT - this.eyeDrop;
+  }
+
+  /** ms before our next grenade (0 = ready). */
+  private grenadeReadyIn(now: number, nadeAt: number) {
+    return Math.max(0, nadeAt - this.serverNow(), this.nadeLockUntil - now);
+  }
+
+  /** Grenade release point and velocity for the current view. */
+  private throwParams(): { o: [number, number, number]; v: [number, number, number] } {
+    const d = this.viewDir(this.pitch, this.yaw);
+    const o: [number, number, number] = [this.body.x, this.body.y + this.eyeHeight(), this.body.z];
+    const v = throwVelocity([d.x, d.y, d.z], [this.body.vx, this.body.vy, this.body.vz], this.moveParams.nadeSpeed);
+    return { o, v };
+  }
+
+  /** G held: trajectory preview; G released: throw (right click cancels). */
+  private handleGrenade(now: number, control: boolean, nadeAt: number) {
+    const ready = this.grenadeReadyIn(now, nadeAt) <= 0;
+    if (!control || !ready) this.nadeHeld = false;
+    const mp = this.moveParams;
+    if (this.nadeHeld) {
+      const { o, v } = this.throwParams();
+      this.nades.setPreview(simulateGrenade(o, v, mp.nadeFuse, mp.gravity, mp.nadeBounce));
+    } else {
+      this.nades.setPreview(null);
+    }
+    if (!this.nadeRelease) return;
+    this.nadeRelease = false;
+    if (!control || !ready) return;
+    const { o, v } = this.throwParams();
+    this.room.send("throw", { life: this.life, o, v } satisfies ThrowMsg);
+    this.nades.spawn(this.room.sessionId, o, v, mp.nadeFuse, mp.gravity, mp.nadeBounce);
+    this.nadeLockUntil = now + 1000;
+    this.vm.fire(0);
   }
 
   /** Quick knife attack (V / middle click), whatever the current weapon. */
@@ -673,7 +731,8 @@ export class Game {
 
     // --- shooting
     this.handleQuickMelee(now, control);
-    this.handleShooting(now, control && now >= this.meleeUntil);
+    this.handleGrenade(now, control, me.nadeAt);
+    this.handleShooting(now, control && now >= this.meleeUntil && !this.nadeHeld);
 
     // --- network: send our position
     if (alive && now - this.lastInputAt >= INPUT_RATE_MS) {
@@ -705,6 +764,7 @@ export class Game {
     });
 
     this.fx.update(dt);
+    this.nades.update(dt);
     const scoped = aiming && w.id === "sniper" && this.vm.aim > 0.9;
     this.vm.update(dt, Math.hypot(this.body.vx, this.body.vz) > 1, this.body.onGround, aiming, scoped || !alive);
 
@@ -713,6 +773,7 @@ export class Game {
     this.hud.setLadder([...state.ladder], this.level, me.progress, cfg.killsPerWeapon);
     this.hud.setTimer(state.endsAt && state.phase === "playing" ? Math.max(0, state.endsAt - this.serverNow()) : -1);
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
+    this.hud.setGrenade(Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000));
     this.hud.setScope(scoped);
     this.hud.setProtected(alive && me.protected);
     const spread = this.currentSpread(w);
@@ -806,6 +867,7 @@ export class Game {
   dispose() {
     this.disposers.forEach((d) => d());
     this.debug.dispose();
+    this.nades.dispose();
     this.devMenu.dispose();
     if (document.pointerLockElement) document.exitPointerLock();
     for (const a of this.avatars.values()) a.dispose();

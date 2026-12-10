@@ -1,4 +1,5 @@
 // DOM HUD. Writes only when values change, to keep layout work out of the frame loop.
+import { GRENADE_WEAPON } from "../shared/grenade";
 import { WEAPONS } from "../shared/weapons";
 import { PLAYER_COLORS } from "../shared/constants";
 
@@ -15,7 +16,7 @@ export class Hud {
     hud: $("hud"), crosshair: $("crosshair"), hitmarker: $("hitmarker"), scope: $("scope"),
     vignette: $("vignette"), dmgDir: $("dmgDir"), killfeed: $("killfeed"), toast: $("toast"),
     ladder: $("ladder"), timer: $("timer"), hpFill: $("hpFill"), hpText: $("hpText"), weaponName: $("weaponName"),
-    ammoText: $("ammoText"), protected: $("protected"), deathScreen: $("deathScreen"),
+    ammoText: $("ammoText"), nadeText: $("nadeText"), protected: $("protected"), deathScreen: $("deathScreen"),
     deathBy: $("deathBy"), respawnIn: $("respawnIn"), scoreboard: $("scoreboard"), sbBody: $("sbBody"),
     endScreen: $("endScreen"), winnerName: $("winnerName"), podium: $("podium"), restartIn: $("restartIn"),
   };
@@ -76,6 +77,13 @@ export class Hud {
     this.el.ammoText.classList.toggle("low", mag > 0 && !reloading && ammo <= Math.ceil(mag * 0.25));
   }
 
+  /** secondsLeft = 0: grenade ready. */
+  setGrenade(secondsLeft: number) {
+    if (!this.changed("nade", secondsLeft)) return;
+    this.el.nadeText.textContent = secondsLeft <= 0 ? "Grenade prête (G)" : `Grenade : ${secondsLeft} s`;
+    this.el.nadeText.classList.toggle("ready", secondsLeft <= 0);
+  }
+
   setSpread(px: number) {
     const v = Math.round(px);
     if (!this.changed("spread", v)) return;
@@ -118,7 +126,7 @@ export class Hud {
   killfeed(killer: string, victim: string, weapon: number, head: boolean, involvesMe: boolean) {
     const row = document.createElement("div");
     row.className = "kf" + (involvesMe ? " me" : "");
-    row.innerHTML = `<span>${esc(killer)}</span><span class="w">[${esc(WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
+    row.innerHTML = `<span>${esc(killer)}</span><span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
     this.el.killfeed.prepend(row);
     while (this.el.killfeed.children.length > 5) this.el.killfeed.lastChild?.remove();
     setTimeout(() => row.remove(), 6000);

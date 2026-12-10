@@ -44,6 +44,24 @@ export interface ShotFxMsg {
 /** server -> shooter */
 export interface HitConfirmMsg { victim: string; dmg: number; head: boolean; kill: boolean; backstab?: boolean }
 
+/** client -> server: grenade throw */
+export interface ThrowMsg {
+  life: number;
+  o: [number, number, number]; // release point (eyes)
+  v: [number, number, number]; // initial velocity
+}
+
+/** server -> others: a grenade was thrown (clients replay the same deterministic trajectory) */
+export interface NadeMsg {
+  id: string; // thrower
+  o: [number, number, number];
+  v: [number, number, number];
+  fuse: number; gravity: number; bounce: number;
+}
+
+/** server -> all: a grenade exploded */
+export interface BoomMsg { id: string; x: number; y: number; z: number; r: number }
+
 /** client -> server: quick knife attack (V), whatever the current weapon */
 export interface MeleeMsg {
   life: number;

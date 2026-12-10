@@ -175,6 +175,8 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 #weaponName { font-size: 15px; color: var(--muted); }
 #ammoText { font-size: 34px; font-variant-numeric: tabular-nums; }
 #ammoText.low { color: var(--accent2); }
+#nadeText { font-size: 13px; color: var(--muted); }
+#nadeText.ready { color: var(--text); }
 
 #protected { position: absolute; left: 50%; bottom: 90px; transform: translateX(-50%); color: #7fd3ff; font-size: 15px; }
 
