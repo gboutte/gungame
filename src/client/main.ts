@@ -6,7 +6,8 @@ import { Sfx } from "./audio";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const endpoint = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:2567` : location.origin;
+const devPort = import.meta.env.VITE_SERVER_PORT ?? "2567";
+const endpoint = import.meta.env.DEV ? `${location.protocol}//${location.hostname}:${devPort}` : location.origin;
 const client = new Client(endpoint);
 const sfx = new Sfx();
 

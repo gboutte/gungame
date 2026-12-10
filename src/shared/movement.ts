@@ -1,0 +1,205 @@
+// Player movement: tunable parameters + the per-frame movement step (walk, sprint, crouch, slide, jump).
+// Shared so the client (prediction) and the server (validation thresholds) always agree on the numbers.
+import { PLAYER_HEIGHT, CROUCH_DROP, COYOTE_TIME, JUMP_BUFFER } from "./constants";
+import { stepBody, collidesAt, type Body } from "./physics";
+import type { MapBox } from "./map";
+import { MAP_BOXES } from "./map";
+
+export interface MoveParams {
+  walkSpeed: number;     // m/s
+  sprintMult: number;    // sprint speed = walkSpeed * sprintMult
+  crouchSpeed: number;   // m/s
+  groundAccel: number;   // m/s² towards the wished velocity (also the ground friction)
+  airControl: number;    // fraction of groundAccel available in the air
+  gravity: number;       // m/s²
+  jumpHeight: number;    // m
+  slideBoost: number;    // slide start speed = sprint speed * slideBoost
+  slideTime: number;     // s, speed decays to crouchSpeed over this time
+  slideCooldown: number; // s, between two slide starts
+}
+
+export const DEFAULT_MOVE: MoveParams = {
+  walkSpeed: 7,
+  sprintMult: 1.4,
+  crouchSpeed: 3.5,
+  groundAccel: 80,
+  airControl: 0.6,
+  gravity: 30,
+  jumpHeight: 1.3,
+  slideBoost: 1.3,
+  slideTime: 0.7,
+  slideCooldown: 1,
+};
+
+/** Editable range of each parameter (F2 menu), also enforced by the server. */
+export const MOVE_LIMITS: Record<keyof MoveParams, { min: number; max: number; step: number; label: string }> = {
+  walkSpeed: { min: 4, max: 12, step: 0.5, label: "Vitesse de marche (m/s)" },
+  sprintMult: { min: 1, max: 2, step: 0.05, label: "Sprint (× marche)" },
+  crouchSpeed: { min: 1.5, max: 6, step: 0.5, label: "Vitesse accroupi (m/s)" },
+  groundAccel: { min: 20, max: 150, step: 5, label: "Accélération au sol" },
+  airControl: { min: 0, max: 1, step: 0.05, label: "Contrôle en l'air" },
+  gravity: { min: 10, max: 50, step: 1, label: "Gravité" },
+  jumpHeight: { min: 0.6, max: 2.5, step: 0.1, label: "Hauteur de saut (m)" },
+  slideBoost: { min: 1, max: 1.8, step: 0.05, label: "Boost de glissade (× sprint)" },
+  slideTime: { min: 0.3, max: 1.5, step: 0.05, label: "Durée de glissade (s)" },
+  slideCooldown: { min: 0, max: 3, step: 0.1, label: "Attente entre glissades (s)" },
+};
+
+export const MOVE_KEYS = Object.keys(DEFAULT_MOVE) as (keyof MoveParams)[];
+
+export function clampMoveParam(key: keyof MoveParams, v: number): number {
+  const l = MOVE_LIMITS[key];
+  if (!Number.isFinite(v)) return DEFAULT_MOVE[key];
+  return Math.max(l.min, Math.min(l.max, v));
+}
+
+export function jumpVelocity(p: MoveParams): number {
+  return Math.sqrt(2 * p.gravity * p.jumpHeight);
+}
+
+/** Highest horizontal speed reachable with these parameters (slide start). */
+export function maxHorizSpeed(p: MoveParams): number {
+  const sprint = p.walkSpeed * p.sprintMult;
+  return Math.max(p.walkSpeed, sprint, sprint * p.slideBoost);
+}
+
+// ------------------------------------------------------------------ state
+
+export interface MoveState extends Body {
+  crouching: boolean;
+  sprinting: boolean;
+  slideT: number;        // >0 while sliding: time left
+  slideSpeed: number;    // speed at slide start
+  slideReadyIn: number;  // cooldown left
+  sinceGround: number;   // time since last on ground (coyote time)
+  jumpQueued: number;    // time left on a buffered jump press
+}
+
+export function newMoveState(): MoveState {
+  return {
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false, h: PLAYER_HEIGHT,
+    crouching: false, sprinting: false, slideT: 0, slideSpeed: 0, slideReadyIn: 0, sinceGround: 1, jumpQueued: 0,
+  };
+}
+
+export function resetMoveState(s: MoveState, x: number, y: number, z: number) {
+  Object.assign(s, newMoveState(), { x, y, z });
+}
+
+export interface MoveInput {
+  fx: number; fz: number;    // local wish direction (right, forward), each in [-1, 1]
+  yaw: number;
+  sprint: boolean;           // sprint key held
+  crouch: boolean;           // crouch key held
+  crouchPressed: boolean;    // crouch key went down this frame
+  jumpPressed: boolean;      // jump key went down this frame
+  aiming: boolean;
+}
+
+export interface MoveEvents { jumped: boolean; landed: number; slideStarted: boolean }
+
+const CROUCH_HEIGHT = PLAYER_HEIGHT - CROUCH_DROP;
+const SUBSTEP = 1 / 120;
+
+function canStand(s: MoveState, boxes: readonly MapBox[]) {
+  return !collidesAt(s.x, s.y + 0.01, s.z, boxes, PLAYER_HEIGHT);
+}
+
+/** Advances the player by dt. Returns what happened (for sounds / effects). */
+export function stepMove(
+  s: MoveState, inp: MoveInput, p: MoveParams, dt: number, boxes: readonly MapBox[] = MAP_BOXES,
+): MoveEvents {
+  const ev: MoveEvents = { jumped: false, landed: 0, slideStarted: false };
+
+  let fx = inp.fx, fz = inp.fz;
+  const len = Math.hypot(fx, fz);
+  if (len > 1) { fx /= len; fz /= len; }
+
+  s.slideReadyIn = Math.max(0, s.slideReadyIn - dt);
+  s.sinceGround = s.onGround ? 0 : s.sinceGround + dt;
+  if (inp.jumpPressed) s.jumpQueued = JUMP_BUFFER;
+  else s.jumpQueued = Math.max(0, s.jumpQueued - dt);
+
+  const sprintSpeed = p.walkSpeed * p.sprintMult;
+  const horizSpeed = Math.hypot(s.vx, s.vz);
+
+  // --- sprint: forward (diagonals included), not aiming, not crouched
+  s.sprinting = inp.sprint && fz > 0.1 && !inp.aiming && !s.crouching && s.slideT <= 0;
+
+  // --- slide: crouch pressed while sprinting fast on the ground
+  if (inp.crouchPressed && s.onGround && s.slideT <= 0 && s.slideReadyIn <= 0 &&
+      (s.sprinting || inp.sprint) && horizSpeed > p.walkSpeed * 1.05) {
+    s.slideT = p.slideTime;
+    s.slideSpeed = sprintSpeed * p.slideBoost;
+    s.slideReadyIn = p.slideCooldown;
+    s.sprinting = false;
+    s.crouching = true;
+    const k = s.slideSpeed / horizSpeed;
+    s.vx *= k; s.vz *= k;
+    ev.slideStarted = true;
+  }
+
+  // --- crouch (stand up only if there is room)
+  if (s.slideT <= 0) {
+    if (inp.crouch) s.crouching = true;
+    else if (s.crouching && canStand(s, boxes)) s.crouching = false;
+    if (s.crouching) s.sprinting = false;
+  }
+  s.h = s.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT;
+
+  // --- jump (buffered press + coyote time); ends a slide, keeping its momentum
+  if (s.jumpQueued > 0 && (s.onGround || s.sinceGround < COYOTE_TIME) && s.vy <= 0.01) {
+    if (s.crouching && !canStand(s, boxes)) {
+      // no room to stand: no jump
+    } else {
+      s.vy = jumpVelocity(p);
+      s.onGround = false;
+      s.sinceGround = COYOTE_TIME; // no second jump from coyote time
+      s.jumpQueued = 0;
+      s.slideT = 0;
+      s.crouching = false;
+      s.h = PLAYER_HEIGHT;
+      ev.jumped = true;
+    }
+  }
+
+  // --- horizontal velocity
+  if (s.slideT > 0) {
+    s.slideT -= dt;
+    if (!s.onGround) {
+      s.slideT = 0; // slid off a ledge: keep the momentum, back to normal air control
+    } else {
+      const k = Math.max(0, s.slideT) / p.slideTime;
+      const target = p.crouchSpeed + (s.slideSpeed - p.crouchSpeed) * k;
+      const cur = Math.hypot(s.vx, s.vz);
+      if (cur > 1e-3) { s.vx *= target / cur; s.vz *= target / cur; }
+    }
+    if (s.slideT <= 0) {
+      s.slideT = 0;
+      if (!inp.crouch && canStand(s, boxes)) s.crouching = false;
+    }
+  } else {
+    let speed = s.crouching ? p.crouchSpeed : s.sprinting ? sprintSpeed : p.walkSpeed;
+    if (inp.aiming && !s.crouching) speed *= 0.6;
+    const sin = Math.sin(inp.yaw), cos = Math.cos(inp.yaw);
+    const wishX = (fz * sin + fx * cos) * speed;
+    const wishZ = (fz * cos - fx * sin) * speed;
+    const accel = p.groundAccel * (s.onGround ? 1 : p.airControl) * dt;
+    const ax = wishX - s.vx, az = wishZ - s.vz;
+    const al = Math.hypot(ax, az);
+    if (al > 0) {
+      const k = Math.min(1, accel / al);
+      s.vx += ax * k;
+      s.vz += az * k;
+    }
+  }
+  s.h = s.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT;
+
+  // --- integrate
+  const wasGround = s.onGround;
+  const fallSpeed = -s.vy;
+  const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
+  for (let i = 0; i < steps; i++) stepBody(s, dt / steps, boxes, p.gravity);
+  if (!wasGround && s.onGround) ev.landed = fallSpeed;
+  return ev;
+}

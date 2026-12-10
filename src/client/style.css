@@ -262,4 +262,11 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 #devmenu .levels .btn { font-size: 13px; min-height: 36px; padding: 6px 10px; text-align: left; }
 #devmenu .actions { display: flex; flex-direction: column; gap: 6px; }
 #devmenu .actions .btn { text-align: left; }
+#devmenu h4 small { text-transform: none; letter-spacing: 0; }
+#devmenu .sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin-bottom: 8px; }
+#devmenu .slider { display: grid; grid-template-columns: 1fr 44px; align-items: center; gap: 2px 8px; font-size: 12px; }
+#devmenu .slider span { grid-column: 1 / -1; color: var(--muted); }
+#devmenu .slider.changed span { color: var(--accent); }
+#devmenu .slider input { width: 100%; accent-color: var(--accent); }
+#devmenu .slider output { text-align: right; font-variant-numeric: tabular-nums; }
 #devmenu .actions small { color: var(--muted); font-weight: 500; }

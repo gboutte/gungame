@@ -17,6 +17,7 @@ export interface InputMsg {
   x: number; y: number; z: number;
   yaw: number; pitch: number;
   moving: boolean;
+  crouch?: boolean; // crouching or sliding (lower hitboxes)
 }
 
 /** client -> server */
@@ -58,6 +59,8 @@ export interface PongMsg { c: number; s: number; l?: number } // l = avg server 
 export type DevAction =
   | { action: "closeSpawn" | "infiniteAmmo" | "fastRespawn" | "god"; value: boolean }
   | { action: "setLevel"; value: number }
+  | { action: "move"; key: string; value: number }
+  | { action: "moveReset" }
   | { action: "addDummy" | "removeDummies" | "bringAll" | "respawnMe" | "restart" };
 
 /** server -> all: someone used the dev menu */
