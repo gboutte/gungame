@@ -113,6 +113,7 @@ export class Avatar {
     this.tag.billboardMode = Mesh.BILLBOARDMODE_ALL;
     this.tag.isPickable = false;
     this.setName(name, color);
+    this.buildCrown(); // hidden; shown when this player leads ("leader hunt")
 
     preloadCharacters(scene).then((c) => { if (!this.disposed) this.build(c, color); });
   }
@@ -180,11 +181,8 @@ export class Avatar {
   private leader = false;
   private crown?: Mesh;
 
-  /** "Leader hunt": crown + name tag drawn on top of everything (seen through walls). */
-  setLeader(on: boolean) {
-    if (on === this.leader) return;
-    this.leader = on;
-    if (on && !this.crown) {
+  private buildCrown() {
+    {
       const tex = new DynamicTexture("crown", { width: 256, height: 128 }, this.scene, false);
       tex.hasAlpha = true;
       const ctx = tex.getContext() as CanvasRenderingContext2D;
@@ -213,7 +211,14 @@ export class Avatar {
       this.crown.billboardMode = Mesh.BILLBOARDMODE_ALL;
       this.crown.isPickable = false;
       this.crown.renderingGroupId = 2;
+      this.crown.setEnabled(false);
     }
+  }
+
+  /** "Leader hunt": crown + name tag drawn on top of everything (seen through walls). */
+  setLeader(on: boolean) {
+    if (on === this.leader) return;
+    this.leader = on;
     if (this.crown) this.crown.setEnabled(on);
     this.tag.renderingGroupId = on ? 2 : 0;
     (this.tag.material as StandardMaterial).fogEnabled = !on;

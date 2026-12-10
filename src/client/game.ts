@@ -39,11 +39,15 @@ import { addHistory } from "./history";
 import { Grenades } from "./grenades";
 import { GRENADE_RADIUS, simulateGrenade, throwVelocity, type GrenadePath } from "../shared/grenade";
 import { DevMenu } from "./devmenu";
-import { sameKey, keyLabel, type Action, type Binds } from "./binds";
+import { ACTIONS, sameKey, keyLabel, type Action, type Binds } from "./binds";
 
 const KILLCAM_REPLAY_MS = 2200;
 const KILLCAM_HOLD_MS = 600;
 type Pose = Sample & { alive: boolean; moving: boolean; crouch: boolean; weapon: number };
+interface KcFrame { t: number; n: number; ids: string[]; poses: Pose[] }
+const KC_FRAMES = 120; // 4 s at 30 Hz
+const KC_SLOTS = 16;
+const newPose = (): Pose => ({ t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, alive: false, moving: false, crouch: false, weapon: 0 });
 const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 export type CrosshairStyle = "auto" | "cross" | "crossdot" | "dot" | "circle";
@@ -215,6 +219,8 @@ export class Game {
 
   applySettings(s: Settings) {
     this.settings = s;
+    this.specKey = "";
+    this.refreshHeld();
     this.hud.setCrosshair(s.crosshair, s.crosshairColor, s.crosshairSize);
     this.sfx.volume = s.volume;
     this.setPostFx(s.postfx);
@@ -268,7 +274,14 @@ export class Game {
   private spec = { x: 0, y: 12, z: -30, init: false };
   private blurAt = -1e9;
   private specFollow: string | null = null;
-  private kcFrames: { t: number; p: Map<string, Pose> }[] = [];
+  /** Killcam ring buffer, allocated once: KC_FRAMES frames of up to KC_SLOTS poses. */
+  private kcFrames: KcFrame[] = Array.from({ length: KC_FRAMES }, () => ({
+    t: -1, n: 0, ids: new Array<string>(KC_SLOTS).fill(""), poses: Array.from({ length: KC_SLOTS }, newPose),
+  }));
+  private kcHead = -1; // index of the latest frame
+  private kcCount = 0;
+  private kcRec: KcFrame | null = null; // frame being filled this update
+  private specKey = "";
   private killcam: { killer: string; name: string; start: number; from: number; to: number } | null = null;
   private ghost: Avatar | null = null;
 
@@ -318,8 +331,13 @@ export class Game {
         this.shoulderCam(s.x, s.y + EYE_HEIGHT - (p.crouch ? CROUCH_DROP : 0), s.z, s.yaw, s.pitch, 2.4);
         sp.x = this.camera.position.x; sp.y = this.camera.position.y; sp.z = this.camera.position.z;
         this.yaw = s.yaw; this.pitch = s.pitch;
-        if (!this.locked) { this.hud.setSpectator(`Tu suis <b>${escHtml(p.name)}</b> · <b>Clique pour reprendre le contrôle</b>`); return; }
-        this.hud.setSpectator(`Tu suis <b>${escHtml(p.name)}</b> · Clic : joueur suivant · Clic droit : caméra libre · ${keyLabel(this.settings.binds.spectate)} : revenir en jeu`);
+        const key = `f|${this.specFollow}|${this.locked}`;
+        if (key !== this.specKey) {
+          this.specKey = key;
+          this.hud.setSpectator(this.locked
+            ? `Tu suis <b>${escHtml(p.name)}</b> · Clic : joueur suivant · Clic droit : caméra libre · ${keyLabel(this.settings.binds.spectate)} : revenir en jeu`
+            : `Tu suis <b>${escHtml(p.name)}</b> · <b>Clique pour reprendre le contrôle</b>`);
+        }
         return;
       }
     }
@@ -341,16 +359,58 @@ export class Game {
     sp.z = Math.max(-45, Math.min(45, sp.z + (fz * f + rz * r) * speed * dt));
     this.camera.position.set(sp.x, sp.y, sp.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
+    const key = `free|${this.locked}|${this.isOwner}`;
+    if (key === this.specKey) return;
+    this.specKey = key;
     const back = this.isOwner ? "apparaître ici" : "revenir en jeu";
     if (!this.locked) { this.hud.setSpectator("<b>Clique pour reprendre le contrôle</b> · Échap : menu"); return; }
     this.hud.setSpectator(`Caméra libre · ${keyLabel(this.settings.binds.forward)}${keyLabel(this.settings.binds.left)}${keyLabel(this.settings.binds.back)}${keyLabel(this.settings.binds.right)} · ${keyLabel(this.settings.binds.jump)} / ${keyLabel(this.settings.binds.crouch)} monter / descendre · ${keyLabel(this.settings.binds.sprint)} rapide · Clic : suivre un joueur · <b>${keyLabel(this.settings.binds.spectate)} : ${back}</b>`);
   }
 
-  private recordFrame(now: number, poses: Map<string, Pose>) {
-    const last = this.kcFrames[this.kcFrames.length - 1];
-    if (last && now - last.t < 30) return;
-    this.kcFrames.push({ t: now, p: poses });
-    while (this.kcFrames.length && this.kcFrames[0].t < now - KILLCAM_REPLAY_MS - 1000) this.kcFrames.shift();
+  /** Starts a new killcam frame (30 Hz), or returns null if it is too early. */
+  private fr = { dt: 0, renderT: 0, alive: false };
+
+  /** Per-player update of the render loop (an arrow field: no closure allocated per frame). */
+  private eachRemote = (p: PlayerView, id: string) => {
+    const f = this.kcRec;
+    if (id === this.room.sessionId) {
+      if (f && this.fr.alive) this.putPose(f, id, this.body.x, this.body.y, this.body.z, this.yaw, this.pitch,
+        true, Math.hypot(this.body.vx, this.body.vz) > 1, this.body.crouching, this.weapon);
+      return;
+    }
+    const a = this.avatars.get(id);
+    if (!a) return;
+    if (p.spectator) { a.hide(); return; }
+    const smp = this.sample(a.samples, this.fr.renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
+    if (f) this.putPose(f, id, smp.x, smp.y, smp.z, smp.yaw, smp.pitch, p.alive, p.moving, p.crouch, p.weapon);
+    if (this.killcam) return;
+    a.setWeapon(p.weapon);
+    a.setLeader(this.state.leaderId === id);
+    a.update(this.fr.dt, smp, p.moving, p.alive, p.protected, p.crouch);
+  };
+
+  private beginFrame(now: number): KcFrame | null {
+    if (this.kcHead >= 0 && now - this.kcFrames[this.kcHead].t < 30) return null;
+    this.kcHead = (this.kcHead + 1) % KC_FRAMES;
+    this.kcCount = Math.min(KC_FRAMES, this.kcCount + 1);
+    const f = this.kcFrames[this.kcHead];
+    f.t = now;
+    f.n = 0;
+    return f;
+  }
+
+  private putPose(f: KcFrame, id: string, x: number, y: number, z: number, yaw: number, pitch: number,
+    alive: boolean, moving: boolean, crouch: boolean, weapon: number) {
+    if (f.n >= KC_SLOTS) return;
+    const o = f.poses[f.n];
+    f.ids[f.n++] = id;
+    o.x = x; o.y = y; o.z = z; o.yaw = yaw; o.pitch = pitch; o.t = f.t;
+    o.alive = alive; o.moving = moving; o.crouch = crouch; o.weapon = weapon;
+  }
+
+  private static poseOf(f: KcFrame, id: string): Pose | null {
+    for (let i = 0; i < f.n; i++) if (f.ids[i] === id) return f.poses[i];
+    return null;
   }
 
   /** Replays the last seconds before our death, over the killer's shoulder. */
@@ -358,23 +418,27 @@ export class Game {
     const kc = this.killcam!;
     const t = kc.from + (now - kc.start);
     if (alive || state.phase !== "playing" || t > kc.to + KILLCAM_HOLD_MS) { this.endKillcam(); return; }
-    let f = this.kcFrames[0];
-    for (const fr of this.kcFrames) { if (fr.t <= Math.min(t, kc.to)) f = fr; else break; }
+    // latest recorded frame at or before the replay time (walk back from the newest)
+    const target = Math.min(t, kc.to);
+    let f: KcFrame | null = null;
+    for (let i = 0; i < this.kcCount; i++) {
+      const fr = this.kcFrames[(this.kcHead - i + KC_FRAMES) % KC_FRAMES];
+      f = fr;
+      if (fr.t <= target) break;
+    }
     if (!f) { this.endKillcam(); return; }
     for (const [id, a] of this.avatars) {
-      const pose = f.p.get(id);
+      const pose = Game.poseOf(f, id);
       if (!pose) { a.hide(); continue; }
       a.setWeapon(pose.weapon);
       a.update(dt, pose, pose.moving, pose.alive, false, pose.crouch);
     }
-    const me = this.me!;
-    const mine = f.p.get(this.room.sessionId);
-    if (mine) {
-      if (!this.ghost) this.ghost = new Avatar(this.scene, this.room.sessionId, me.name, me.color, this.weaponMat, this.shadows);
+    const mine = Game.poseOf(f, this.room.sessionId);
+    if (mine && this.ghost) {
       this.ghost.setWeapon(mine.weapon);
       this.ghost.update(dt, mine, mine.moving, true, false, mine.crouch);
     }
-    const k = f.p.get(kc.killer);
+    const k = Game.poseOf(f, kc.killer);
     this.avatars.get(kc.killer)?.setTagVisible(false);
     if (k) this.shoulderCam(k.x, k.y + EYE_HEIGHT - (k.crouch ? CROUCH_DROP : 0), k.z, k.yaw, k.pitch, 1.7);
     this.camera.fov = (this.settings.fov * Math.PI) / 180;
@@ -414,7 +478,7 @@ export class Game {
   private bindInput() {
     this.on(document, "pointerlockchange", () => {
       this.locked = document.pointerLockElement === this.canvas;
-      if (!this.locked) { this.keys.clear(); this.mouseDown = false; this.aimDown = false; }
+      if (!this.locked) { this.keys.clear(); this.refreshHeld(); this.mouseDown = false; this.aimDown = false; }
       if (this.locked) this.lockKeyboard();
       if (this.locked && this.devMenu.open) this.devMenu.setOpen(false);
       // Spectator: losing the mouse because the tab/window lost focus is not a pause request.
@@ -469,11 +533,13 @@ export class Game {
       }
       if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
       this.keys.add(e.code);
+      this.refreshHeld();
       if (this.isBind("reload", e.code)) this.startReload();
     });
     this.on(document, "keyup", (e) => {
       if (e.code === "Tab") { e.preventDefault(); this.showScores = false; }
       this.keys.delete(e.code);
+      this.refreshHeld();
       if (this.isBind("grenade", e.code) && this.nadeHeld) { this.nadeHeld = false; this.nadeRelease = true; }
     });
     this.on(this.canvas, "click", () => { if (!this.locked) this.lock(); });
@@ -491,15 +557,19 @@ export class Game {
   }
 
   private isBind(a: Action, code: string) { return sameKey(this.settings.binds[a], code); }
-  private held(a: Action) {
-    for (const c of this.keys) if (this.isBind(a, c)) return true;
-    return false;
+  private actHeld = new Set<Action>();
+  private crouchDown = false;
+  /** Called on key events (not per frame): which actions are held right now. */
+  private refreshHeld() {
+    this.actHeld.clear();
+    this.crouchDown = false;
+    for (const c of this.keys) {
+      for (const a of ACTIONS) if (this.isBind(a.id, c)) this.actHeld.add(a.id);
+      if (this.isCrouchKey(c)) this.crouchDown = true;
+    }
   }
-
-  private crouchHeld() {
-    for (const c of this.keys) if (this.isCrouchKey(c)) return true;
-    return false;
-  }
+  private held(a: Action) { return this.actHeld.has(a); }
+  private crouchHeld() { return this.crouchDown; }
 
   private toggleDevMenu() {
     if (this.devMenu.open) {
@@ -531,7 +601,12 @@ export class Game {
     const room = this.room;
     const cb = Callbacks.get(room as Room<any, any>) as any;
     cb.onAdd("players", (p: PlayerView, id: string) => {
-      if (id === room.sessionId || this.avatars.has(id)) return;
+      if (id === room.sessionId) {
+        // our own body for the killcam replay: built now, shown only during a killcam
+        if (!this.ghost) { this.ghost = new Avatar(this.scene, id, p.name, p.color, this.weaponMat, this.shadows); this.ghost.hide(); }
+        return;
+      }
+      if (this.avatars.has(id)) return;
       const a = new Avatar(this.scene, id, p.name, p.color, this.weaponMat, this.shadows);
       a.setWeapon(p.weapon);
       this.avatars.set(id, a);
@@ -594,7 +669,7 @@ export class Game {
         this.deathBy = m.killerName;
         this.deathAt = performance.now();
         this.burstLeft = 0;
-        if (m.killer !== me && this.settings.killcam && this.avatars.has(m.killer) && this.kcFrames.length > 10) {
+        if (m.killer !== me && this.settings.killcam && this.avatars.has(m.killer) && this.kcCount > 10) {
           const now = performance.now();
           this.killcam = { killer: m.killer, name: m.killerName, start: now, from: now - KILLCAM_REPLAY_MS, to: now };
         }
@@ -1032,7 +1107,7 @@ export class Game {
     } else {
       this.spec.init = false;
       this.specFollow = null;
-      this.hud.setSpectator(null);
+      if (this.specKey) { this.specKey = ""; this.hud.setSpectator(null); }
     }
 
     // --- shooting
@@ -1062,27 +1137,11 @@ export class Game {
 
     // --- remote players
     const renderT = now - INTERP_DELAY_MS;
-    const poses = new Map<string, Pose>();
-    state.players.forEach((p, id) => {
-      if (id === this.room.sessionId) {
-        if (alive) poses.set(id, {
-          t: now, x: this.body.x, y: this.body.y, z: this.body.z, yaw: this.yaw, pitch: this.pitch,
-          alive: true, moving: Math.hypot(this.body.vx, this.body.vz) > 1, crouch: this.body.crouching, weapon: this.weapon,
-        });
-        return;
-      }
-      const a = this.avatars.get(id);
-      if (!a) return;
-      if (p.spectator) { a.hide(); return; }
-      const smp = this.sample(a.samples, renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
-      poses.set(id, { ...smp, alive: p.alive, moving: p.moving, crouch: p.crouch, weapon: p.weapon });
-      if (this.killcam) return;
-      a.setWeapon(p.weapon);
-      a.setLeader(state.leaderId === id);
-      a.update(dt, smp, p.moving, p.alive, p.protected, p.crouch);
-    });
+    this.fr.dt = dt; this.fr.renderT = renderT; this.fr.alive = alive;
+    this.kcRec = this.killcam ? null : this.beginFrame(now);
+    state.players.forEach(this.eachRemote);
     if (this.killcam) this.playKillcam(dt, now, state, alive);
-    else this.recordFrame(now, poses);
+
 
     this.fx.update(dt);
     this.nades.update(dt);
