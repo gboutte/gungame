@@ -31,7 +31,7 @@ export function throwVelocity(
 ): [number, number, number] {
   return [
     dir[0] * speed + playerVel[0] * 0.5,
-    dir[1] * speed + Math.max(0, playerVel[1]) * 0.5 + 2,
+    dir[1] * speed + Math.max(0, playerVel[1]) * 0.5 + 3,
     dir[2] * speed + playerVel[2] * 0.5,
   ];
 }

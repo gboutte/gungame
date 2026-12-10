@@ -529,7 +529,7 @@ export class Game {
     const mp = this.moveParams;
     if (this.nadeHeld) {
       const { o, v } = this.throwParams();
-      this.nades.setPreview(simulateGrenade(o, v, mp.nadeFuse, mp.gravity, mp.nadeBounce));
+      this.nades.setPreview(simulateGrenade(o, v, mp.nadeFuse, mp.gravity * mp.nadeGravity, mp.nadeBounce));
     } else {
       this.nades.setPreview(null);
     }
@@ -538,8 +538,8 @@ export class Game {
     if (!control || !ready) return;
     const { o, v } = this.throwParams();
     this.room.send("throw", { life: this.life, o, v } satisfies ThrowMsg);
-    this.nades.spawn(this.room.sessionId, o, v, mp.nadeFuse, mp.gravity, mp.nadeBounce);
-    this.nadeLockUntil = now + 1000;
+    this.nades.spawn(this.room.sessionId, o, v, mp.nadeFuse, mp.gravity * mp.nadeGravity, mp.nadeBounce);
+    this.nadeLockUntil = now + 450; // until the server's recharge time arrives
     this.vm.fire(0);
   }
 

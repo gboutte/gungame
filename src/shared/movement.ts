@@ -28,6 +28,7 @@ export interface MoveParams {
   nadeRadius: number;    // m, blast radius
   nadeDamage: number;    // damage at the center (linear falloff)
   nadeSpeed: number;     // m/s, throw speed
+  nadeGravity: number;   // grenade gravity = world gravity * this
   nadeBounce: number;    // 0..1, bounciness
   nadeRecharge: number;  // s, before the next grenade
 }
@@ -53,7 +54,8 @@ export const DEFAULT_MOVE: MoveParams = {
   nadeFuse: 2,
   nadeRadius: 5,
   nadeDamage: 120,
-  nadeSpeed: 16,
+  nadeSpeed: 22,
+  nadeGravity: 0.6,
   nadeBounce: 0.4,
   nadeRecharge: 15,
 };
@@ -89,7 +91,8 @@ export const MOVE_LIMITS: Record<keyof MoveParams, { min: number; max: number; s
   nadeFuse: { min: 0.5, max: 4, step: 0.1, label: "Délai d'explosion (s)", group: "nade" },
   nadeRadius: { min: 2, max: 10, step: 0.5, label: "Rayon (m)", group: "nade" },
   nadeDamage: { min: 20, max: 250, step: 5, label: "Dégâts au centre", group: "nade" },
-  nadeSpeed: { min: 6, max: 30, step: 1, label: "Force du lancer (m/s)", group: "nade" },
+  nadeSpeed: { min: 6, max: 35, step: 1, label: "Force du lancer (m/s)", group: "nade" },
+  nadeGravity: { min: 0.2, max: 1.5, step: 0.05, label: "Gravité (× monde)", group: "nade" },
   nadeBounce: { min: 0, max: 0.8, step: 0.05, label: "Rebond", group: "nade" },
   nadeRecharge: { min: 2, max: 60, step: 1, label: "Recharge (s)", group: "nade" },
 };

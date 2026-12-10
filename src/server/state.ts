@@ -55,6 +55,7 @@ export class MoveSettings extends Schema {
   @type("float32") nadeRadius = DEFAULT_MOVE.nadeRadius;
   @type("float32") nadeDamage = DEFAULT_MOVE.nadeDamage;
   @type("float32") nadeSpeed = DEFAULT_MOVE.nadeSpeed;
+  @type("float32") nadeGravity = DEFAULT_MOVE.nadeGravity;
   @type("float32") nadeBounce = DEFAULT_MOVE.nadeBounce;
   @type("float32") nadeRecharge = DEFAULT_MOVE.nadeRecharge;
 }

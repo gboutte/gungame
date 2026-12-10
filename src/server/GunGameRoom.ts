@@ -464,6 +464,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         break;
       case "infiniteAmmo":
         dev.infiniteAmmo = !!m.value;
+        if (dev.infiniteAmmo) this.state.players.forEach((p) => { p.nadeAt = 0; }); // grenades back at once
         log(`Munitions infinies ${onOff(dev.infiniteAmmo)}`);
         break;
       case "fastRespawn":
@@ -599,16 +600,18 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const eyeY = p.y + EYE_HEIGHT - (p.crouch ? CROUCH_DROP : 0);
     if (Math.hypot(o[0] - p.x, o[1] - eyeY, o[2] - p.z) > 1.6) o = [p.x, eyeY, p.z];
     let v = m.v as [number, number, number];
-    const maxV = mp.nadeSpeed + maxHorizSpeed(mp) * 0.5 + jumpVelocity(mp) * 0.5 + 3;
+    const maxV = mp.nadeSpeed + maxHorizSpeed(mp) * 0.5 + jumpVelocity(mp) * 0.5 + 5; // + upward lob and margin
     const vl = Math.hypot(...v);
     if (vl > maxV) v = v.map((c) => (c / vl) * maxV) as [number, number, number];
 
-    p.nadeAt = now + mp.nadeRecharge * 1000;
+    // infinite ammo (F2): the grenade comes back almost at once
+    p.nadeAt = now + (this.state.dev.infiniteAmmo ? 500 : mp.nadeRecharge * 1000);
     if (p.protected) { p.protected = false; r.protectedUntil = 0; }
-    const path = simulateGrenade(o, v, mp.nadeFuse, mp.gravity, mp.nadeBounce);
+    const gravity = mp.gravity * mp.nadeGravity;
+    const path = simulateGrenade(o, v, mp.nadeFuse, gravity, mp.nadeBounce);
     this.nades.push({ owner: id, at: now + mp.nadeFuse * 1000, pos: path.end, radius: mp.nadeRadius, damage: mp.nadeDamage });
     this.broadcast("nade", {
-      id, o, v, fuse: mp.nadeFuse, gravity: mp.gravity, bounce: mp.nadeBounce,
+      id, o, v, fuse: mp.nadeFuse, gravity, bounce: mp.nadeBounce,
     } satisfies NadeMsg, { except: client });
   }
 
