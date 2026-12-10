@@ -78,7 +78,16 @@ export interface KillMsg {
   killer: string; victim: string; weapon: number; head: boolean; killerName: string; victimName: string;
   killerOnLast: boolean; // the killer just reached the last weapon
   demoted: boolean; // knife kill made the victim go down one weapon
+  leaderKill?: boolean; // "leader hunt": the victim was the leader (bonus weapon)
 }
+
+/** Per-player match stats, sent with the "win" message. */
+export interface EndStat {
+  id: string; name: string; color: number; level: number; kills: number; deaths: number;
+  shots: number; hits: number; heads: number; bestStreak: number; dmg: number;
+  knifeKills: number; leaderKills: number; favWeapon: number; // -1 = none
+}
+export interface WinMsg { id: string; name: string; stats: EndStat[] }
 
 /** server -> one client: teleport (spawn / correction) */
 export interface SpawnMsg { life: number; x: number; y: number; z: number; yaw: number }
