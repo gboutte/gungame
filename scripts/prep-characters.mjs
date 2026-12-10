@@ -1,6 +1,7 @@
 // Prepares Quaternius' "Toon Shooter Game Kit" (CC0) characters for the game:
-// removes the 14 guns attached to the right hand, keeps only the animations we use,
-// drops unused buffer data and writes one compact .glb per character.
+// removes the 14 guns attached to the right hand, keeps only the animations we use, drops the UVs
+// (flat colours, no texture), drops animation channels that never move their bone, shares identical
+// data blocks, drops unused buffer data and writes one compact .glb per character.
 // Run: node scripts/prep-characters.mjs "<kit>/Characters/glTF"
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -9,7 +10,8 @@ const src = process.argv[2];
 if (!src) { console.error("usage: node scripts/prep-characters.mjs <glTF dir>"); process.exit(1); }
 
 const CHARACTERS = ["Character_Soldier", "Character_Enemy", "Character_Hazmat"];
-const KEEP_ANIMS = new Set(["Idle", "Idle_Shoot", "Run_Gun", "Run_Shoot", "Walk", "Walk_Shoot", "Jump_Idle", "Death", "HitReact"]);
+// ALL_ANIMS=1 keeps every clip (to browse them in lab.html?anims)
+const KEEP_ANIMS = process.env.ALL_ANIMS ? { has: () => true } : new Set(["Idle", "Idle_Shoot", "Run", "Run_Gun", "Run_Shoot", "Walk", "Duck", "Death"]);
 const outDir = new URL("../src/client/assets/characters/", import.meta.url);
 mkdirSync(outDir, { recursive: true });
 
@@ -31,6 +33,44 @@ for (const name of CHARACTERS) {
   // 2. keep only the animations we use
   g.animations = g.animations.filter((a) => KEEP_ANIMS.has(a.name));
 
+  // 2b. no texture in the kit: UVs are dead weight
+  if (!g.textures?.length) for (const m of g.meshes) for (const p of m.primitives) delete p.attributes.TEXCOORD_0;
+
+  // 2c. drop channels whose bone stays at its rest value in every kept clip (most bone translations)
+  const readAcc = (ai) => {
+    const acc = g.accessors[ai];
+    const bv = g.bufferViews[acc.bufferView];
+    const n = { SCALAR: 1, VEC3: 3, VEC4: 4 }[acc.type];
+    const out = new Float32Array(acc.count * n);
+    const start = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+    const stride = bv.byteStride ?? n * 4;
+    for (let i = 0; i < acc.count; i++) for (let k = 0; k < n; k++) out[i * n + k] = bin.readFloatLE(start + i * stride + k * 4);
+    return out;
+  };
+  const REST = { translation: [0, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1] };
+  const moving = new Set();
+  for (const a of g.animations) for (const ch of a.channels) {
+    const node = g.nodes[ch.target.node];
+    const rest = node[ch.target.path] ?? REST[ch.target.path];
+    const v = readAcc(a.samplers[ch.sampler].output);
+    const n = rest.length;
+    let still = true;
+    for (let i = 0; i < v.length && still; i += n) {
+      let dp = 0, dm = 0;
+      for (let k = 0; k < n; k++) { dp = Math.max(dp, Math.abs(v[i + k] - rest[k])); dm = Math.max(dm, Math.abs(v[i + k] + rest[k])); }
+      // a quaternion and its opposite are the same rotation
+      if (Math.min(dp, ch.target.path === "rotation" ? dm : dp) > 1e-4) still = false;
+    }
+    if (!still) moving.add(ch.target.node + ch.target.path);
+  }
+  for (const a of g.animations) {
+    a.channels = a.channels.filter((ch) => moving.has(ch.target.node + ch.target.path));
+    const usedS = [...new Set(a.channels.map((c) => c.sampler))];
+    const sMap = new Map(usedS.map((si, i) => [si, i]));
+    a.samplers = usedS.map((si) => a.samplers[si]);
+    for (const ch of a.channels) ch.sampler = sMap.get(ch.sampler);
+  }
+
   // 3. collect the accessors still referenced
   const used = new Set();
   const usedMeshes = new Set(g.nodes.filter((n) => n.mesh !== undefined).map((n) => n.mesh));
@@ -47,6 +87,7 @@ for (const name of CHARACTERS) {
   const views = [];
   const accMap = new Map();
   const accessors = [];
+  const dataMap = new Map();
   for (const ai of [...used].sort((a, b) => a - b)) {
     const acc = g.accessors[ai];
     const bv = g.bufferViews[acc.bufferView];
@@ -57,6 +98,11 @@ for (const name of CHARACTERS) {
     const stride = bv.byteStride ?? elem;
     const data = Buffer.alloc(elem * acc.count);
     for (let i = 0; i < acc.count; i++) bin.copy(data, i * elem, start + i * stride, start + i * stride + elem);
+    // identical blocks (keyframe times shared by every channel of a clip) are stored once
+    const key = `${acc.componentType}|${acc.type}|${bv.target ?? ""}|` + data.toString("base64");
+    const same = dataMap.get(key);
+    if (same !== undefined) { accMap.set(ai, same); continue; }
+    dataMap.set(key, accessors.length);
     const pad = (4 - (offset % 4)) % 4;
     if (pad) { chunks.push(Buffer.alloc(pad)); offset += pad; }
     const view = { buffer: 0, byteOffset: offset, byteLength: data.length };
