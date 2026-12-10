@@ -95,6 +95,15 @@ export class Hud {
     this.el.nadeText.classList.toggle("ready", secondsLeft <= 0);
   }
 
+  /** Pinned grenade: fuse left, in seconds. */
+  setGrenadeCook(left: number) {
+    const tenths = Math.max(0, Math.ceil(left * 10));
+    if (!this.changed("nade", `c${tenths}`)) return;
+    this.el.nadeText.classList.remove("hidden");
+    this.el.nadeText.textContent = `Dégoupillée ! ${(tenths / 10).toFixed(1).replace(".", ",")} s`;
+    this.el.nadeText.classList.add("ready");
+  }
+
   setSpread(px: number) {
     const v = Math.round(px);
     if (!this.changed("spread", v)) return;

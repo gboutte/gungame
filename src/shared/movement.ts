@@ -24,7 +24,7 @@ export interface MoveParams {
   crouchSpread: number;  // spread multiplier while crouched
   airSpread: number;     // spread multiplier in the air
   sprintFov: number;     // degrees added to the FOV while sprinting
-  nadeFuse: number;      // s, grenade fuse from the throw
+  nadeFuse: number;      // s, grenade fuse from the moment it is pinned (G pressed)
   nadeRadius: number;    // m, blast radius
   nadeDamage: number;    // damage at the center (linear falloff)
   nadeSpeed: number;     // m/s, throw speed
@@ -51,7 +51,7 @@ export const DEFAULT_MOVE: MoveParams = {
   crouchSpread: 0.7,
   airSpread: 2,
   sprintFov: 8,
-  nadeFuse: 2,
+  nadeFuse: 3,
   nadeRadius: 6,
   nadeDamage: 120,
   nadeSpeed: 22,

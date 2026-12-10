@@ -155,6 +155,23 @@ export class Sfx {
     this.noiseBurst(dest, this.ctx!.currentTime, 0.03, 3500, 4, "bandpass");
   }
 
+  /** Grenade pin pulled (placeholder sound). */
+  pin() {
+    const dest = this.out(0.35, 0);
+    if (!dest) return;
+    const t = this.ctx!.currentTime;
+    this.noiseBurst(dest, t, 0.04, 4200, 5, "bandpass");
+    this.tone(dest, t + 0.03, 0.05, 2400, 2000, "square", 0.25);
+  }
+
+  /** Cooking grenade beep; k from 0 (just pinned) to 1 (about to go off) raises the pitch. */
+  nadeBeep(k: number) {
+    const dest = this.out(0.25, 0);
+    if (!dest) return;
+    const f = 1400 + 900 * k;
+    this.tone(dest, this.ctx!.currentTime, 0.05, f, f, "square", 0.3);
+  }
+
   /** Grenade explosion (placeholder sound). */
   explosion(gain = 1, pan = 0) {
     const dest = this.out(0.9 * gain, pan);
