@@ -10,7 +10,7 @@ import {
 } from "../shared/weapons";
 import {
   sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
-  REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings, grenadesEnabled,
+  REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings, grenadesEnabled, isOnlyWeapon, ONLY_RANDOM,
 } from "../shared/settings";
 import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
@@ -257,7 +257,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.cfg = s;
     this.mpCache = null;
     this.state.settings = JSON.stringify(s);
-    this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder));
+    this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder, Math.random, s.onlyWeapon));
     this.maxClients = s.maxPlayers;
     void this.setMatchmaking({
       maxClients: s.maxPlayers,
@@ -288,6 +288,13 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.phase = "playing";
     this.state.winner = "";
     if (this.cfg.ladder === "random") this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder("random"));
+    // "Une seule arme" with a random weapon: another one for each match
+    if (isOnlyWeapon(this.cfg) && this.cfg.onlyWeapon === ONLY_RANDOM) {
+      const prev = this.state.ladder[0];
+      let next = prev;
+      for (let i = 0; i < 8 && next === prev; i++) next = buildLadder("only")[0];
+      this.state.ladder.splice(0, this.state.ladder.length, next);
+    }
     this.startClock();
     this.state.leaderId = "";
     this.state.players.forEach((p, id) => {
@@ -828,8 +835,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     const weapon = weaponOverride ?? killer.weapon;
     this.dropCooked(victimId);
-    const wasLast = killer.level >= this.lastLevel;
-    const victimWasLast = victim.level >= this.lastLevel;
+    const only = isOnlyWeapon(this.cfg); // one weapon, no ladder: first to cfg.killTarget kills
+    const wasLast = !only && killer.level >= this.lastLevel;
+    const victimWasLast = !only && victim.level >= this.lastLevel;
     victim.alive = false;
     victim.deaths++;
     const vr = this.rt.get(victimId);
@@ -853,11 +861,15 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (vr) vr.stats.streak = 0;
 
     // Knife kill: the victim goes down one weapon.
+    // "Une seule arme" + leader hunt: taking the leader down counts as two kills.
+    if (only && wasLeader) killer.kills++;
+    const onlyLeft = only ? this.cfg.killTarget - killer.kills : Infinity; // kills still needed
+
     const demoted = melee && this.cfg.knifeDemote && victim.level > 0 && !wasLast;
     if (demoted) this.setLevel(victim, victim.level - 1);
 
     let levelUp = false;
-    if (!wasLast) {
+    if (!wasLast && !only) {
       killer.progress++;
       if (killer.progress >= this.cfg.killsPerWeapon) {
         this.setLevel(killer, killer.level + 1);
@@ -872,7 +884,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     this.broadcast("kill", {
       killer: killerId, victim: victimId, weapon, head, killerName: killer.name, victimName: victim.name,
-      killerOnLast: levelUp && killer.level === this.lastLevel, demoted, leaderKill: wasLeader,
+      killerOnLast: only ? onlyLeft === 1 : levelUp && killer.level === this.lastLevel, demoted, leaderKill: wasLeader,
     } satisfies KillMsg);
 
     const kr0 = this.rt.get(killerId);
@@ -880,10 +892,11 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const streak = vr ? (vr.deathStreak = (vr.deathStreak ?? 0) + 1) : 1;
     this.faaah(victimId, victimWasLast ? "lastWeapon" : demoted ? "demoted" : melee ? "knife" : "death", streak);
 
-    if (wasLast) {
+    if (wasLast || onlyLeft <= 0) {
       this.endMatch(killerId);
       return;
     }
+    if (only) return; // same weapon, same magazine: nothing else changes
     if (!levelUp) {
       this.clients.getById(killerId)?.send("progress", { progress: killer.progress, needed: this.cfg.killsPerWeapon } satisfies ProgressMsg);
       return;
@@ -962,7 +975,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       else if (score(p) === score(best[1])) tie = true;
     });
     const b = best as [string, Player] | null;
-    this.state.leaderId = b && !tie && b[1].level >= 1 ? b[0] : "";
+    // "Une seule arme": everyone stays on the first level, the leader is the one with the most kills (2 at least)
+    const led = isOnlyWeapon(this.cfg) ? !!b && b[1].kills >= 2 : !!b && b[1].level >= 1;
+    this.state.leaderId = b && !tie && led ? b[0] : "";
   }
 
   /** Lowest-ranked player other than the winner (humans first), if any. */

@@ -23,6 +23,10 @@ export const PRESETS: Preset[] = [
     settings: { ...DEFAULT_SETTINGS, ladder: "reverse" },
   },
   {
+    id: "only", label: "Une seule arme", desc: "Tout le monde au fusil de précision, premier à 20 kills. Change l'arme dans les réglages.",
+    settings: { ...DEFAULT_SETTINGS, ladder: "only", onlyWeapon: "sniper", killTarget: 20 },
+  },
+  {
     id: "hunt", label: "Chasse au leader", desc: "Le 1er est visible à travers les murs ; l'abattre fait avancer de 2 armes.",
     settings: { ...DEFAULT_SETTINGS, leaderHunt: true },
   },
@@ -32,7 +36,9 @@ export const PRESETS: Preset[] = [
   },
 ];
 
-const same = (a: GameSettings, b: GameSettings) => JSON.stringify({ ...a, maxPlayers: 0, faaah: false }) === JSON.stringify({ ...b, maxPlayers: 0, faaah: false });
+// player count and faaah never count; the "only weapon" fields count only in that mode
+const norm = (s: GameSettings) => JSON.stringify({ ...s, maxPlayers: 0, faaah: false, ...(s.ladder === "only" ? {} : { onlyWeapon: "", killTarget: 0 }) });
+const same = (a: GameSettings, b: GameSettings) => norm(a) === norm(b);
 
 function allPresets(): (Preset & { mine?: boolean })[] {
   return [
@@ -73,7 +79,7 @@ export function mountPresetPicker(root: HTMLElement, opts: {
     const b = t.closest<HTMLElement>("[data-p]");
     if (!b) return;
     const p = allPresets().find((x) => x.id === b.dataset.p);
-    if (p) { const cur = opts.get(); opts.set({ ...p.settings, maxPlayers: cur.maxPlayers, faaah: cur.faaah }); } // keep player count & faaah
+    if (p) { const cur = opts.get(); opts.set({ ...p.settings, maxPlayers: cur.maxPlayers, faaah: cur.faaah }); if (p.id === "only") opts.onCustom?.(); } // keep player count & faaah; "only": show the weapon choice
     else opts.onCustom?.();
     render();
   });

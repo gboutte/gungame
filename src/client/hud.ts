@@ -131,6 +131,23 @@ export class Hud {
     }).join("");
   }
 
+  /**
+   * "Une seule arme" mode: no ladder, the top bar shows the weapon and the kills toward the target
+   * (and who is ahead, when it is someone else).
+   */
+  setOnlyWeapon(weapon: number, kills: number, target: number, leadName: string, leadKills: number) {
+    const key = `only|${weapon}|${kills}|${target}|${leadName}|${leadKills}`;
+    if (!this.changed("ladder", key)) return;
+    const w = WEAPONS[weapon];
+    if (!w) return;
+    const score = `${Math.min(kills, target)}/${target} kills`;
+    this.el.weaponName.textContent = `${w.name} · ${score}`;
+    const auto = CROSSHAIR[w.id] ?? "rifle";
+    this.el.crosshair.dataset.style = auto === "knife" || !this.forcedCrosshair ? auto : this.forcedCrosshair;
+    const lead = leadName && leadKills > kills ? `<div class="step last lead" title="En tête">${esc(`1er : ${leadName} · ${Math.min(leadKills, target)}`)}</div>` : "";
+    this.el.ladder.innerHTML = `<div class="step cur" title="${esc(w.name)}">${esc(`${w.melee ? "🔪 " : ""}${w.name} · ${score}`)}</div>${lead}`;
+  }
+
   /** Remaining time (ms), or -1 when there is no time limit. */
   setTimer(ms: number) {
     const txt = ms < 0 ? "" : `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
@@ -320,13 +337,15 @@ export class Hud {
     if (this.changed("respawn", txt)) this.el.respawnIn.textContent = txt;
   }
 
-  scoreboard(show: boolean, rows: ScoreRow[], meId: string, summary = "") {
+  /** `killTarget` > 0 ("Une seule arme" mode): the weapon column shows the kills toward the target. */
+  scoreboard(show: boolean, rows: ScoreRow[], meId: string, summary = "", killTarget = 0) {
     this.el.scoreboard.classList.toggle("hidden", !show);
     if (!show) return;
     if (this.changed("sbTitle", summary)) $("sbTitle").innerHTML = `Scores<small>${esc(summary)}</small>`;
     const html = rows.map((r) =>
-      `<tr class="${r.id === meId ? "me" : ""}${r.alive ? "" : " dead"}"><td><span class="dot" style="background:${PLAYER_COLORS[r.color % PLAYER_COLORS.length]}"></span></td><td>${esc(r.name)}</td><td>${r.level + 1}. ${esc(WEAPONS[r.weapon]?.name ?? "?")}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`,
+      `<tr class="${r.id === meId ? "me" : ""}${r.alive ? "" : " dead"}"><td><span class="dot" style="background:${PLAYER_COLORS[r.color % PLAYER_COLORS.length]}"></span></td><td>${esc(r.name)}</td><td>${killTarget ? `${Math.min(r.kills, killTarget)}/${killTarget}` : `${r.level + 1}. ${esc(WEAPONS[r.weapon]?.name ?? "?")}`}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`,
     ).join("");
+    if (this.changed("sbHead", killTarget > 0)) $("sbWeaponHead").textContent = killTarget ? "Objectif" : "Arme";
     if (this.changed("sb", html)) this.el.sbBody.innerHTML = html;
     // last kills, with how long ago (rewritten at most once a second)
     const now = performance.now();

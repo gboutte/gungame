@@ -2,7 +2,13 @@
 import { WEAPONS } from "./weapons";
 import { MAX_PLAYERS } from "./constants";
 
-export type LadderMode = "normal" | "short" | "random" | "reverse";
+export type LadderMode = "normal" | "short" | "random" | "reverse" | "only";
+
+/** "Une seule arme" mode (ladder "only"): first to this many kills wins. */
+export const KILL_TARGETS = [10, 15, 20, 25, 30, 50] as const;
+export type KillTarget = (typeof KILL_TARGETS)[number];
+/** Value of `onlyWeapon` that draws one weapon for each match. */
+export const ONLY_RANDOM = "random";
 
 export interface GameSettings {
   ladder: LadderMode;
@@ -20,6 +26,10 @@ export interface GameSettings {
   fast: boolean;
   leaderHunt: boolean;
   faaah: boolean;
+  /** "only" ladder: weapon id (see WEAPONS) played by everyone, or ONLY_RANDOM. */
+  onlyWeapon: string;
+  /** "only" ladder: kills needed to win. */
+  killTarget: KillTarget;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -38,7 +48,12 @@ export const DEFAULT_SETTINGS: GameSettings = {
   fast: false,
   leaderHunt: false,
   faaah: false, // behind the FEATURE_FAAAH flag
+  onlyWeapon: "sniper",
+  killTarget: 20,
 };
+
+/** "Une seule arme" mode: one weapon for the whole match, no ladder, first to `killTarget` kills. */
+export const isOnlyWeapon = (s: Pick<GameSettings, "ladder">): boolean => s.ladder === "only";
 
 /** Precision modes (headshots only, one-shot) have no grenade: area damage defeats their point. */
 export const grenadesEnabled = (s: Pick<GameSettings, "headshotOnly" | "instagib">): boolean => !s.headshotOnly && !s.instagib;
@@ -59,7 +74,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
   const bool = (k: keyof GameSettings) => (typeof r[k] === "boolean" ? (r[k] as boolean) : (d[k] as boolean));
   const mp = Math.round(Number(r.maxPlayers));
   return {
-    ladder: pick(r.ladder, ["normal", "short", "random", "reverse"] as const, d.ladder),
+    ladder: pick(r.ladder, ["normal", "short", "random", "reverse", "only"] as const, d.ladder),
     killsPerWeapon: pick(r.killsPerWeapon, [1, 2] as const, d.killsPerWeapon),
     knifeDemote: bool("knifeDemote"),
     timeLimitMin: pick(r.timeLimitMin, [0, 5, 10, 15] as const, d.timeLimitMin),
@@ -74,14 +89,23 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     fast: bool("fast"),
     leaderHunt: bool("leaderHunt"),
     faaah: bool("faaah"),
+    onlyWeapon: pick(r.onlyWeapon, [...WEAPONS.map((w) => w.id), ONLY_RANDOM], d.onlyWeapon),
+    killTarget: pick(r.killTarget, KILL_TARGETS, d.killTarget),
   };
 }
 
 const KNIFE = WEAPONS.findIndex((w) => w.melee);
 const SHORT = ["pistol", "shotgun", "ar", "sniper"].map((id) => WEAPONS.findIndex((w) => w.id === id));
 
-/** Weapon indices, in order. Ends with the knife, except "reverse" (strongest gun first, ends with the pistol). */
-export function buildLadder(mode: LadderMode, rand: () => number = Math.random): number[] {
+/**
+ * Weapon indices, in order. Ends with the knife, except "reverse" (strongest gun first, ends with the pistol)
+ * and "only" (a single entry: `onlyWeapon`, drawn among all weapons when it is ONLY_RANDOM or unknown).
+ */
+export function buildLadder(mode: LadderMode, rand: () => number = Math.random, onlyWeapon: string = ONLY_RANDOM): number[] {
+  if (mode === "only") {
+    const i = WEAPONS.findIndex((w) => w.id === onlyWeapon);
+    return [i >= 0 ? i : Math.floor(rand() * WEAPONS.length)];
+  }
   if (mode === "short") return [...SHORT, KNIFE];
   const guns = WEAPONS.map((_, i) => i).filter((i) => i !== KNIFE);
   if (mode === "reverse") return guns.reverse();
@@ -94,13 +118,20 @@ export function buildLadder(mode: LadderMode, rand: () => number = Math.random):
   return [...guns, KNIFE];
 }
 
-/** Short human summary, e.g. for the room list and the scoreboard. */
-export function settingsSummary(s: GameSettings): string {
+/**
+ * Short human summary, e.g. for the room list and the scoreboard.
+ * `drawn`: weapon index in play, to name the weapon when "only" mode drew it at random.
+ */
+export function settingsSummary(s: GameSettings, drawn?: number): string {
   const parts: string[] = [];
-  parts.push(({ normal: "Parcours normal", short: "Parcours court", random: "Armes aléatoires", reverse: "Parcours inversé" } as const)[s.ladder]);
+  const only = isOnlyWeapon(s);
+  if (only) {
+    const w = WEAPONS.find((x) => x.id === s.onlyWeapon) ?? (drawn === undefined ? undefined : WEAPONS[drawn]);
+    parts.push(`Une seule arme : ${w ? w.name : "aléatoire"}`, `${s.killTarget} kills pour gagner`);
+  } else parts.push(({ normal: "Parcours normal", short: "Parcours court", random: "Armes aléatoires", reverse: "Parcours inversé" } as const)[s.ladder as Exclude<LadderMode, "only">]);
   if (s.leaderHunt) parts.push("Chasse au leader");
-  if (s.killsPerWeapon > 1) parts.push(`${s.killsPerWeapon} kills/arme`);
-  if (s.knifeDemote) parts.push("Rétrogradation au couteau");
+  if (!only && s.killsPerWeapon > 1) parts.push(`${s.killsPerWeapon} kills/arme`);
+  if (!only && s.knifeDemote) parts.push("Rétrogradation au couteau");
   if (s.timeLimitMin) parts.push(`${s.timeLimitMin} min`);
   if (s.maxHp !== 100) parts.push(`${s.maxHp} PV`);
   if (s.regen) parts.push("Régénération");
