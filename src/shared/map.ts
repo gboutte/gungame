@@ -2,12 +2,13 @@
 // collisions / bullet raycasts / grenade bounces on both client and server (see maps/builder.ts).
 // The map is a match setting (`GameSettings.map`), chosen when the room is created.
 import { ARENA } from "./maps/arena";
+import { DOCKS } from "./maps/docks";
 import type { MapBox, MapDef, SpawnPoint } from "./maps/builder";
 
 export type { BoxKind, MapBox, MapDef, SpawnPoint, LampDef, SceneryKind } from "./maps/builder";
 
 /** In the order shown to players. Ids are stored in saved settings: never rename one. */
-export const MAP_LIST: readonly MapDef[] = [ARENA];
+export const MAP_LIST: readonly MapDef[] = [ARENA, DOCKS];
 export const MAP_IDS: readonly string[] = MAP_LIST.map((m) => m.id);
 export const DEFAULT_MAP_ID = ARENA.id;
 
