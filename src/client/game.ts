@@ -13,7 +13,7 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Callbacks, type Room } from "@colyseus/sdk";
 
 import {
-  EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP, PLAYER_COLORS,
+  EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP, PLAYER_COLORS, END_SCREEN_MS,
 } from "../shared/constants";
 import {
   WEAPONS, KNIFE_INDEX, QUICK_MELEE_MS, QUICK_MELEE_COOLDOWN_MS, type WeaponDef,
@@ -32,6 +32,7 @@ import { pickAmbiance, applyAmbiance, type Ambiance } from "./ambiance";
 import { Avatar, GUN_SIZE, preloadCharacters, type Sample } from "./avatar";
 import { prewarmWeapons } from "./models";
 import { Fx } from "./fx";
+import { Podium } from "./podium";
 import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
@@ -87,6 +88,7 @@ export class Game {
   private ambiance: Ambiance;
   private weaponMat: StandardMaterial;
   private fx: Fx;
+  private podium: Podium; // end-of-match celebration, built once and hidden until a match ends
   private vm: ViewModel;
   private hud = new Hud();
   private avatars = new Map<string, Avatar>();
@@ -192,6 +194,7 @@ export class Game {
     this.debug = new DebugOverlay(this.engine, scene, room);
     this.devMenu = new DevMenu(room, () => this.toggleDevMenu());
     this.fx = new Fx(scene);
+    this.podium = new Podium(scene, this.weaponMat, this.shadows);
     this.nades = new Grenades(scene, this.fx);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
     prewarmWeapons(scene, this.weaponMat, [1, GUN_SIZE]);
@@ -378,7 +381,7 @@ export class Game {
     }
     const a = this.avatars.get(id);
     if (!a) return;
-    if (p.spectator) { a.hide(); return; }
+    if (p.spectator || this.podium.active) { a.hide(); return; } // the podium shows its own soldiers
     const smp = this.sample(a.samples, this.fr.renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
     if (f) this.putPose(f, id, smp.x, smp.y, smp.z, smp.yaw, smp.pitch, p.alive, p.moving, p.crouch, p.weapon);
     if (this.killcam) return;
@@ -1144,7 +1147,7 @@ export class Game {
     this.fx.update(dt);
     this.nades.update(dt);
     const scoped = aiming && w.id === "sniper" && this.vm.aim > 0.9;
-    this.vm.update(dt, Math.hypot(this.body.vx, this.body.vz) > 1, this.body.onGround, aiming, scoped || !alive);
+    this.vm.update(dt, Math.hypot(this.body.vx, this.body.vz) > 1, this.body.onGround, aiming, scoped || !alive || this.podium.active);
 
     // --- HUD
     this.hud.setHp(alive ? me.hp : 0, cfg.maxHp);
@@ -1176,7 +1179,9 @@ export class Game {
       const wi = rows.findIndex((r) => r.name === state.winner);
       if (wi > 0) rows.unshift(...rows.splice(wi, 1));
     }
-    this.hud.end(ended, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId);
+    // 3D podium first (it also drives the camera while the match is over), then the stats card over it
+    const podiumIntro = this.podium.sync(ended, rows, dt, this.camera, END_SCREEN_MS - (state.restartAt - this.serverNow()));
+    this.hud.end(ended && !podiumIntro, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId);
     this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg) : "");
 
     const dev = state.dev;
@@ -1265,6 +1270,7 @@ export class Game {
   dispose() {
     this.disposers.forEach((d) => d());
     this.debug.dispose();
+    this.podium.dispose(); // also gives the HUD back if we leave during the celebration
     this.nades.dispose();
     this.devMenu.dispose();
     if (document.pointerLockElement) document.exitPointerLock();

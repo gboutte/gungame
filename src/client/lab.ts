@@ -1,6 +1,7 @@
 // Dev-only art direction lab (not built for production): http://localhost:5173/lab.html
 //   ?           : all weapons, old box models vs asset models, side view
 //   ?fps=<id>   : first-person framing of one weapon (hold right click to aim)
+//   ?podium     : end-of-match podium in the arena (&n=1..3 players, &t=<s> start time, &amb=day|dusk|night)
 import { Engine } from "@babylonjs/core/Engines/engine";
 import { Scene } from "@babylonjs/core/scene";
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
@@ -22,6 +23,7 @@ import { buildWorld } from "./world";
 import { pickAmbiance, applyAmbiance } from "./ambiance";
 import { createPostFx } from "./postfx";
 import { SPAWN_POINTS } from "../shared/map";
+import { Podium, ARM } from "./podium";
 import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP } from "../shared/constants";
 
 const canvas = document.getElementById("c") as HTMLCanvasElement;
@@ -45,6 +47,7 @@ const bar = document.getElementById("bar")!;
 const link = (label: string, q: string) => { const a = document.createElement("a"); a.href = "?" + q; a.textContent = label; bar.append(a); };
 link("Toutes", "");
 for (const w of WEAPONS) link(w.name, "fps=" + w.id);
+link("Podium", "podium");
 
 const fps = params.get("fps");
 if (params.has("scene")) {
@@ -76,6 +79,38 @@ if (params.has("scene")) {
     if (params.has("flash")) fx.muzzleFlash(vm.muzzleWorld(), 0.12, 1, cam.getDirection(Vector3.Forward()));
     vm.update(0.016, false, true, false, false);
     fx.update(0.016);
+    scene.render();
+  });
+} else if (params.has("podium")) {
+  // end-of-match celebration, in the real arena: &n players, &t start time (s), &freeze, &close (winner close-up)
+  scene.lights.forEach((l) => l.dispose());
+  const h = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
+  const sn = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
+  const amb = pickAmbiance("lab");
+  applyAmbiance(scene, h, sn, amb);
+  buildWorld(scene, amb);
+  const cam = new FreeCamera("cam", new Vector3(0, 4, 8), scene);
+  cam.minZ = 0.03; cam.maxZ = 400;
+  cam.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED;
+  const podium = new Podium(scene, weaponMat);
+  const all = [
+    { name: "Greg", color: 1, weapon: WEAPONS.length - 1 }, { name: "Mannequin 2", color: 0, weapon: 7 }, { name: "xX_Sniper_Xx", color: 3, weapon: 4 },
+  ];
+  const ws = (params.get("w") ?? "").split(",").filter(Boolean).map(Number);
+  ws.forEach((w, i) => { if (all[i]) all[i].weapon = w; });
+  const top = all.slice(0, Math.max(1, Math.min(3, Number(params.get("n") ?? 3))));
+  (params.get("arm") ?? "").split(",").filter(Boolean).forEach((v, i) => { (ARM as Record<string, number>)[["upZ", "upX", "lowX", "lowZ", "gun"][i]] = Number(v); });
+  const t0 = Number(params.get("t") ?? 0) * 1000;
+  if (!params.has("nofx")) createPostFx(engine, scene, cam, amb.grade);
+  // &sim=<s>: seconds simulated before the first frame (headless captures render only a few frames)
+  for (let i = 0, n = Number(params.get("sim") ?? 0) * 30; i < n; i++) podium.sync(true, top, 1 / 30, cam, t0);
+  engine.runRenderLoop(() => {
+    const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
+    podium.sync(true, top, params.has("freeze") ? 0 : dt, cam, t0);
+    if (params.has("close")) { // &close=x,z : winner close-up from a fixed camera
+      const [x, z] = (params.get("close") || "1.6,3.6").split(",").map(Number);
+      cam.position.set(x, 4.9, z); cam.setTarget(new Vector3(0, 4.6, 0)); cam.fov = 1.2;
+    }
     scene.render();
   });
 } else if (params.has("chars")) {
