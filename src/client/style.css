@@ -224,3 +224,42 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 #debug b.ok { color: var(--ok); }
 #debug b.warn { color: var(--accent); }
 #debug b.bad { color: var(--accent2); }
+
+/* ---------------------------------------------------------------- dev menu (F2) */
+#devBadge {
+  position: absolute; left: 50%; top: 52px; transform: translateX(-50%);
+  background: rgba(255, 181, 71, 0.18); border: 1px solid rgba(255, 181, 71, 0.5); color: var(--accent);
+  font-size: 12px; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+}
+.kf.dev { outline: 1px dashed rgba(255, 181, 71, 0.6); }
+#devmenu {
+  position: fixed; right: 16px; top: 50%; transform: translateY(-50%); z-index: 25;
+  width: min(460px, 94vw); max-height: 92vh; overflow-y: auto;
+  background: var(--card); border: 1px solid rgba(255, 181, 71, 0.45); border-radius: 16px; padding: 18px 20px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent; scrollbar-width: thin;
+}
+#devmenu header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#devmenu h3 { margin: 0; color: var(--accent); }
+#devmenu h4 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
+#devmenu .sub { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+#devmenu .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#devmenu .tog {
+  display: flex; gap: 10px; align-items: center; text-align: left; cursor: pointer; min-height: 52px;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; color: var(--text);
+  transition: background 0.15s, border-color 0.15s;
+}
+#devmenu .tog:hover { background: rgba(255, 255, 255, 0.1); }
+#devmenu .tog i { flex: none; width: 30px; height: 18px; border-radius: 9px; background: rgba(255, 255, 255, 0.15); position: relative; transition: background 0.15s; }
+#devmenu .tog i::after { content: ""; position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform 0.15s; }
+#devmenu .tog.on { border-color: rgba(255, 181, 71, 0.6); }
+#devmenu .tog.on i { background: var(--accent); }
+#devmenu .tog.on i::after { transform: translateX(12px); }
+#devmenu .tog span { display: flex; flex-direction: column; }
+#devmenu .tog b { font-size: 14px; }
+#devmenu .tog small { color: var(--muted); font-size: 11px; }
+#devmenu .levels { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#devmenu .levels .btn { font-size: 13px; min-height: 36px; padding: 6px 10px; text-align: left; }
+#devmenu .actions { display: flex; flex-direction: column; gap: 6px; }
+#devmenu .actions .btn { text-align: left; }
+#devmenu .actions small { color: var(--muted); font-weight: 500; }

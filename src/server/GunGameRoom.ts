@@ -6,11 +6,11 @@ import {
   PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS,
 } from "../shared/constants";
 import { LAST_LEVEL, minShotGapMs, weaponForLevel } from "../shared/weapons";
-import { MAP_BOXES, SPAWN_POINTS } from "../shared/map";
+import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
-  SpawnMsg, CorrectMsg, PongMsg,
+  SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg,
 } from "../shared/protocol";
 
 interface Runtime {
@@ -20,6 +20,7 @@ interface Runtime {
   reloadUntil: number;
   respawnAt: number;
   protectedUntil: number;
+  home?: SpawnPoint; // dummies respawn where they were placed
 }
 
 interface Snapshot {
@@ -49,6 +50,15 @@ function insideGeometry(x: number, y: number, z: number): boolean {
   return false;
 }
 
+/** Height of the highest surface under (x, z) that is not above `fromY` + a step. */
+function groundAt(x: number, z: number, fromY: number): number {
+  let y = 0;
+  for (const b of MAP_BOXES) {
+    if (x >= b.min[0] && x <= b.max[0] && z >= b.min[2] && z <= b.max[2] && b.max[1] <= fromY + 0.5) y = Math.max(y, b.max[1]);
+  }
+  return y;
+}
+
 export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata }> {
   maxClients = MAX_PLAYERS;
   state = new GameState();
@@ -56,6 +66,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private rt = new Map<string, Runtime>();
   private history: Snapshot[] = [];
   private tickMs = 0;
+  private dummyCount = 0;
 
   onCreate(options: JoinOptions) {
     this.patchRate = PATCH_RATE_MS;
@@ -69,6 +80,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.onMessage("input", (client, msg: InputMsg) => this.handleInput(client, msg));
     this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
     this.onMessage("reload", (client) => this.handleReload(client));
+    this.onMessage("dev", (client, msg: DevAction) => this.handleDev(client, msg));
     this.onMessage("ping", (client, c: number) => {
       if (isNum(c)) client.send("pong", { c, s: Date.now(), l: Math.round(this.tickMs * 100) / 100 } satisfies PongMsg);
     });
@@ -90,7 +102,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     p.color = color;
     // Late joiners start at the lowest level currently in play.
     let minLevel = Infinity;
-    this.state.players.forEach((o) => { minLevel = Math.min(minLevel, o.level); });
+    this.state.players.forEach((o) => { if (!o.dummy) minLevel = Math.min(minLevel, o.level); });
+    if (!this.state.ownerId) this.state.ownerId = client.sessionId;
     p.level = this.state.phase === "playing" && Number.isFinite(minLevel) ? minLevel : 0;
 
     this.state.players.set(client.sessionId, p);
@@ -116,6 +129,10 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   onLeave(client: Client) {
     this.state.players.delete(client.sessionId);
     this.rt.delete(client.sessionId);
+    if (this.state.ownerId === client.sessionId) {
+      // hand the room over to the player who has been there the longest
+      this.state.ownerId = this.clients.find((c) => c.sessionId !== client.sessionId)?.sessionId ?? "";
+    }
   }
 
   // ------------------------------------------------------------------ loop
@@ -153,34 +170,39 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.broadcast("restart", {});
   }
 
-  private spawn(id: string) {
+  private spawn(id: string, at?: SpawnPoint) {
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r) return;
     const now = Date.now();
-
-    // Pick among the spawn points farthest from living enemies.
-    const enemies: Player[] = [];
-    this.state.players.forEach((o, oid) => { if (oid !== id && o.alive) enemies.push(o); });
-    const scored = SPAWN_POINTS.map((s) => {
-      let d = 1e9;
-      for (const e of enemies) d = Math.min(d, Math.hypot(e.x - s.x, e.z - s.z));
-      return { s, d };
-    }).sort((a, b) => b.d - a.d);
-    const pick = scored[Math.floor(Math.random() * Math.min(4, scored.length))].s;
+    const pick = at ?? r.home ?? this.pickSpawn(id);
 
     p.x = pick.x; p.y = pick.y; p.z = pick.z; p.yaw = pick.yaw; p.pitch = 0;
     p.hp = MAX_HP;
     p.alive = true;
-    p.protected = true;
+    p.protected = !p.dummy;
     p.life++;
-    r.protectedUntil = now + SPAWN_PROTECTION_MS;
+    r.protectedUntil = p.dummy ? 0 : now + SPAWN_PROTECTION_MS;
     r.respawnAt = 0;
     r.lastInputAt = now;
     r.ammo = weaponForLevel(p.level).magSize;
     r.reloadUntil = 0;
 
     this.clients.getById(id)?.send("spawn", { life: p.life, x: p.x, y: p.y, z: p.z, yaw: p.yaw } satisfies SpawnMsg);
+  }
+
+  private pickSpawn(id: string): SpawnPoint {
+    const points = this.state.dev.closeSpawn ? CLOSE_SPAWN_POINTS : SPAWN_POINTS;
+
+    // Pick among the spawn points farthest from living enemies.
+    const enemies: Player[] = [];
+    this.state.players.forEach((o, oid) => { if (oid !== id && o.alive) enemies.push(o); });
+    const scored = points.map((s) => {
+      let d = 1e9;
+      for (const e of enemies) d = Math.min(d, Math.hypot(e.x - s.x, e.z - s.z));
+      return { s, d };
+    }).sort((a, b) => b.d - a.d);
+    return scored[Math.floor(Math.random() * Math.min(4, scored.length))].s;
   }
 
   // -------------------------------------------------------------- messages
@@ -244,7 +266,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       if (r.ammo <= 0) return;
     }
     r.lastShotAt = now;
-    if (w.magSize) {
+    if (w.magSize && !this.state.dev.infiniteAmmo) {
       r.ammo--;
       if (r.ammo <= 0) this.startReload(r, w.magSize, w.reloadMs);
     }
@@ -305,6 +327,103 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     for (const [vid, { dmg, head }] of damage) this.applyDamage(id, vid, Math.round(dmg), head, ox, oz);
   }
 
+  // ------------------------------------------------------------ dev menu
+
+  private handleDev(client: Client, m: DevAction) {
+    if (!m || client.sessionId !== this.state.ownerId) return;
+    const me = this.state.players.get(client.sessionId);
+    if (!me) return;
+    const dev = this.state.dev;
+    const log = (text: string) => this.broadcast("devlog", { by: me.name, text } satisfies DevLogMsg);
+    const onOff = (v: boolean) => (v ? "activé" : "désactivé");
+
+    switch (m.action) {
+      case "closeSpawn":
+        dev.closeSpawn = !!m.value;
+        log(`Spawn proche ${onOff(dev.closeSpawn)}`);
+        break;
+      case "infiniteAmmo":
+        dev.infiniteAmmo = !!m.value;
+        log(`Munitions infinies ${onOff(dev.infiniteAmmo)}`);
+        break;
+      case "fastRespawn":
+        dev.fastRespawn = !!m.value;
+        log(`Réapparition rapide ${onOff(dev.fastRespawn)}`);
+        break;
+      case "god":
+        me.god = !!m.value;
+        log(`Invincibilité ${onOff(me.god)}`);
+        break;
+      case "setLevel": {
+        const lvl = Math.max(0, Math.min(LAST_LEVEL, Math.floor(Number(m.value) || 0)));
+        me.level = lvl;
+        const r = this.rt.get(client.sessionId);
+        if (r) { r.ammo = weaponForLevel(lvl).magSize; r.reloadUntil = 0; r.lastShotAt = 0; }
+        log(`Arme → ${weaponForLevel(lvl).name}`);
+        break;
+      }
+      case "addDummy":
+        if (this.addDummy(me)) log("Mannequin ajouté");
+        break;
+      case "removeDummies": {
+        let n = 0;
+        this.state.players.forEach((p, id) => { if (p.dummy) { this.state.players.delete(id); this.rt.delete(id); n++; } });
+        if (n) log(`${n} mannequin${n > 1 ? "s" : ""} retiré${n > 1 ? "s" : ""}`);
+        break;
+      }
+      case "bringAll": {
+        if (!me.alive) return;
+        let i = 0;
+        this.state.players.forEach((p, id) => {
+          if (id === client.sessionId) return;
+          const spot = this.freeSpotNear(me, 3, i++ * 0.9);
+          if (spot) this.spawn(id, spot);
+        });
+        log("Tout le monde téléporté vers lui");
+        break;
+      }
+      case "respawnMe":
+        this.spawn(client.sessionId);
+        break;
+      case "restart":
+        if (this.state.phase === "playing") log("Partie relancée");
+        this.restartMatch();
+        break;
+    }
+  }
+
+  /** A point `dist` meters around `p` (starting in front, rotated by `angle`) that is not inside a wall. */
+  private freeSpotNear(p: Player, dist: number, angle = 0): SpawnPoint | null {
+    for (let k = 0; k < 12; k++) {
+      const a = p.yaw + angle + k * (Math.PI / 6);
+      const x = p.x + Math.sin(a) * dist, z = p.z + Math.cos(a) * dist;
+      if (Math.abs(x) > 31 || Math.abs(z) > 31 || insideGeometry(x, p.y, z)) continue;
+      const y = groundAt(x, z, p.y);
+      if (insideGeometry(x, y, z)) continue;
+      return { x, y, z, yaw: Math.atan2(p.x - x, p.z - z) };
+    }
+    return null;
+  }
+
+  private addDummy(owner: Player): boolean {
+    if (this.dummyCount >= 99) return false;
+    let n = 0;
+    this.state.players.forEach((p) => { if (p.dummy) n++; });
+    if (n >= 6) return false;
+    const spot = (owner.alive && this.freeSpotNear(owner, 7, (n % 3 - 1) * 0.35)) || CLOSE_SPAWN_POINTS[n % CLOSE_SPAWN_POINTS.length];
+    const id = `dummy_${++this.dummyCount}`;
+    const p = new Player();
+    p.name = `Mannequin ${this.dummyCount}`;
+    p.dummy = true;
+    p.color = (this.dummyCount + 3) % PLAYER_COLORS.length;
+    this.state.players.set(id, p);
+    this.rt.set(id, {
+      lastInputAt: Date.now(), lastShotAt: 0, ammo: 0, reloadUntil: 0, respawnAt: 0, protectedUntil: 0, home: spot,
+    });
+    this.spawn(id);
+    return true;
+  }
+
   private snapshotAt(t: number) {
     let best: Snapshot | null = null;
     for (const s of this.history) {
@@ -317,6 +436,10 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const killer = this.state.players.get(killerId);
     const victim = this.state.players.get(victimId);
     if (!killer || !victim || !victim.alive || this.state.phase !== "playing") return;
+    if (victim.god) {
+      this.clients.getById(killerId)?.send("hit", { victim: victimId, dmg: 0, head, kill: false } satisfies HitConfirmMsg);
+      return;
+    }
 
     const kill = dmg >= victim.hp;
     victim.hp = kill ? 0 : victim.hp - dmg;
@@ -330,7 +453,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     victim.alive = false;
     victim.deaths++;
     const vr = this.rt.get(victimId);
-    if (vr) vr.respawnAt = Date.now() + RESPAWN_DELAY_MS;
+    if (vr) vr.respawnAt = Date.now() + (this.state.dev.fastRespawn || victim.dummy ? 800 : RESPAWN_DELAY_MS);
     killer.kills++;
 
     this.broadcast("kill", {

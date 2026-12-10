@@ -18,7 +18,7 @@ import {
 import { WEAPONS, LAST_LEVEL, type WeaponDef } from "../shared/weapons";
 import { stepBody, raycastMap, rayPlayer, type Body } from "../shared/physics";
 import type {
-  InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg,
+  InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
 import { Avatar, type Sample } from "./avatar";
@@ -27,15 +27,18 @@ import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
+import { DevMenu } from "./devmenu";
 
 export interface Settings { sens: number; volume: number; fov: number }
 
 interface PlayerView {
   name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean;
   hp: number; level: number; kills: number; deaths: number; alive: boolean; protected: boolean; life: number;
+  dummy: boolean; god: boolean;
 }
 interface StateView {
-  phase: string; winner: string; restartAt: number;
+  phase: string; winner: string; restartAt: number; ownerId: string;
+  dev: { closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean };
   players: { get(id: string): PlayerView | undefined; forEach(cb: (p: PlayerView, id: string) => void): void };
 }
 
@@ -82,6 +85,7 @@ export class Game {
   private pingTimer = 0;
   private disposers: (() => void)[] = [];
   private debug: DebugOverlay;
+  private devMenu: DevMenu;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -126,6 +130,7 @@ export class Game {
     this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
 
     this.debug = new DebugOverlay(this.engine, scene, room);
+    this.devMenu = new DevMenu(room, () => this.toggleDevMenu());
     this.fx = new Fx(scene);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
 
@@ -172,7 +177,8 @@ export class Game {
     this.on(document, "pointerlockchange", () => {
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) { this.keys.clear(); this.mouseDown = false; this.aimDown = false; }
-      this.onPause(!this.locked);
+      if (this.locked && this.devMenu.open) this.devMenu.setOpen(false);
+      this.onPause(!this.locked && !this.devMenu.open);
     });
     this.on(document, "mousemove", (e) => {
       if (!this.locked) return;
@@ -195,6 +201,8 @@ export class Game {
     this.on(document, "keydown", (e) => {
       if (e.code === "Tab") { e.preventDefault(); this.showScores = true; return; }
       if (e.code === "F1") { e.preventDefault(); if (!e.repeat) this.debug.toggle(); return; }
+      if (e.code === "F2") { e.preventDefault(); if (!e.repeat) this.toggleDevMenu(); return; }
+      if (e.code === "Escape" && this.devMenu.open) { this.devMenu.setOpen(false); this.onPause(true); return; }
       if (!this.locked) return;
       this.keys.add(e.code);
       if (e.code === "KeyR") this.startReload();
@@ -204,6 +212,21 @@ export class Game {
       this.keys.delete(e.code);
     });
     this.on(this.canvas, "click", () => { if (!this.locked) this.lock(); });
+  }
+
+  private toggleDevMenu() {
+    if (this.devMenu.open) {
+      this.devMenu.setOpen(false);
+      this.lock();
+      return;
+    }
+    if (this.state?.ownerId !== this.room.sessionId) {
+      this.hud.toast("Menu dev", "Réservé au créateur de la partie");
+      return;
+    }
+    this.devMenu.setOpen(true);
+    this.onPause(false);
+    if (document.pointerLockElement) document.exitPointerLock();
   }
 
   private key(...codes: string[]) {
@@ -292,6 +315,7 @@ export class Game {
     });
     room.onMessage("shot", (m: ShotFxMsg) => this.remoteShot(m));
     room.onMessage("win", () => this.sfx.win());
+    room.onMessage("devlog", (m: DevLogMsg) => this.hud.devlog(m.by, m.text));
     room.onMessage("restart", () => this.hud.toast("Nouvelle partie !", "Bonne chance"));
     this.pingTimer = -1;
     this.sendPing();
@@ -335,7 +359,7 @@ export class Game {
   }
 
   private fireOne(w: WeaponDef) {
-    if (w.magSize) this.ammo--;
+    if (w.magSize && !this.state.dev?.infiniteAmmo) this.ammo--;
     const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
     const aiming = this.vm.aim > 0.6;
     let spread = aiming ? w.aimSpread : w.spread;
@@ -606,6 +630,25 @@ export class Game {
     this.hud.end(ended, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)));
     this.hud.scoreboard(this.showScores && !ended, rows, this.room.sessionId);
 
+    const dev = state.dev;
+    let dummies = 0;
+    state.players.forEach((p) => { if (p.dummy) dummies++; });
+    const flags = [
+      dev?.closeSpawn && "spawn proche", dev?.infiniteAmmo && "munitions infinies",
+      dev?.fastRespawn && "réapparition rapide", dummies && `${dummies} mannequin${dummies > 1 ? "s" : ""}`,
+    ].filter(Boolean) as string[];
+    let gods = 0;
+    state.players.forEach((p) => { if (p.god) gods++; });
+    if (gods) flags.push(`${gods} invincible${gods > 1 ? "s" : ""}`);
+    this.hud.setDevBadge(flags.join(" · "));
+    if (this.devMenu.open) {
+      if (state.ownerId !== this.room.sessionId) this.toggleDevMenu();
+      else this.devMenu.update({
+        closeSpawn: !!dev?.closeSpawn, infiniteAmmo: !!dev?.infiniteAmmo, fastRespawn: !!dev?.fastRespawn,
+        god: !!me.god, level: this.level, dummies, alive,
+      });
+    }
+
     if (this.debug.visible) {
       let interp = 0, n = 0;
       for (const a of this.avatars.values()) { interp += a.samples.filter((s) => s.t >= renderT).length; n++; }
@@ -651,6 +694,7 @@ export class Game {
   dispose() {
     this.disposers.forEach((d) => d());
     this.debug.dispose();
+    this.devMenu.dispose();
     if (document.pointerLockElement) document.exitPointerLock();
     for (const a of this.avatars.values()) a.dispose();
     this.avatars.clear();

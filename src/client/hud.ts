@@ -113,6 +113,27 @@ export class Hud {
     setTimeout(() => row.remove(), 6000);
   }
 
+  setDevBadge(text: string) {
+    if (!this.changed("dev", text)) return;
+    let el = document.getElementById("devBadge");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "devBadge";
+      this.el.hud.appendChild(el);
+    }
+    el.textContent = text ? `DEV · ${text}` : "";
+    el.classList.toggle("hidden", !text);
+  }
+
+  devlog(by: string, text: string) {
+    const row = document.createElement("div");
+    row.className = "kf dev";
+    row.innerHTML = `<span class="w">[dev]</span><span>${esc(by)}</span><span class="w">${esc(text)}</span>`;
+    this.el.killfeed.prepend(row);
+    while (this.el.killfeed.children.length > 5) this.el.killfeed.lastChild?.remove();
+    setTimeout(() => row.remove(), 5000);
+  }
+
   toast(title: string, sub = "") {
     this.el.toast.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : "");
     this.el.toast.classList.add("show");

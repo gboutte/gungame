@@ -53,3 +53,12 @@ export interface SpawnMsg { life: number; x: number; y: number; z: number; yaw: 
 export interface CorrectMsg { life: number; x: number; y: number; z: number }
 
 export interface PongMsg { c: number; s: number; l?: number } // l = avg server tick duration (ms)
+
+/** client (room owner) -> server: F2 dev menu */
+export type DevAction =
+  | { action: "closeSpawn" | "infiniteAmmo" | "fastRespawn" | "god"; value: boolean }
+  | { action: "setLevel"; value: number }
+  | { action: "addDummy" | "removeDummies" | "bringAll" | "respawnMe" | "restart" };
+
+/** server -> all: someone used the dev menu */
+export interface DevLogMsg { by: string; text: string }
