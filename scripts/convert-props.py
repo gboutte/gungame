@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Converts a few props of the Toon Shooter Game Kit (Quaternius, CC0) into compact data.
+
+    python3 scripts/convert-props.py "<kit>/Environment/glTF"
+
+Writes:
+  src/client/assets/props.json     geometry: per prop a colour palette, quantised positions (cm),
+                                   per-vertex colour index (normals are recomputed), triangle indices.
+                                   Loaded once (lazy chunk) and merged into the static map mesh.
+  src/shared/maps/propDims.ts      bounding boxes, so maps can give each prop a matching collision box.
+No PBR material, no texture: base colour factors become vertex colours (textured parts are dropped).
+"""
+import base64, json, math, struct, sys, os
+
+SRC = sys.argv[1]
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+# name in the game -> (glTF file, extra uniform scale)
+PROPS = {
+    "barrel": ("ExplodingBarrel", 1.0),
+    "barrelSpilled": ("ExplodingBarrel_Spilled", 1.0),
+    "sandbags": ("SackTrench", 1.0),
+    "sandbagsSmall": ("SackTrench_Small", 1.0),
+    "pallet": ("Pallet", 0.8),
+    "palletBroken": ("Pallet_Broken", 0.8),
+    "cartons": ("CardboardBoxes_1", 1.0),
+    "cartonStack": ("CardboardBoxes_3", 0.85),
+    "tires": ("Debris_Tires", 0.9),
+    "cone": ("TrafficCone", 1.0),
+    "brokenCar": ("Debris_BrokenCar", 1.0),
+    "pipes": ("Pipes", 1.0),
+    "sign": ("Sign", 1.0),
+    "streetLight": ("StreetLight", 0.8),
+    "dumpster": ("TrashContainer", 1.0),
+    "waterTank": ("WaterTank_Floor", 1.0),
+    "gasTank": ("GasTank", 1.0),
+    "planks": ("WoodPlanks", 1.0),
+    "debris": ("Debris_Pile", 1.0),
+    "roadBarrier": ("Barrier_Single", 1.0),
+    "gasCan": ("GasCan", 0.45),
+    "papers": ("Debris_Papers_1", 1.0),
+}
+
+COMP = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
+NCOMP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+
+
+def read(g, buf, idx):
+    a = g["accessors"][idx]
+    bv = g["bufferViews"][a["bufferView"]]
+    fmt, size = COMP[a["componentType"]]
+    n = NCOMP[a["type"]]
+    stride = bv.get("byteStride", size * n)
+    off = bv.get("byteOffset", 0) + a.get("byteOffset", 0)
+    out = []
+    for i in range(a["count"]):
+        vals = struct.unpack_from("<" + fmt * n, buf, off + i * stride)
+        out.append(vals if n > 1 else vals[0])
+    return out
+
+
+def qrot(q, v):
+    x, y, z, w = q
+    vx, vy, vz = v
+    # v' = v + 2w(q x v) + 2 q x (q x v)
+    cx, cy, cz = y * vz - z * vy, z * vx - x * vz, x * vy - y * vx
+    cx2, cy2, cz2 = y * cz - z * cy, z * cx - x * cz, x * cy - y * cx
+    return (vx + 2 * (w * cx + cx2), vy + 2 * (w * cy + cy2), vz + 2 * (w * cz + cz2))
+
+
+def srgb(c):
+    return max(0, min(255, round(255 * (c ** (1 / 2.2)))))
+
+
+geo, dims = {}, {}
+for name, (file, extra) in PROPS.items():
+    g = json.load(open(os.path.join(SRC, file + ".gltf")))
+    buf = base64.b64decode(g["buffers"][0]["uri"].split(",", 1)[1])
+    node = next(n for n in g["nodes"] if "mesh" in n)
+    s = [v * extra for v in node.get("scale", [1, 1, 1])]
+    q = node.get("rotation", [0, 0, 0, 1])
+    t = node.get("translation", [0, 0, 0])
+    palette, P, M, I = [], [], [], []
+    for prim in g["meshes"][node["mesh"]]["primitives"]:
+        mat = g["materials"][prim["material"]] if "material" in prim else {}
+        pbr = mat.get("pbrMetallicRoughness", {})
+        if "baseColorTexture" in pbr:
+            continue  # textured parts (wire fences) are left out
+        c = pbr.get("baseColorFactor", [0.5, 0.5, 0.5, 1])
+        hexc = "#%02x%02x%02x" % tuple(srgb(v) for v in c[:3])
+        if hexc not in palette:
+            palette.append(hexc)
+        ci = palette.index(hexc)
+        pos = read(g, buf, prim["attributes"]["POSITION"])
+        ind = read(g, buf, prim["indices"])
+        base = len(P) // 3
+        for p in pos:
+            v = qrot(q, (p[0] * s[0], p[1] * s[1], p[2] * s[2]))
+            v = (v[0] + t[0] * extra, v[1] + t[1] * extra, -(v[2] + t[2] * extra))  # glTF RH -> Babylon LH: flip z
+            P.extend(round(x * 100) for x in v)
+            M.append(ci)
+        for k in range(0, len(ind), 3):  # flipping z mirrors: reverse the winding
+            I.extend((base + ind[k], base + ind[k + 2], base + ind[k + 1]))
+    # rest the prop on y = 0
+    ys = P[1::3]
+    y0 = min(ys)
+    for k in range(1, len(P), 3):
+        P[k] -= y0
+    xs, ys, zs = P[0::3], P[1::3], P[2::3]
+    dims[name] = [min(xs) / 100, min(ys) / 100, min(zs) / 100, max(xs) / 100, max(ys) / 100, max(zs) / 100]
+    geo[name] = {"c": palette, "p": P, "m": M, "i": I}
+    print(f"{name:14s} {len(I) // 3:5d} tris  {[round(v, 2) for v in dims[name]]}")
+
+with open(os.path.join(ROOT, "src/client/assets/props.json"), "w") as f:
+    json.dump(geo, f, separators=(",", ":"))
+with open(os.path.join(ROOT, "src/shared/maps/propDims.ts"), "w") as f:
+    f.write("// Generated by scripts/convert-props.py: bounding box of each prop, metres,\n")
+    f.write("// [minX, minY, minZ, maxX, maxY, maxZ] (props rest on y = 0). Props: Toon Shooter Game Kit, Quaternius, CC0.\n")
+    f.write("export const PROP_DIMS = {\n")
+    for k, v in dims.items():
+        f.write(f"  {k}: [{', '.join(str(round(x, 3)) for x in v)}],\n")
+    f.write("} as const satisfies Record<string, readonly number[]>;\n\nexport type PropName = keyof typeof PROP_DIMS;\n")
+print("ok", os.path.getsize(os.path.join(ROOT, "src/client/assets/props.json")), "bytes")

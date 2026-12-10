@@ -1,10 +1,12 @@
 // Match settings chosen by the room owner (at creation, then from the F2 menu).
 import { WEAPONS } from "./weapons";
 import { MAX_PLAYERS } from "./constants";
+import { DEFAULT_MAP_ID, MAP_IDS, getMap } from "./map";
 
 export type LadderMode = "normal" | "short" | "random" | "reverse";
 
 export interface GameSettings {
+  map: string; // map id (shared/map.ts), fixed for the life of the room
   ladder: LadderMode;
   killsPerWeapon: 1 | 2;
   knifeDemote: boolean;
@@ -23,6 +25,7 @@ export interface GameSettings {
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  map: DEFAULT_MAP_ID,
   ladder: "normal",
   killsPerWeapon: 1,
   knifeDemote: false,
@@ -59,6 +62,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
   const bool = (k: keyof GameSettings) => (typeof r[k] === "boolean" ? (r[k] as boolean) : (d[k] as boolean));
   const mp = Math.round(Number(r.maxPlayers));
   return {
+    map: pick(r.map, MAP_IDS, d.map),
     ladder: pick(r.ladder, ["normal", "short", "random", "reverse"] as const, d.ladder),
     killsPerWeapon: pick(r.killsPerWeapon, [1, 2] as const, d.killsPerWeapon),
     knifeDemote: bool("knifeDemote"),
@@ -95,8 +99,9 @@ export function buildLadder(mode: LadderMode, rand: () => number = Math.random):
 }
 
 /** Short human summary, e.g. for the room list and the scoreboard. */
-export function settingsSummary(s: GameSettings): string {
+export function settingsSummary(s: GameSettings, withMap = true): string {
   const parts: string[] = [];
+  if (withMap) parts.push(getMap(s.map).name);
   parts.push(({ normal: "Parcours normal", short: "Parcours court", random: "Armes aléatoires", reverse: "Parcours inversé" } as const)[s.ladder]);
   if (s.leaderHunt) parts.push("Chasse au leader");
   if (s.killsPerWeapon > 1) parts.push(`${s.killsPerWeapon} kills/arme`);

@@ -33,7 +33,9 @@ const FIELDS: (Field | string)[] = [
 ];
 
 export function renderSettingsForm(values: GameSettings = DEFAULT_SETTINGS): string {
-  return `<div class="settings-form">${FIELDS.map((f) => {
+  // the map is picked with chips (presets.ts) and cannot change during a match: carried as a hidden value
+  const map = `<input type="hidden" data-k="map" value="${String(values.map ?? DEFAULT_SETTINGS.map).replace(/[^a-z0-9_-]/gi, "")}" />`;
+  return `<div class="settings-form">${map}${FIELDS.map((f) => {
     if (typeof f === "string") return `<div class="grp">${f}</div>`;
     if (f.feature && !features[f.feature]) return "";
     const hint = f.hint ? `<small>${f.hint}</small>` : "";
@@ -51,7 +53,7 @@ export function readSettingsForm(root: HTMLElement): GameSettings {
   root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((el) => {
     const k = el.dataset.k!;
     if (el instanceof HTMLInputElement && el.type === "checkbox") raw[k] = el.checked;
-    else raw[k] = k === "ladder" ? el.value : Number(el.value);
+    else raw[k] = k === "ladder" || k === "map" ? el.value : Number(el.value);
   });
   return sanitizeSettings(raw);
 }

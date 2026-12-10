@@ -5,6 +5,7 @@
 //                 &aim &auto &still, &gold (golden variant), &nade (grenade held + trajectory preview),
 //                 &throw, &strike (quick knife), &slash (knife swing), &reload, &levelup, &blast (explosion
 //                 in front), &t=<s>: fixed 60 Hz steps, frozen <s> seconds after the action (screenshots)
+//   ?scene      : a map in game conditions (see the section below for its parameters)
 //   ?chars      : remote players (see the options below)
 //   ?anims      : every clip of the character pack, frozen at &t=; &clip=<name> shows one clip over time
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -32,7 +33,17 @@ import type { MapBox } from "../shared/map";
 import { buildWorld } from "./world";
 import { pickAmbiance, applyAmbiance } from "./ambiance";
 import { createPostFx } from "./postfx";
-import { SPAWN_POINTS } from "../shared/map";
+import { getMap, setActiveMap } from "../shared/map";
+import { loadDecor } from "./props";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
+import { SceneInstrumentation } from "@babylonjs/core/Instrumentation/sceneInstrumentation";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+// shaders bundled up front: headless Chrome screenshots fail on Babylon's lazy shader imports
+import "@babylonjs/core/Shaders/default.vertex";
+import "@babylonjs/core/Shaders/default.fragment";
+import "@babylonjs/core/Shaders/shadowMap.vertex";
+import "@babylonjs/core/Shaders/shadowMap.fragment";
 import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP, CROUCH_DROP } from "../shared/constants";
 
 await weaponAssetsReady;
@@ -60,37 +71,90 @@ for (const w of WEAPONS) link(w.name, "fps=" + w.id);
 
 const fps = params.get("fps");
 if (params.has("scene")) {
-  // the real arena, as a player sees it, with or without the post-process (&nofx)
+  // A map as a player sees it, with or without the post-process (&nofx).
+  //   &map=<id> (arena, docks, desert), &spawn=N, &yaw=<rad>, &amb=day|dusk|night
+  //   &view=top : orthographic top-down of the whole map, spawns marked (red = spawn, blue = close spawn)
+  //   &view=iso : high oblique view from the south-west corner
+  //   &at=x,y,z,yaw,pitch : free camera position (eye height included)
+  //   &noprops : bare map (no decor)
+  // Writes triangle and draw call counts in #dbg. FX preview parameters: see below.
+  bar.style.display = "none";
   scene.lights.forEach((l) => l.dispose());
   const h = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
   const sn = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
   const amb = pickAmbiance("lab");
   applyAmbiance(scene, h, sn, amb);
-  buildWorld(scene, amb);
-  const sp = SPAWN_POINTS[Number(params.get("spawn") ?? 0)];
+  const map = getMap(params.get("map") ?? undefined);
+  setActiveMap(map);
+  const decor = params.has("noprops") ? undefined : await loadDecor();
+  const { arena, scenery } = buildWorld(scene, amb, map, decor);
+  const shadows = new ShadowGenerator(2048, sn);
+  shadows.usePercentageCloserFiltering = true;
+  shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
+  shadows.bias = 0.0015;
+  shadows.normalBias = 0.02;
+  shadows.darkness = amb.shadowDarkness;
+  shadows.addShadowCaster(arena, false);
+  const view = params.get("view");
+  let vm: ViewModel | null = null;
+  const sp = map.spawns[Number(params.get("spawn") ?? 0) % map.spawns.length];
   const cam = new FreeCamera("cam", new Vector3(sp.x, sp.y + 1.62, sp.z), scene);
   cam.rotation.set(0.05, sp.yaw + Number(params.get("yaw") ?? 0), 0);
   cam.minZ = 0.03; cam.maxZ = 400;
   cam.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED; cam.fov = (95 * Math.PI) / 180;
-  const vm = new ViewModel(scene, cam, weaponMat);
-  vm.setColor("#3aa0ff");
-  vm.setWeapon(WEAPONS.findIndex((w) => w.id === (params.get("w") ?? "ar")));
-  const fx = new Fx(scene);
-  for (let i = 0; i < 3; i++) {
-    const a = new Avatar(scene, "s" + i, "Joueur " + (i + 1), i + 1, weaponMat);
-    a.setWeapon(i * 3);
-    const d = 6 + i * 3;
-    const s0 = { t: 0, x: sp.x + Math.sin(sp.yaw + (i - 1) * 0.25) * d, y: sp.y, z: sp.z + Math.cos(sp.yaw + (i - 1) * 0.25) * d, yaw: sp.yaw + Math.PI, pitch: 0 };
-    scene.onBeforeRenderObservable.add(() => a.update(0.016, s0, false, true, false));
+  const at = params.get("at")?.split(",").map(Number);
+  if (at && at.length >= 3) {
+    cam.position.set(at[0], at[1], at[2]);
+    cam.rotation.set(at[4] ?? 0.05, at[3] ?? 0, 0);
   }
+  if (view === "top") {
+    scene.fogMode = 0;
+    cam.mode = Camera.ORTHOGRAPHIC_CAMERA;
+    cam.position.set(0, 150, 0);
+    cam.rotation.set(Math.PI / 2, 0, 0);
+    cam.minZ = 1; cam.maxZ = 300;
+    const aspect = engine.getRenderWidth() / engine.getRenderHeight();
+    const half = Math.max(map.halfZ + 2, (map.halfX + 2) / aspect);
+    cam.orthoTop = half; cam.orthoBottom = -half;
+    cam.orthoLeft = -half * aspect; cam.orthoRight = half * aspect;
+    const mark = (hex: string) => { const m = new StandardMaterial("mk" + hex, scene); m.emissiveColor = Color3.FromHexString(hex); m.disableLighting = true; return m; };
+    const red = mark("#ff2030"), blue = mark("#2a7bff"), white = mark("#ffffff");
+    const pin = (s: { x: number; y: number; z: number; yaw: number }, mat: StandardMaterial, size: number) => {
+      const b = CreateBox("pin", { width: size, height: 4, depth: size }, scene);
+      b.position.set(s.x, s.y + 6, s.z); b.material = mat;
+      const tip = CreateBox("tip", { width: 0.35, height: 4, depth: 1.6 }, scene);
+      tip.position.set(s.x + Math.sin(s.yaw) * (size / 2 + 0.8), s.y + 6, s.z + Math.cos(s.yaw) * (size / 2 + 0.8));
+      tip.rotation.y = s.yaw; tip.material = white;
+    };
+    map.spawns.forEach((s) => pin(s, red, 1.3));
+    map.closeSpawns.forEach((s) => pin(s, blue, 0.7));
+  } else if (view === "iso") {
+    cam.position.set(-map.halfX - 18, 55, -map.halfZ - 18);
+    cam.setTarget(new Vector3(0, 0, 0));
+    cam.fov = (70 * Math.PI) / 180;
+  } else {
+    vm = new ViewModel(scene, cam, weaponMat);
+    vm.setColor("#3aa0ff");
+    vm.setWeapon(WEAPONS.findIndex((w) => w.id === (params.get("w") ?? "ar")));
+    if (!params.has("noav")) {
+      for (let i = 0; i < 3; i++) {
+        const a = new Avatar(scene, "s" + i, "Joueur " + (i + 1), i + 1, weaponMat);
+        a.setWeapon(i * 3);
+        const d = 6 + i * 3;
+        const s0 = { t: 0, x: sp.x + Math.sin(sp.yaw + (i - 1) * 0.25) * d, y: sp.y, z: sp.z + Math.cos(sp.yaw + (i - 1) * 0.25) * d, yaw: sp.yaw + Math.PI, pitch: 0 };
+        scene.onBeforeRenderObservable.add(() => a.update(0.016, s0, false, true, false));
+      }
+    }
+  }
+  const fx = new Fx(scene);
   if (!params.has("nofx")) createPostFx(engine, scene, cam, amb.grade);
   // FX preview (fixed 60 Hz steps, so screenshots are reproducible):
   //   &run     a player sprinting across the view (running dust)
   //   &death / &spawnfx / &lvl / &hit  3D effect fired at frame 20 in front of the camera
   //   &k=N     freeze the 3D effects N frames after they fired (default: never)
-  //   &sprint &lvlhud[=final] &dmg &spawnhud   screen overlays (HUD), &at=<s> pauses their animation at s seconds
+  //   &sprint &lvlhud[=final] &dmg &spawnhud   screen overlays (HUD), &pause=<s> pauses their animation at s seconds
   const fwdX = Math.sin(sp.yaw), fwdZ = Math.cos(sp.yaw), rtX = Math.cos(sp.yaw), rtZ = -Math.sin(sp.yaw);
-  const at = (d: number, side: number) => new Vector3(sp.x + fwdX * d + rtX * side, sp.y, sp.z + fwdZ * d + rtZ * side);
+  const ahead = (d: number, side: number) => new Vector3(sp.x + fwdX * d + rtX * side, sp.y, sp.z + fwdZ * d + rtZ * side);
   const runner = params.has("run") ? new Avatar(scene, "run", "Coureur", 5, weaponMat) : null;
   runner?.setWeapon(2);
   const freezeK = params.has("k") ? Number(params.get("k")) : Infinity;
@@ -106,7 +170,7 @@ if (params.has("scene")) {
       <div id="ammoBox"><div id="weaponName">Fusil d'assaut · 5/10</div><div id="ammoText">30 / 30</div></div>`;
     document.body.append(h);
     hud = new Hud();
-    const pauseAt = params.get("at");
+    const pauseAt = params.get("pause");
     if (pauseAt) {
       const st = document.createElement("style");
       st.textContent = `#hud *, #hud *::before, #hud *::after { animation-play-state: paused !important; animation-delay: -${pauseAt}s !important; }`;
@@ -122,29 +186,44 @@ if (params.has("scene")) {
   const step = () => {
     frame++;
     if (frame === 20) {
-      if (params.has("death")) fx.deathBurst(at(5, -1.5).x, sp.y, at(5, -1.5).z);
-      if (params.has("spawnfx")) { const p = at(5, 1.5); fx.spawnIn(p.x, p.y, p.z); }
-      if (params.has("lvl")) { const p = at(7, -1.2), q = at(7, 1.2); fx.levelUp(p.x, p.y, p.z, false); fx.levelUp(q.x, q.y, q.z, true); }
-      if (params.has("hit")) for (let i = 0; i < 3; i++) fx.impact(at(4 + i, -1 + i).addInPlaceFromFloats(0, 1.2, 0), null, true);
+      if (params.has("death")) fx.deathBurst(ahead(5, -1.5).x, sp.y, ahead(5, -1.5).z);
+      if (params.has("spawnfx")) { const p = ahead(5, 1.5); fx.spawnIn(p.x, p.y, p.z); }
+      if (params.has("lvl")) { const p = ahead(7, -1.2), q = ahead(7, 1.2); fx.levelUp(p.x, p.y, p.z, false); fx.levelUp(q.x, q.y, q.z, true); }
+      if (params.has("hit")) for (let i = 0; i < 3; i++) fx.impact(ahead(4 + i, -1 + i).addInPlaceFromFloats(0, 1.2, 0), null, true);
     }
     if (runner) {
       runS += 0.016 * 9.5;
       if (runS > 6) runS = -6;
-      const p = at(Number(params.get("d") ?? 4), runS);
+      const p = ahead(Number(params.get("d") ?? 4), runS);
       runner.update(0.016, { t: 0, x: p.x, y: p.y, z: p.z, yaw: sp.yaw + Math.PI / 2, pitch: 0 }, true, true, false);
       fx.remote("run", p.x, p.y, p.z, true, 0, false, 0.016, 7, true);
     }
     fx.update(0.016);
   };
+  const instr = new SceneInstrumentation(scene);
+  instr.captureFrameTime = false;
+  let frames = 0;
   engine.runRenderLoop(() => {
     renders++;
     // with &k: wait for the models, then jump straight to the frozen moment (headless screenshots)
     if (Number.isFinite(freezeK)) { if (renders === 4) while (frame < 20 + freezeK) step(); }
     else step();
-    if (params.has("flash")) fx.muzzleFlash(vm.muzzleWorld(), 0.12, 1, cam.getDirection(Vector3.Forward()));
+    if (vm && params.has("flash")) fx.muzzleFlash(vm.muzzleWorld(), 0.12, 1, cam.getDirection(Vector3.Forward()));
     hud?.sprint(0.016, params.has("sprint"));
-    vm.update(0.016, false, true, false, false);
+    vm?.update(0.016, false, true, false, false);
     scene.render();
+    if (++frames === 30) {
+      const tris = (m: { getTotalIndices(): number } | null) => (m ? Math.round(m.getTotalIndices() / 3) : 0);
+      const pre = document.createElement("pre"); pre.id = "dbg";
+      pre.style.cssText = "position:fixed;top:0;left:0;margin:0;padding:4px 8px;background:#000a;font:12px monospace";
+      const lamps = scene.meshes.filter((m) => m.material?.name === "lampMat" || (m.material?.name === "worldMat" && m !== arena && m !== scenery));
+      pre.textContent = JSON.stringify({
+        map: map.id, boxes: map.boxes.length, spawns: map.spawns.length,
+        arenaTris: tris(arena), sceneryTris: tris(scenery), lampTris: lamps.reduce((n, m) => n + tris(m as Mesh), 0),
+        drawCalls: instr.drawCallsCounter.current, amb: amb.id,
+      });
+      document.body.append(pre);
+    }
   });
 } else if (params.has("anims")) {
   // every clip of the character pack, frozen at &t=<0..1> of its length (side view with &yaw)

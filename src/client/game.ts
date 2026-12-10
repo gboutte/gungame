@@ -28,6 +28,8 @@ import type {
   SpawnMsg, CorrectMsg, PongMsg, DevLogMsg, ProgressMsg, FaaahMsg, SpectateMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
+import { getMap, setActiveMap } from "../shared/map";
+import { loadDecor } from "./props";
 import { pickAmbiance, applyAmbiance, type Ambiance } from "./ambiance";
 import { Avatar, GUN_SIZE, preloadCharacters, type Sample } from "./avatar";
 import { prewarmWeapons } from "./models";
@@ -182,14 +184,26 @@ export class Game {
     this.ambiance = pickAmbiance(room.roomId);
     applyAmbiance(scene, hemi, sun, this.ambiance);
 
-    const { arena } = buildWorld(scene, this.ambiance);
     this.shadows = new ShadowGenerator(2048, sun);
     this.shadows.usePercentageCloserFiltering = true;
     this.shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
     this.shadows.bias = 0.0015;
     this.shadows.normalBias = 0.02;
     this.shadows.darkness = this.ambiance.shadowDarkness;
-    this.shadows.addShadowCaster(arena, false);
+    // The map is a match setting: build it once the first state (settings) has arrived, with the
+    // dressing (lazy chunk, loaded meanwhile).
+    const decorReady = loadDecor().catch(() => undefined);
+    const buildMap = () => {
+      if (scene.isDisposed) return;
+      const map = getMap(this.cfg.map);
+      setActiveMap(map); // shared physics / grenades on this client now use this map
+      void decorReady.then((decor) => {
+        if (scene.isDisposed) return;
+        const { arena } = buildWorld(scene, this.ambiance, map, decor);
+        this.shadows.addShadowCaster(arena, false);
+      });
+    };
+    if (this.state?.settings) buildMap(); else room.onStateChange.once(buildMap);
 
     this.weaponMat = new StandardMaterial("weaponMat", scene);
     this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
