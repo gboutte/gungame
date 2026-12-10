@@ -1,9 +1,16 @@
 // DOM HUD. Writes only when values change, to keep layout work out of the frame loop.
+import { GRENADE_WEAPON } from "../shared/grenade";
 import { WEAPONS } from "../shared/weapons";
 import type { EndStat } from "../shared/protocol";
 import { PLAYER_COLORS } from "../shared/constants";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+
+/** Crosshair style per weapon (see #crosshair[data-style] in style.css). */
+const CROSSHAIR: Record<string, string> = {
+  pistol: "pistol", revolver: "pistol", deagle: "pistol", smg: "rifle", ar: "rifle",
+  burst: "burst", lmg: "lmg", shotgun: "shotgun", sniper: "sniper", knife: "knife",
+};
 
 export interface ScoreRow { id: string; name: string; color: number; level: number; weapon: number; kills: number; deaths: number; alive: boolean }
 
@@ -16,9 +23,10 @@ export class Hud {
     hud: $("hud"), crosshair: $("crosshair"), hitmarker: $("hitmarker"), scope: $("scope"),
     vignette: $("vignette"), dmgDir: $("dmgDir"), killfeed: $("killfeed"), toast: $("toast"),
     ladder: $("ladder"), timer: $("timer"), hpFill: $("hpFill"), hpText: $("hpText"), weaponName: $("weaponName"),
-    ammoText: $("ammoText"), protected: $("protected"), deathScreen: $("deathScreen"),
+    ammoText: $("ammoText"), nadeText: $("nadeText"), protected: $("protected"), deathScreen: $("deathScreen"),
     deathBy: $("deathBy"), respawnIn: $("respawnIn"), scoreboard: $("scoreboard"), sbBody: $("sbBody"),
     endScreen: $("endScreen"), winnerName: $("winnerName"), podium: $("podium"), restartIn: $("restartIn"),
+    faaah: $("faaah"),
   };
   private last: Record<string, unknown> = {};
   private hitTimer = 0;
@@ -51,7 +59,8 @@ export class Hud {
     if (!w) return;
     const prog = killsPerWeapon > 1 && level < last ? ` (${progress}/${killsPerWeapon})` : "";
     this.el.weaponName.textContent = `${w.name} · ${level + 1}/${ladder.length}${prog}`;
-    this.el.crosshair.classList.toggle("knife", !!w.melee);
+    const auto = CROSSHAIR[w.id] ?? "rifle";
+    this.el.crosshair.dataset.style = auto === "knife" || !this.forcedCrosshair ? auto : this.forcedCrosshair;
     this.el.ladder.innerHTML = ladder.map((wi, i) => {
       const name = WEAPONS[wi]?.name ?? "?";
       const icon = WEAPONS[wi]?.melee ? "🔪" : String(i + 1);
@@ -77,13 +86,17 @@ export class Hud {
     this.el.ammoText.classList.toggle("low", mag > 0 && !reloading && ammo <= Math.ceil(mag * 0.25));
   }
 
+  private forcedCrosshair: string | null = null;
+
+  /** Player's crosshair: "auto" keeps the per-weapon style, otherwise one style for every gun (the knife keeps its own). */
   setCrosshair(style: string, color: string, size: number) {
+    const map: Record<string, string> = { cross: "rifle", crossdot: "pistol", dot: "dot", circle: "shotgun" };
+    this.forcedCrosshair = map[style] ?? null;
     const c = this.el.crosshair;
-    c.className = c.className.replace(/\bs-\w+/g, "").trim();
-    c.classList.add(`s-${style}`);
-    c.style.setProperty("--ch-color", color);
-    c.style.setProperty("--ch-len", `${Math.round(8 * size)}px`);
-    c.style.setProperty("--ch-th", `${Math.max(1, Math.round(2 * Math.sqrt(size)))}px`);
+    c.style.setProperty("--c", color);
+    c.style.setProperty("--ch-scale", String(size));
+    if (this.forcedCrosshair && c.dataset.style !== "knife") c.dataset.style = this.forcedCrosshair;
+    this.last.ladder = undefined; // re-apply the weapon style
   }
 
   /** Spectator help bar (HTML), or null to hide it. */
@@ -101,10 +114,21 @@ export class Hud {
     if (killer) $("killcamName").textContent = killer;
   }
 
+  /** secondsLeft = 0: grenade ready. */
+  setGrenade(secondsLeft: number) {
+    if (!this.changed("nade", secondsLeft)) return;
+    this.el.nadeText.textContent = secondsLeft <= 0 ? "Grenade prête (G)" : `Grenade : ${secondsLeft} s`;
+    this.el.nadeText.classList.toggle("ready", secondsLeft <= 0);
+  }
+
   setSpread(px: number) {
     const v = Math.round(px);
     if (!this.changed("spread", v)) return;
     this.el.crosshair.style.setProperty("--gap", `${v}px`);
+  }
+
+  setAds(on: boolean) {
+    if (this.changed("ads", on)) this.el.crosshair.classList.toggle("ads", on);
   }
 
   setScope(on: boolean) {
@@ -143,7 +167,7 @@ export class Hud {
   killfeed(killer: string, victim: string, weapon: number, head: boolean, involvesMe: boolean) {
     const row = document.createElement("div");
     row.className = "kf" + (involvesMe ? " me" : "");
-    row.innerHTML = `<span>${esc(killer)}</span><span class="w">[${esc(WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
+    row.innerHTML = `<span>${esc(killer)}</span><span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
     this.el.killfeed.prepend(row);
     while (this.el.killfeed.children.length > 5) this.el.killfeed.lastChild?.remove();
     setTimeout(() => row.remove(), 6000);
@@ -175,6 +199,16 @@ export class Hud {
     this.el.toast.classList.add("show");
     clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.el.toast.classList.remove("show"), 2000);
+  }
+
+  /** Big animated "FAAAH" for the player it is about. */
+  faaah(title: string, sub: string, strong: boolean) {
+    const el = this.el.faaah;
+    el.innerHTML = `<b>${esc(title)}</b>` + (sub ? `<small>${esc(sub)}</small>` : "");
+    el.classList.remove("show");
+    el.classList.toggle("strong", strong);
+    void el.offsetWidth; // restart the animation
+    el.classList.add("show");
   }
 
   death(show: boolean, by = "", respawnSec = 0) {
@@ -247,6 +281,6 @@ function renderEndStats(stats: EndStat[], meId: string): string {
   const sorted = [...stats].sort((a, b) => b.level - a.level || b.kills - a.kills);
   return `${t.length ? `<div class="titles">${t.map((x) => `<div class="ttl"><span class="ti">${x.icon}</span><b>${esc(x.title)}</b><span class="tw">${esc(x.who)}</span><small>${esc(x.why)}</small></div>`).join("")}</div>` : ""}
     <table class="stats"><thead><tr><th></th><th>Joueur</th><th>Kills</th><th>Morts</th><th>Précision</th><th>Headshots</th><th>Série</th><th>Dégâts</th><th>Arme fétiche</th></tr></thead><tbody>
-    ${sorted.map((s) => `<tr class="${s.id === meId ? "me" : ""}"><td><span class="dot" style="background:${PLAYER_COLORS[s.color % PLAYER_COLORS.length]}"></span></td><td>${esc(s.name)}</td><td>${s.kills}</td><td>${s.deaths}</td><td>${pct(s.hits, s.shots)} %</td><td>${s.heads}</td><td>${s.bestStreak}</td><td>${s.dmg}</td><td>${s.favWeapon >= 0 ? esc(WEAPONS[s.favWeapon]?.name ?? "?") : "—"}</td></tr>`).join("")}
+    ${sorted.map((s) => `<tr class="${s.id === meId ? "me" : ""}"><td><span class="dot" style="background:${PLAYER_COLORS[s.color % PLAYER_COLORS.length]}"></span></td><td>${esc(s.name)}</td><td>${s.kills}</td><td>${s.deaths}</td><td>${pct(s.hits, s.shots)} %</td><td>${s.heads}</td><td>${s.bestStreak}</td><td>${s.dmg}</td><td>${s.favWeapon === GRENADE_WEAPON ? "Grenade" : s.favWeapon >= 0 ? esc(WEAPONS[s.favWeapon]?.name ?? "?") : "—"}</td></tr>`).join("")}
     </tbody></table>`;
 }

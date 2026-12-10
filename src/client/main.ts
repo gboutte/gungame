@@ -4,7 +4,8 @@ import type { JoinOptions } from "../shared/protocol";
 import { Game, type Settings } from "./game";
 import { ACTIONS, DEFAULT_BINDS, sanitizeBinds, keyLabel, type Action } from "./binds";
 import { Sfx } from "./audio";
-import { renderSettingsForm, readSettingsForm } from "./settingsForm";
+import { renderSettingsForm, readSettingsForm, setFeatures } from "./settingsForm";
+import { NO_FEATURES, type Features } from "../shared/features";
 import { sanitizeSettings, type GameSettings } from "../shared/settings";
 import { PRESETS, mountPresetPicker } from "./presets";
 import { loadHistory, clearHistory } from "./history";
@@ -33,14 +34,14 @@ const inviteBox = $("inviteBox");
 const SETTINGS_KEY = "gungame.settings";
 const DEFAULT_PREFS: Settings = {
   sens: 1, volume: 0.6, fov: 95, aimSens: 1,
-  crosshair: "cross", crosshairColor: "#ffffff", crosshairSize: 1, killcam: true, binds: { ...DEFAULT_BINDS },
+  crosshair: "auto", crosshairColor: "#ffffff", crosshairSize: 1, killcam: true, postfx: true, binds: { ...DEFAULT_BINDS },
 };
 const settings: Settings = (() => {
   let raw: Record<string, unknown> = {};
   try { raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"); } catch { /* reset */ }
   const s = { ...DEFAULT_PREFS, ...raw } as Settings;
   s.binds = sanitizeBinds(raw.binds);
-  if (!["cross", "crossdot", "dot", "circle"].includes(s.crosshair)) s.crosshair = "cross";
+  if (!["auto", "cross", "crossdot", "dot", "circle"].includes(s.crosshair)) s.crosshair = "auto";
   if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = "#ffffff";
   return s;
 })();
@@ -72,14 +73,14 @@ bindSlider("chSizeSlider", "chSizeVal", "crosshairSize", (v) => `x${v.toFixed(1)
 
 // crosshair style & colour
 const CH_COLORS = ["#ffffff", "#52ff7a", "#ffe14d", "#ff4fd8", "#4fe3ff", "#ff5a5f"];
+const PREVIEW_STYLE: Record<string, string> = { auto: "rifle", cross: "rifle", crossdot: "pistol", dot: "dot", circle: "shotgun" };
 function drawCrossPreview() {
   document.querySelectorAll<HTMLButtonElement>("[data-ch]").forEach((b) => b.classList.toggle("on", b.dataset.ch === settings.crosshair));
   document.querySelectorAll<HTMLButtonElement>("[data-chc]").forEach((b) => b.classList.toggle("on", b.dataset.chc === settings.crosshairColor));
   const p = $("chPreview");
-  p.className = `s-${settings.crosshair}`;
-  p.style.setProperty("--ch-color", settings.crosshairColor);
-  p.style.setProperty("--ch-len", `${Math.round(8 * settings.crosshairSize)}px`);
-  p.style.setProperty("--ch-th", `${Math.max(1, Math.round(2 * Math.sqrt(settings.crosshairSize)))}px`);
+  p.dataset.style = PREVIEW_STYLE[settings.crosshair] ?? "rifle";
+  p.style.setProperty("--c", settings.crosshairColor);
+  p.style.scale = String(1.6 * settings.crosshairSize);
 }
 $("chColors").innerHTML = CH_COLORS.map((c) => `<button type="button" data-chc="${c}" style="--c:${c}" aria-label="Couleur ${c}"></button>`).join("");
 document.querySelectorAll<HTMLButtonElement>("[data-ch]").forEach((b) => b.addEventListener("click", () => {
@@ -124,6 +125,10 @@ document.addEventListener("keydown", (e) => {
 $("resetBinds").addEventListener("click", () => { settings.binds = { ...DEFAULT_BINDS }; rebinding = null; saveSettings(); renderBinds(); });
 renderBinds();
 setTimeout(renderBinds, 500); // the keyboard layout map arrives asynchronously
+
+const postfxToggle = $<HTMLInputElement>("postfxToggle");
+postfxToggle.checked = settings.postfx;
+postfxToggle.addEventListener("change", () => { settings.postfx = postfxToggle.checked; saveSettings(); });
 
 // --------------------------------------------------------------------- lobby
 
@@ -188,6 +193,18 @@ $("historyList").addEventListener("click", (e) => {
   $("createCard").classList.add("pulse");
 });
 $("clearHistory").addEventListener("click", () => { clearHistory(); renderHistory(); });
+// Feature flags: re-render once known, to show the options they unlock.
+fetch("/api/features")
+  .then((r) => r.json())
+  .then((f: Partial<Features>) => {
+    const next = { ...NO_FEATURES, ...f };
+    setFeatures(next);
+    if (Object.values(next).some(Boolean)) {
+      setMatchSettings(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+      picker.refresh();
+    }
+  })
+  .catch(() => { /* no flags */ });
 
 let isPublic = localStorage.getItem("gungame.public") !== "0";
 const visButtons = document.querySelectorAll<HTMLButtonElement>("[data-vis]");

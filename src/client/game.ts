@@ -8,30 +8,35 @@ import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator"
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import type { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Callbacks, type Room } from "@colyseus/sdk";
 
 import {
-  EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP,
+  EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP, PLAYER_COLORS,
 } from "../shared/constants";
-import { WEAPONS, type WeaponDef } from "../shared/weapons";
+import {
+  WEAPONS, KNIFE_INDEX, QUICK_MELEE_MS, QUICK_MELEE_COOLDOWN_MS, type WeaponDef,
+} from "../shared/weapons";
 import { DEFAULT_SETTINGS, settingsSummary, type GameSettings } from "../shared/settings";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import {
   DEFAULT_MOVE, MOVE_KEYS, applyModifiers, newMoveState, resetMoveState, stepMove, type MoveParams, type MoveState,
 } from "../shared/movement";
 import type {
-  InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, WinMsg, EndStat, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
-  ProgressMsg, SpectateMsg,
+  InputMsg, ShootMsg, MeleeMsg, ThrowMsg, NadeMsg, BoomMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, WinMsg, EndStat,
+  SpawnMsg, CorrectMsg, PongMsg, DevLogMsg, ProgressMsg, FaaahMsg, SpectateMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
-import { Avatar, type Sample } from "./avatar";
+import { Avatar, preloadCharacters, type Sample } from "./avatar";
 import { Fx } from "./fx";
 import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
 import { addHistory } from "./history";
+import { Grenades } from "./grenades";
+import { GRENADE_RADIUS, simulateGrenade, throwVelocity, type GrenadePath } from "../shared/grenade";
 import { DevMenu } from "./devmenu";
 import { sameKey, keyLabel, type Action, type Binds } from "./binds";
 
@@ -40,17 +45,18 @@ const KILLCAM_HOLD_MS = 600;
 type Pose = Sample & { alive: boolean; moving: boolean; crouch: boolean; weapon: number };
 const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
-export type CrosshairStyle = "cross" | "crossdot" | "dot" | "circle";
+export type CrosshairStyle = "auto" | "cross" | "crossdot" | "dot" | "circle";
 export interface Settings {
   sens: number; volume: number; fov: number;
   aimSens: number; // multiplier while aiming
   crosshair: CrosshairStyle; crosshairColor: string; crosshairSize: number;
   killcam: boolean;
+  postfx: boolean;
   binds: Binds;
 }
 
 interface PlayerView {
-  name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean;
+  name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean; nadeAt: number;
   hp: number; level: number; weapon: number; progress: number;
   kills: number; deaths: number; alive: boolean; protected: boolean; life: number;
   dummy: boolean; god: boolean; spectator?: boolean;
@@ -78,10 +84,23 @@ export class Game {
 
   private body: MoveState = newMoveState();
   private baseMove: MoveParams = { ...DEFAULT_MOVE }; // as tuned in F2
+  private moveMods = -1; // modifiers the cached moveParams were built with
   private moveParams: MoveParams = { ...DEFAULT_MOVE }; // with the match modifiers (low gravity, fast)
   private eyeDrop = 0; // smoothed crouch camera offset
   private sprintFov = 0; // smoothed sprint FOV bonus
   private jumpPressed = false;
+  private meleePressed = false;
+  private meleeUntil = 0; // quick knife attack in progress (no shooting)
+  private meleeReadyAt = 0;
+  private nades!: Grenades;
+  private nadeHeld = false; // G held: aiming a throw (preview shown)
+  private nadeRelease = false; // G released: throw this frame
+  private nadeLockUntil = 0;
+  private previewPath: GrenadePath = { points: [], end: [0, 0, 0] }; // reused by the throw preview
+  private previewIn = new Float64Array(9); // throw inputs of the preview on screen
+  private previewShown = false;
+  private previewAt = 0; // local guard until the server confirms the recharge
+  private backstabAt = -1e9;
   private crouchPressed = false;
   private keyboardLocked = false;
   private yaw = 0;
@@ -103,6 +122,7 @@ export class Game {
   private stepTimer = 0;
   private deathBy = "";
   private deathAt = 0;
+  private myColor = -1;
 
   private keys = new Set<string>();
   private mouseDown = false;
@@ -160,11 +180,14 @@ export class Game {
     this.weaponMat = new StandardMaterial("weaponMat", scene);
     this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
 
+    preloadCharacters(scene);
     this.debug = new DebugOverlay(this.engine, scene, room);
     this.devMenu = new DevMenu(room, () => this.toggleDevMenu());
     this.fx = new Fx(scene);
+    this.nades = new Grenades(scene, this.fx);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
 
+    this.setPostFx(settings.postfx);
     this.bindInput();
     this.hud.setCrosshair(settings.crosshair, settings.crosshairColor, settings.crosshairSize);
     this.bindNetwork();
@@ -186,6 +209,23 @@ export class Game {
     this.settings = s;
     this.hud.setCrosshair(s.crosshair, s.crosshairColor, s.crosshairSize);
     this.sfx.volume = s.volume;
+    this.setPostFx(s.postfx);
+  }
+
+  // ------------------------------------------------------------- post-process
+
+  private pipeline: DefaultRenderingPipeline | null = null;
+
+  private postFxWanted = false;
+
+  /** The post-process code is a separate chunk, loaded the first time it is switched on. */
+  private setPostFx(on: boolean) {
+    this.postFxWanted = on;
+    if (!on) { this.pipeline?.dispose(); this.pipeline = null; return; }
+    if (this.pipeline) return;
+    import("./postfx").then(({ createPostFx }) => {
+      if (this.postFxWanted && !this.pipeline && !this.scene.isDisposed) this.pipeline = createPostFx(this.engine, this.scene, this.camera);
+    });
   }
 
   /** Resolves false when the browser refused (e.g. Chrome's ~1 s cooldown after leaving the lock). */
@@ -395,7 +435,11 @@ export class Game {
         return;
       }
       if (e.button === 0) { this.mouseDown = true; }
-      if (e.button === 2) this.aimDown = true;
+      if (e.button === 2) {
+        if (this.nadeHeld) this.nadeHeld = false; // right click cancels the throw
+        else this.aimDown = true;
+      }
+      if (e.button === 1) { e.preventDefault(); this.meleePressed = true; }
     });
     this.on(document, "mouseup", (e) => {
       if (e.button === 0) { this.mouseDown = false; this.triggerReleased = true; }
@@ -410,6 +454,8 @@ export class Game {
       if (!this.locked) return;
       if (!e.repeat) {
         if (this.isBind("jump", e.code)) this.jumpPressed = true;
+        if (this.isBind("melee", e.code)) this.meleePressed = true;
+        if (this.isBind("grenade", e.code)) this.nadeHeld = true;
         if (this.isCrouchKey(e.code)) this.crouchPressed = true;
         if (this.isBind("spectate", e.code) && this.me?.spectator) this.leaveSpectator();
       }
@@ -420,6 +466,7 @@ export class Game {
     this.on(document, "keyup", (e) => {
       if (e.code === "Tab") { e.preventDefault(); this.showScores = false; }
       this.keys.delete(e.code);
+      if (this.isBind("grenade", e.code) && this.nadeHeld) { this.nadeHeld = false; this.nadeRelease = true; }
     });
     this.on(this.canvas, "click", () => { if (!this.locked) this.lock(); });
   }
@@ -520,6 +567,10 @@ export class Game {
     room.onMessage("hit", (m: HitConfirmMsg) => {
       this.hud.hitmarker(m.kill);
       this.sfx.hit(m.head, m.kill);
+      if (m.backstab && m.kill) {
+        this.backstabAt = performance.now();
+        this.hud.toast("Dans le dos !", "Coup de couteau mortel");
+      }
     });
     room.onMessage("damaged", (m: DamagedMsg) => {
       const ang = Math.atan2(m.fromX - this.body.x, m.fromZ - this.body.z) - this.yaw;
@@ -543,12 +594,12 @@ export class Game {
       if (m.killer !== me && m.killerOnLast) {
         this.hud.toast(`${m.killerName} a la dernière arme !`, "Attention…");
       }
-      if (m.victim === me && m.demoted) this.hud.toast("Rétrogradé !", `Tué au couteau par ${m.killerName}`);
       if (m.leaderKill) {
         if (m.killer === me) this.leaderBonus = true;
         else if (m.victim === me) this.hud.toast("Le leader est tombé", `${m.killerName} t'a chassé`);
         else this.hud.toast(`${m.killerName} a abattu le leader`, "+1 arme bonus");
       }
+      if (m.victim === me && m.demoted && !this.cfg.faaah) this.hud.toast("Rétrogradé !", `Tué au couteau par ${m.killerName}`);
     });
     room.onMessage("levelup", (m: { level: number }) => {
       this.sfx.levelUp();
@@ -557,7 +608,8 @@ export class Game {
       const left = (last - m.level) * this.cfg.killsPerWeapon + 1;
       const name = WEAPONS[ladder[m.level]]?.name ?? "";
       const sub = m.level === last ? "Dernière arme : un kill pour gagner !" : `Encore ${left} kill${left > 1 ? "s" : ""} pour gagner`;
-      this.hud.toast(this.leaderBonus ? `Leader abattu ! ${name}` : name, sub);
+      const back = performance.now() - this.backstabAt < 1000 ? "Dans le dos ! · " : "";
+      this.hud.toast(this.leaderBonus ? `Leader abattu ! ${name}` : name, back + sub);
       this.leaderBonus = false;
     });
     room.onMessage("progress", (m: ProgressMsg) => {
@@ -569,6 +621,19 @@ export class Game {
       this.endStats = m.stats ?? [];
       this.recordHistory(m);
     });
+    room.onMessage("nade", (m: NadeMsg) => this.nades.spawn(m.id, m.o, m.v, m.fuse, m.gravity, m.bounce));
+    room.onMessage("boom", (m: BoomMsg) => {
+      this.nades.explode(m.id, m.x, m.y, m.z, m.r);
+      const dx = m.x - this.body.x, dz = m.z - this.body.z;
+      const dist = Math.hypot(dx, m.y - this.body.y, dz);
+      this.sfx.explosion(1 / (1 + dist * 0.08), Math.sin(Math.atan2(dx, dz) - this.yaw) * 0.8);
+      if (dist < m.r * 2.5 && this.isAlive()) { // camera kick
+        const k = 1 - dist / (m.r * 2.5);
+        this.recoilAccum += 0.05 * k;
+        this.pitch -= 0.05 * k;
+      }
+    });
+    room.onMessage("faaah", (m: FaaahMsg) => this.onFaaah(m));
     room.onMessage("devlog", (m: DevLogMsg) => this.hud.devlog(m.by, m.text));
     room.onMessage("restart", () => { this.endStats = []; this.hud.toast("Nouvelle partie !", "Bonne chance"); });
     this.pingTimer = -1;
@@ -652,7 +717,10 @@ export class Game {
       if (blood || wall && wall.dist <= dist + 1e-3) this.fx.impact(end, blood ? null : wall!.normal, blood);
     }
 
-    if (!w.melee) this.fx.muzzleFlash(muzzle, 0.12, 1);
+    if (!w.melee) {
+      this.fx.muzzleFlash(muzzle, 0.12, 1, fwd);
+      if (!w.id.includes("revolver") && w.id !== "shotgun") this.fx.casing(muzzle.subtract(fwd.scale(0.3)).addInPlace(right.scale(0.03)).addInPlaceFromFloats(0, -0.02, 0), right);
+    }
     this.sfx.shot(w);
     this.vm.fire(w.recoil);
     // recoil: kick the view up; it recovers over time
@@ -678,6 +746,86 @@ export class Game {
   /** Eye height above the feet, lowered smoothly when crouching. */
   private eyeHeight() {
     return EYE_HEIGHT - this.eyeDrop;
+  }
+
+  /** ms before our next grenade (0 = ready). */
+  private grenadeReadyIn(now: number, nadeAt: number) {
+    return Math.max(0, nadeAt - this.serverNow(), this.nadeLockUntil - now);
+  }
+
+  /** Grenade release point and velocity for the current view. */
+  private throwParams(): { o: [number, number, number]; v: [number, number, number] } {
+    const d = this.viewDir(this.pitch, this.yaw);
+    const ex = this.body.x, ey = this.body.y + this.eyeHeight(), ez = this.body.z;
+    // released from the right hand (below and to the right of the eyes) so the arc is seen from the side
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    let o: [number, number, number] = [ex + rx * 0.3 + d.x * 0.3, ey - 0.25 + d.y * 0.3, ez + rz * 0.3 + d.z * 0.3];
+    const hx = o[0] - ex, hy = o[1] - ey, hz = o[2] - ez, hl = Math.hypot(hx, hy, hz);
+    if (raycastMap(ex, ey, ez, hx / hl, hy / hl, hz / hl, hl + GRENADE_RADIUS)) o = [ex, ey, ez]; // hand in a wall
+
+    const v = throwVelocity([d.x, d.y, d.z], [this.body.vx, this.body.vy, this.body.vz], this.moveParams.nadeSpeed);
+    return { o, v };
+  }
+
+  /** G held: trajectory preview; G released: throw (right click cancels). */
+  private handleGrenade(now: number, control: boolean, nadeAt: number) {
+    const ready = this.grenadeReadyIn(now, nadeAt) <= 0;
+    if (!control || !ready) this.nadeHeld = false;
+    const mp = this.moveParams;
+    if (this.nadeHeld) {
+      const { o, v } = this.throwParams();
+      const k = this.previewIn, g = mp.gravity * mp.nadeGravity;
+      const same = Math.abs(k[0] - o[0]) + Math.abs(k[1] - o[1]) + Math.abs(k[2] - o[2]) +
+        Math.abs(k[3] - v[0]) + Math.abs(k[4] - v[1]) + Math.abs(k[5] - v[2]) < 0.005 &&
+        k[6] === mp.nadeFuse && k[7] === g && k[8] === mp.nadeBounce;
+      if ((!same || !this.previewShown) && now - this.previewAt >= 33) {
+        k[0] = o[0]; k[1] = o[1]; k[2] = o[2]; k[3] = v[0]; k[4] = v[1]; k[5] = v[2];
+        k[6] = mp.nadeFuse; k[7] = g; k[8] = mp.nadeBounce;
+        this.previewShown = true;
+        this.previewAt = now;
+        simulateGrenade(o, v, mp.nadeFuse, mp.gravity * mp.nadeGravity, mp.nadeBounce, undefined, this.previewPath);
+        this.nades.setPreview(this.previewPath);
+      }
+    } else if (this.previewShown) {
+      this.previewShown = false;
+      this.nades.setPreview(null);
+    }
+    if (!this.nadeRelease) return;
+    this.nadeRelease = false;
+    if (!control || !ready) return;
+    const { o, v } = this.throwParams();
+    this.room.send("throw", { life: this.life, o, v } satisfies ThrowMsg);
+    this.nades.spawn(this.room.sessionId, o, v, mp.nadeFuse, mp.gravity * mp.nadeGravity, mp.nadeBounce);
+    this.nadeLockUntil = now + 450; // until the server's recharge time arrives
+    this.vm.fire(0);
+  }
+
+  /** Quick knife attack (V / middle click), whatever the current weapon. */
+  private handleQuickMelee(now: number, control: boolean) {
+    const pressed = this.meleePressed;
+    this.meleePressed = false;
+    if (!pressed || !control || now < this.meleeReadyAt || WEAPONS[this.weapon]?.melee) return;
+    this.meleeUntil = now + QUICK_MELEE_MS;
+    this.meleeReadyAt = now + QUICK_MELEE_COOLDOWN_MS;
+    this.burstLeft = 0;
+    const knife = WEAPONS[KNIFE_INDEX];
+    const d = this.viewDir(this.pitch, this.yaw);
+    const eye = new Vector3(this.body.x, this.body.y + this.eyeHeight(), this.body.z);
+    this.room.send("melee", {
+      life: this.life, o: [eye.x, eye.y, eye.z], d: [d.x, d.y, d.z],
+      t: this.serverNow() - INTERP_DELAY_MS - this.rtt / 2,
+    } satisfies MeleeMsg);
+    this.vm.quickStrike();
+    this.sfx.shot(knife);
+    // local, cosmetic: blood if the stab looks like it connects
+    const wall = raycastMap(eye.x, eye.y, eye.z, d.x, d.y, d.z, knife.range);
+    const reach = wall ? wall.dist : knife.range;
+    for (const a of this.avatars.values()) {
+      if (!a.root.isEnabled()) continue;
+      const p = a.root.position;
+      const hit = rayPlayer(eye.x, eye.y, eye.z, d.x, d.y, d.z, p.x, p.y, p.z, reach, !!this.state.players.get(a.id)?.crouch);
+      if (hit) { this.fx.impact(eye.add(d.scale(hit.dist)), null, true); break; }
+    }
   }
 
   private handleShooting(now: number, canShoot: boolean) {
@@ -711,6 +859,31 @@ export class Game {
     }
   }
 
+  private onFaaah(m: FaaahMsg) {
+    const strong = m.reason === "knife" || m.reason === "demoted" || m.reason === "lastWeapon" || m.reason === "last";
+    // Pitch climbs with the death streak, plus a little randomness.
+    const rate = (1 + Math.min(0.5, 0.07 * Math.max(0, m.streak - 1))) * (0.9 + Math.random() * 0.2);
+    const base = strong ? 1.4 : 0.9;
+    if (m.id === this.room.sessionId) {
+      this.sfx.faaah(base, 0, rate);
+      const a = "A".repeat(3 + (strong ? 3 : 0) + Math.min(5, Math.max(0, m.streak - 1)));
+      const sub = {
+        death: m.streak >= 2 ? `${m.streak} morts d'affilée` : "",
+        knife: "Au couteau !",
+        demoted: "Rétrogradé !",
+        lastWeapon: "Si près du but…",
+        whiff: "Tout le chargeur dans le vide",
+        last: "Dernier de la partie",
+      }[m.reason];
+      this.hud.faaah(`F${a}H`, sub, strong);
+      return;
+    }
+    const dx = m.x - this.body.x, dz = m.z - this.body.z;
+    const dist = Math.hypot(dx, dz);
+    const rel = Math.atan2(dx, dz) - this.yaw;
+    this.sfx.faaah(base / (1 + dist * 0.05), Math.sin(rel) * 0.8, rate);
+  }
+
   private remoteShot(m: ShotFxMsg) {
     const w = WEAPONS[m.w];
     if (!w) return;
@@ -718,8 +891,11 @@ export class Game {
     let from = new Vector3(m.o[0], m.o[1], m.o[2]);
     if (a && a.root.isEnabled()) {
       a.setWeapon(m.w);
+      a.fired();
       from = a.muzzle.getAbsolutePosition().clone();
-      if (!w.melee) this.fx.muzzleFlash(from, 0.25);
+      const e0 = m.e[0];
+      const dir = e0 ? new Vector3(e0[0] - from.x, e0[1] - from.y, e0[2] - from.z).normalize() : undefined;
+      if (!w.melee) this.fx.muzzleFlash(from, 0.3, 0, dir);
     }
     m.e.forEach((e, i) => {
       const end = new Vector3(e[0], e[1], e[2]);
@@ -767,6 +943,7 @@ export class Game {
       this.burstLeft = 0;
       this.nextFireAt = now + 250;
     }
+    if (me.color !== this.myColor) { this.myColor = me.color; this.vm.setColor(PLAYER_COLORS[me.color % PLAYER_COLORS.length]); }
     this.vm.setWeapon(this.weapon);
     const cfg = this.cfg;
     const w = WEAPONS[this.weapon];
@@ -777,8 +954,12 @@ export class Game {
 
     // --- movement
     const mv = state.move;
-    if (mv) for (const k of MOVE_KEYS) this.baseMove[k] = mv[k];
-    this.moveParams = applyModifiers(this.baseMove, cfg);
+    let moveChanged = this.moveMods !== (cfg.lowGravity ? 1 : 0) + (cfg.fast ? 2 : 0);
+    if (mv) for (const k of MOVE_KEYS) if (this.baseMove[k] !== mv[k]) { this.baseMove[k] = mv[k]; moveChanged = true; }
+    if (moveChanged) {
+      this.moveMods = (cfg.lowGravity ? 1 : 0) + (cfg.fast ? 2 : 0);
+      this.moveParams = applyModifiers(this.baseMove, cfg);
+    }
     let fx = 0, fz = 0;
     if (control) {
       if (this.held("forward") || this.key("ArrowUp")) fz += 1;
@@ -847,7 +1028,9 @@ export class Game {
     }
 
     // --- shooting
-    this.handleShooting(now, control);
+    this.handleQuickMelee(now, control);
+    this.handleGrenade(now, control, me.nadeAt);
+    this.handleShooting(now, control && now >= this.meleeUntil && !this.nadeHeld);
 
     // --- network: send our position
     if (alive && now - this.lastInputAt >= INPUT_RATE_MS) {
@@ -894,6 +1077,7 @@ export class Game {
     else this.recordFrame(now, poses);
 
     this.fx.update(dt);
+    this.nades.update(dt);
     const scoped = aiming && w.id === "sniper" && this.vm.aim > 0.9;
     this.vm.update(dt, Math.hypot(this.body.vx, this.body.vz) > 1, this.body.onGround, aiming, scoped || !alive);
 
@@ -902,7 +1086,9 @@ export class Game {
     this.hud.setLadder([...state.ladder], this.level, me.progress, cfg.killsPerWeapon);
     this.hud.setTimer(state.endsAt && state.phase === "playing" ? Math.max(0, state.endsAt - this.serverNow()) : -1);
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
+    this.hud.setGrenade(Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000));
     this.hud.setScope(scoped);
+    this.hud.setAds(this.vm.aim > 0.5);
     this.hud.setProtected(alive && me.protected);
     const amLeader = state.leaderId === this.room.sessionId;
     if (amLeader && !this.wasLeader) this.hud.toast("Tu es le leader 👑", "Tout le monde te voit à travers les murs !");
@@ -999,6 +1185,7 @@ export class Game {
   dispose() {
     this.disposers.forEach((d) => d());
     this.debug.dispose();
+    this.nades.dispose();
     this.devMenu.dispose();
     if (document.pointerLockElement) document.exitPointerLock();
     for (const a of this.avatars.values()) a.dispose();

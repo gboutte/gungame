@@ -23,6 +23,14 @@ CapRover : créer une app, **cocher « Websocket Support »**, port HTTP du cont
 puis `caprover deploy` (le `captain-definition` pointe vers le `Dockerfile`).
 Une seule instance par app : les salons sont en mémoire.
 
+### Feature flags
+
+Désactivés par défaut, activés par variable d'environnement sur le serveur (CapRover : « App Configs » → « Environmental Variables ») :
+
+| Variable | Effet |
+| --- | --- |
+| `FEATURE_FAAAH=1` | Affiche l'option « Mode faaah » (création de partie + F2), décochée par défaut |
+
 ## Structure
 
 - `src/shared` : constantes, armes, map (boîtes AABB), physique et raycasts communs au client et au serveur

@@ -1,6 +1,6 @@
 // Rebindable keys. Stored as KeyboardEvent.code (physical position), shown with the player's layout.
 
-export type Action = "forward" | "back" | "left" | "right" | "jump" | "sprint" | "crouch" | "reload" | "spectate";
+export type Action = "forward" | "back" | "left" | "right" | "jump" | "sprint" | "crouch" | "reload" | "melee" | "grenade" | "spectate";
 
 export const ACTIONS: { id: Action; label: string; def: string }[] = [
   { id: "forward", label: "Avancer", def: "KeyW" },
@@ -11,6 +11,8 @@ export const ACTIONS: { id: Action; label: string; def: string }[] = [
   { id: "sprint", label: "Sprinter", def: "ShiftLeft" },
   { id: "crouch", label: "S'accroupir / glisser", def: "KeyC" },
   { id: "reload", label: "Recharger", def: "KeyR" },
+  { id: "melee", label: "Coup de couteau", def: "KeyV" },
+  { id: "grenade", label: "Grenade (maintenir)", def: "KeyG" },
   { id: "spectate", label: "Spectateur : revenir en jeu", def: "KeyF" },
 ];
 

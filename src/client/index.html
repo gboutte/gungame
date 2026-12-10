@@ -91,6 +91,8 @@
         <span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> bouger</span>
         <span><kbd>Maj</kbd> sprinter</span>
         <span><kbd>C</kbd> s'accroupir / glisser</span>
+        <span><kbd>V</kbd> couteau</span>
+        <span><kbd>G</kbd> grenade (maintenir pour viser)</span>
         <span><kbd>Espace</kbd> sauter</span>
         <span><kbd>Clic G</kbd> tirer</span>
         <span><kbd>Clic D</kbd> viser</span>
@@ -103,16 +105,33 @@
 
   <!-- ============================== HUD -->
   <div id="hud" class="hidden">
-    <div id="crosshair" class="s-cross"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="c"></i></div>
+    <div id="crosshair" data-style="rifle"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b class="dot"></b><b class="ring"></b></div>
     <div id="specBar" class="hidden"></div>
     <div id="killcam" class="hidden"><div class="kc-bar top"></div><div class="kc-bar bottom"></div><div class="kc-label"><b>KILLCAM</b> · Tué par <span id="killcamName"></span></div></div>
     <div id="hitmarker"></div>
-    <div id="scope" class="hidden"></div>
+    <div id="scope" class="hidden">
+      <svg viewBox="-100 -100 200 200" aria-hidden="true">
+        <defs>
+          <radialGradient id="lens"><stop offset="0.82" stop-color="#000" stop-opacity="0" /><stop offset="1" stop-color="#000" stop-opacity="0.55" /></radialGradient>
+          <mask id="hole"><rect x="-1000" y="-1000" width="2000" height="2000" fill="#fff" /><circle r="96" fill="#000" /></mask>
+        </defs>
+        <rect x="-1000" y="-1000" width="2000" height="2000" fill="#050505" mask="url(#hole)" />
+        <circle r="96" fill="url(#lens)" />
+        <circle r="96" fill="none" stroke="#000" stroke-width="2.5" />
+        <g stroke="#111" stroke-linecap="butt">
+          <path d="M-96 0H-30M30 0H96M0 -96V-30M0 30V96" stroke-width="2.6" />
+          <path d="M-30 0H-2.5M2.5 0H30M0 -30V-2.5M0 2.5V30" stroke-width="0.45" />
+          <path d="M-20 -1.6V1.6M-10 -1.2V1.2M10 -1.2V1.2M20 -1.6V1.6M-1.6 10H1.6M-2.2 20H2.2M-1.2 -10H1.2M-1.6 -20H1.6" stroke-width="0.45" />
+        </g>
+        <circle r="0.9" fill="#ff3b30" />
+      </svg>
+    </div>
     <div id="vignette"></div>
     <div id="dmgDir"></div>
 
     <div id="killfeed"></div>
     <div id="toast"></div>
+    <div id="faaah"></div>
 
     <div id="ladder"></div>
     <div id="timer" class="hidden"></div>
@@ -125,6 +144,7 @@
     <div id="ammoBox">
       <div id="weaponName">Pistolet</div>
       <div id="ammoText">12 / 12</div>
+      <div id="nadeText">Grenade prête (G)</div>
     </div>
     <div id="protected" class="hidden">Protection d'apparition</div>
 
@@ -191,10 +211,11 @@
           <input id="fovSlider" type="range" min="70" max="110" step="1" />
         </label>
         <div class="ch-setting">
-          <div id="chPreviewBox"><div id="chPreview"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="c"></i></div></div>
+          <div id="chPreviewBox"><div id="chPreview" data-style="rifle"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b class="dot"></b><b class="ring"></b></div></div>
           <div class="ch-controls">
             <span class="lbl">Réticule</span>
             <div class="chips">
+              <button type="button" data-ch="auto">Selon l'arme</button>
               <button type="button" data-ch="cross">Croix</button>
               <button type="button" data-ch="crossdot">Croix + point</button>
               <button type="button" data-ch="dot">Point</button>
@@ -208,6 +229,10 @@
           </div>
         </div>
         <label class="row-toggle"><span>Killcam<small>Revoir ta mort depuis le tueur</small></span><input id="killcamToggle" type="checkbox" /></label>
+        <label class="toggle">
+          <input id="postfxToggle" type="checkbox" />
+          <span>Effets visuels <small>(couleurs, bloom, vignette — à couper sur un PC modeste)</small></span>
+        </label>
       </div>
 
       <div class="tab-panel hidden" data-panel="keys">

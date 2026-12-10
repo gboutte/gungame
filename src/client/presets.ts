@@ -32,7 +32,7 @@ export const PRESETS: Preset[] = [
   },
 ];
 
-const same = (a: GameSettings, b: GameSettings) => JSON.stringify({ ...a, maxPlayers: 0 }) === JSON.stringify({ ...b, maxPlayers: 0 });
+const same = (a: GameSettings, b: GameSettings) => JSON.stringify({ ...a, maxPlayers: 0, faaah: false }) === JSON.stringify({ ...b, maxPlayers: 0, faaah: false });
 
 function allPresets(): (Preset & { mine?: boolean })[] {
   return [
@@ -73,7 +73,7 @@ export function mountPresetPicker(root: HTMLElement, opts: {
     const b = t.closest<HTMLElement>("[data-p]");
     if (!b) return;
     const p = allPresets().find((x) => x.id === b.dataset.p);
-    if (p) opts.set({ ...p.settings, maxPlayers: opts.get().maxPlayers });
+    if (p) { const cur = opts.get(); opts.set({ ...p.settings, maxPlayers: cur.maxPlayers, faaah: cur.faaah }); } // keep player count & faaah
     else opts.onCustom?.();
     render();
   });
