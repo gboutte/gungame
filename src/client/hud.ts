@@ -252,6 +252,6 @@ function renderEndStats(stats: EndStat[], meId: string): string {
   const sorted = [...stats].sort((a, b) => b.level - a.level || b.kills - a.kills);
   return `${t.length ? `<div class="titles">${t.map((x) => `<div class="ttl"><span class="ti">${x.icon}</span><b>${esc(x.title)}</b><span class="tw">${esc(x.who)}</span><small>${esc(x.why)}</small></div>`).join("")}</div>` : ""}
     <table class="stats"><thead><tr><th></th><th>Joueur</th><th>Kills</th><th>Morts</th><th>Précision</th><th>Headshots</th><th>Série</th><th>Dégâts</th><th>Arme fétiche</th></tr></thead><tbody>
-    ${sorted.map((s) => `<tr class="${s.id === meId ? "me" : ""}"><td><span class="dot" style="background:${PLAYER_COLORS[s.color % PLAYER_COLORS.length]}"></span></td><td>${esc(s.name)}</td><td>${s.kills}</td><td>${s.deaths}</td><td>${pct(s.hits, s.shots)} %</td><td>${s.heads}</td><td>${s.bestStreak}</td><td>${s.dmg}</td><td>${s.favWeapon >= 0 ? esc(WEAPONS[s.favWeapon]?.name ?? "?") : "—"}</td></tr>`).join("")}
+    ${sorted.map((s) => `<tr class="${s.id === meId ? "me" : ""}"><td><span class="dot" style="background:${PLAYER_COLORS[s.color % PLAYER_COLORS.length]}"></span></td><td>${esc(s.name)}</td><td>${s.kills}</td><td>${s.deaths}</td><td>${pct(s.hits, s.shots)} %</td><td>${s.heads}</td><td>${s.bestStreak}</td><td>${s.dmg}</td><td>${s.favWeapon === GRENADE_WEAPON ? "Grenade" : s.favWeapon >= 0 ? esc(WEAPONS[s.favWeapon]?.name ?? "?") : "—"}</td></tr>`).join("")}
     </tbody></table>`;
 }
