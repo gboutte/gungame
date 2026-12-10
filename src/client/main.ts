@@ -407,7 +407,9 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement) {
   clearInterval(roomsTimer);
   connecting.classList.add("hidden");
   lobby.classList.add("hidden");
-  history.replaceState(null, "", `/?r=${room.roomId}${location.search.includes("debug") ? "&debug" : ""}`);
+  const keep = new URLSearchParams(location.search);
+  const amb = keep.get("amb"); // testing: force the ambiance (see ambiance.ts)
+  history.replaceState(null, "", `/?r=${room.roomId}${keep.has("debug") ? "&debug" : ""}${amb ? `&amb=${encodeURIComponent(amb)}` : ""}`);
   $<HTMLInputElement>("inviteLink").value = `${location.origin}/?r=${room.roomId}`;
 
   $("pauseRoom").textContent = "";
