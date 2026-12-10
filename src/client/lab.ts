@@ -23,6 +23,7 @@ import { buildWorld } from "./world";
 import { pickAmbiance, applyAmbiance } from "./ambiance";
 import { createPostFx } from "./postfx";
 import { getMap, setActiveMap } from "../shared/map";
+import { loadDecor } from "./props";
 import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { SceneInstrumentation } from "@babylonjs/core/Instrumentation/sceneInstrumentation";
@@ -63,6 +64,7 @@ if (params.has("scene")) {
   //   &view=top : orthographic top-down of the whole map, spawns marked (red = spawn, blue = close spawn)
   //   &view=iso : high oblique view from the south-west corner
   //   &at=x,y,z,yaw,pitch : free camera position (eye height included)
+  //   &noprops : bare map (no decor)
   // Writes triangle and draw call counts in #dbg.
   bar.style.display = "none";
   scene.lights.forEach((l) => l.dispose());
@@ -72,7 +74,8 @@ if (params.has("scene")) {
   applyAmbiance(scene, h, sn, amb);
   const map = getMap(params.get("map") ?? undefined);
   setActiveMap(map);
-  const { arena, scenery } = buildWorld(scene, amb, map);
+  const decor = params.has("noprops") ? undefined : await loadDecor();
+  const { arena, scenery } = buildWorld(scene, amb, map, decor);
   const shadows = new ShadowGenerator(2048, sn);
   shadows.usePercentageCloserFiltering = true;
   shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;

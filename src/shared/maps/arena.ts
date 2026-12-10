@@ -92,6 +92,35 @@ B(-11, 4, 1.5, 1.5, 1.5, C.crate, "crate");
 B(4, 12, 1.5, 1.5, 1.5, C.crate, "crate");
 B(-4, -12, 1.5, 1.5, 1.5, C.crate, "crate");
 
+// ------------------------------------------------------------------ decor (visual, small)
+// Solid props stay in the corners of the corner buildings, away from doors, lanes and spawns;
+// everything else is flat on the floor, on the walls or out of reach.
+for (const sx of [-1, 1]) {
+  for (const sz of [-1, 1]) {
+    m.prop("barrel", 30.9 * sx, 19.6 * sz); // corner building, back corner
+    m.prop("cartons", 19.4 * sx, 30.9 * sz, { r: 0.3 * sx * sz }); // corner building, other back corner
+    m.prop("pallet", 30.4 * sx, 23.6 * sz, { r: 0.2, solid: false }); // flat on the floor
+    m.deco({ t: "cable", a: [32 * sx, 6.9, 26 * sz], b: [26 * sx, 6.9, 32 * sz], sag: 0.3 }); // over the corner
+    m.deco({ t: "antenna", x: 31.6 * sx, y: 7, z: 31.6 * sz, s: 2.6 });
+  }
+}
+for (const [x, z] of [[-8, 22.6], [8, -22.6], [23, 5.6], [-23, -5.6]]) m.deco({ t: "oil", x, z, s: 0.6 });
+for (const [x, z] of [[0, 19.5], [0, -19.5], [19.5, 0], [-19.5, 0]]) m.deco({ t: "manhole", x, z });
+m.deco({ t: "grate", x: 6.6, z: 3.2, r: Math.PI / 2 });
+m.deco({ t: "grate", x: -6.6, z: -3.2, r: Math.PI / 2 });
+m.deco({ t: "hazard", x: 0, z: 9.35, w: 4, d: 0.3 });
+m.deco({ t: "hazard", x: 0, z: -9.35, w: 4, d: 0.3 });
+for (const u of [16.5, 19.5, 22.5]) {
+  for (const s of [-1, 1]) {
+    m.deco({ t: "paint", x: 0, z: u * s, w: 0.14, d: 1.4 });
+    m.deco({ t: "paint", x: u * s, z: 0, w: 1.4, d: 0.14 });
+  }
+}
+for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+  for (const u of [-16, 16]) m.deco({ t: "flood", x: -32 * nx + nz * u, y: 6.6, z: -32 * nz + nx * u, nx, nz });
+  m.deco({ t: "ac", x: -32 * nx, y: 5.4, z: -32 * nz, nx, nz });
+}
+
 // Night: four lamps on the inner face of each outer wall
 const lamps: LampDef[] = [];
 for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
@@ -121,4 +150,5 @@ export const ARENA: MapDef = {
   scenery: "hills",
   land: "#a7c47a",
   lamps,
+  decor: m.decor,
 };

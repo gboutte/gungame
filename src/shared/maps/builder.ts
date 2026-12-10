@@ -1,6 +1,8 @@
 // Map description types + a tiny builder used by every map file.
 // A map is a list of axis-aligned boxes: the same list is rendered by the client and used for
 // collisions, bullet raycasts and grenade bounces on both sides. Keep it pure (no Babylon, no DOM).
+import { PROP_DIMS, type PropName } from "./propDims";
+export type { PropName } from "./propDims";
 
 /**
  * What a box is: drives the purely visual trims added around it on the client (planks, ribs,
@@ -8,7 +10,9 @@
  */
 export type BoxKind =
   | "floor" | "wall" | "building" | "container" | "crate" | "cover" | "platform" | "stairs" | "pillar"
-  | "arch" | "door" | "rail" | "roof" | "block";
+  | "arch" | "door" | "rail" | "roof" | "block"
+  /** invisible collision box of a prop (the prop itself is drawn from `MapDef.decor`) */
+  | "prop";
 
 export interface MapBox {
   min: [number, number, number];
@@ -26,6 +30,19 @@ export interface SpawnPoint {
 
 /** A night wall lamp: (x, y, z) on a wall face, (nx, nz) the face normal (towards where it shines). */
 export interface LampDef { x: number; y: number; z: number; nx: number; nz: number; pool?: number }
+
+/**
+ * Purely visual dressing, drawn by the client and merged into the static map mesh. Anything a player
+ * could walk into has a matching collision box in `boxes` (`MapBuilder.prop` adds it); the rest is
+ * flat on the floor, against a wall, or out of reach.
+ */
+export type DecorDef =
+  | { t: "prop"; p: PropName; x: number; y: number; z: number; r: number; s: number }
+  | { t: "oil" | "manhole" | "grate" | "sand"; x: number; z: number; y?: number; s?: number; r?: number }
+  | { t: "paint" | "hazard"; x: number; z: number; w: number; d: number; y?: number; r?: number; color?: string }
+  | { t: "cable"; a: [number, number, number]; b: [number, number, number]; sag?: number; lanterns?: boolean }
+  | { t: "flood" | "ac" | "rug"; x: number; y: number; z: number; nx: number; nz: number; color?: string; w?: number; h?: number }
+  | { t: "antenna" | "vent" | "jar" | "palmTop" | "goods"; x: number; y: number; z: number; s?: number; color?: string };
 
 /** Look of the world outside the walls. */
 export type SceneryKind = "hills" | "harbor" | "desert";
@@ -52,6 +69,7 @@ export interface MapDef {
   /** Colour of the ground outside the walls (before the ambiance tint). */
   land: string;
   lamps: readonly LampDef[];
+  decor: readonly DecorDef[];
 }
 
 export function spawn(x: number, y: number, z: number, yaw?: number): SpawnPoint {
@@ -62,6 +80,7 @@ export function spawn(x: number, y: number, z: number, yaw?: number): SpawnPoint
 /** Collects boxes. Coordinates: x east, z north, y up, metres. */
 export class MapBuilder {
   readonly boxes: MapBox[] = [];
+  readonly decor: DecorDef[] = [];
 
   constructor(halfX: number, halfZ: number, floorColor: string) {
     this.boxes.push({ min: [-halfX, -1, -halfZ], max: [halfX, 0, halfZ], color: floorColor, kind: "floor" });
@@ -78,6 +97,31 @@ export class MapBuilder {
     this.boxes.push({
       min: [Math.min(x0, x1), y0, Math.min(z0, z1)], max: [Math.max(x0, x1), y0 + h, Math.max(z0, z1)], color, kind,
     });
+    return this;
+  }
+
+  /**
+   * A prop of the kit at (x, z), turned by `r` radians (Babylon rotation.y convention), standing on
+   * `y`. Unless `solid` is false (flat on the floor, against a wall, out of reach), an invisible
+   * collision box matching its footprint is added, shrunk by `inset` on each side.
+   */
+  prop(p: PropName, x: number, z: number, o: { r?: number; y?: number; s?: number; solid?: boolean; inset?: number } = {}): this {
+    const r = o.r ?? 0, y = o.y ?? 0, s = o.s ?? 1;
+    this.decor.push({ t: "prop", p, x, y, z, r, s });
+    if (o.solid === false) return this;
+    const [x0, y0, z0, x1, y1, z1] = PROP_DIMS[p];
+    const c = Math.cos(r), sn = Math.sin(r), k = o.inset ?? 0.05;
+    let ax = Infinity, bx = -Infinity, az = Infinity, bz = -Infinity;
+    for (const [px, pz] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) {
+      const wx = (px * c + pz * sn) * s, wz = (-px * sn + pz * c) * s;
+      ax = Math.min(ax, wx); bx = Math.max(bx, wx); az = Math.min(az, wz); bz = Math.max(bz, wz);
+    }
+    this.boxes.push({ min: [x + ax + k, y + y0 * s, z + az + k], max: [x + bx - k, y + y1 * s, z + bz - k], color: "#000000", kind: "prop" });
+    return this;
+  }
+
+  deco(d: DecorDef): this {
+    this.decor.push(d);
     return this;
   }
 

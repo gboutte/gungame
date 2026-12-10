@@ -162,6 +162,80 @@ m.box(-28.6, -11.2, 1.2, 1.2, 1.0, C.crateDark, "crate");
 m.box(-24.5, -29.5, 1.5, 1.5, 1.5, C.crate, "crate");
 m.box(-34, -30, 2.6, 0.6, 1.1, C.barrier, "cover");
 
+// ------------------------------------------------------------------ decor
+// warehouse: goods under the mezzanine, barrels, walkway line, oil
+m.prop("cartonStack", -36.4, -3.8);
+m.prop("cartonStack", -36.3, 11.5, { r: 0.4 });
+m.prop("cartons", -35.2, 23, { r: -0.2 });
+m.prop("barrel", -36.9, 18.6); m.prop("barrel", -36.9, 19.5); m.prop("barrel", -36.1, 19.1);
+m.prop("pallet", -30, 4.2, { r: 0.15, solid: false });
+m.prop("pallet", -24.5, 3.3, { solid: false });
+m.prop("cartons", -24.5, 3.3, { y: 0.12, r: 0.1 });
+m.prop("gasCan", -26.9, 4.3, { r: 1.2 });
+m.deco({ t: "paint", x: -32.6, z: 10, w: 0.14, d: 32, color: "#e2b229" });
+m.deco({ t: "paint", x: -21.6, z: 10, w: 0.14, d: 32, color: "#e2b229" });
+m.deco({ t: "oil", x: -25, z: 15.5, s: 0.7 });
+m.deco({ t: "oil", x: -31, z: -3, s: 0.5 });
+m.deco({ t: "ac", x: -20, y: 4.6, z: 8, nx: 1, nz: 0 });
+m.deco({ t: "ac", x: -20, y: 4.6, z: 22.5, nx: 1, nz: 0 });
+// yard: crane leg hazard, lane markings, oil, tyres, barrels, a pallet of cartons
+for (const [x, z] of [[-3, -3], [-3, 8], [10, -3], [10, 8]]) {
+  m.deco({ t: "hazard", x, z: z - 0.75, w: 1.5, d: 0.22 });
+  m.deco({ t: "hazard", x, z: z + 0.75, w: 1.5, d: 0.22 });
+}
+for (const z of [-12, -8, -4, 12, 16, 20]) m.deco({ t: "paint", x: -9.8, z, w: 0.14, d: 2, color: "#e2b229" });
+for (const x of [-1, 3, 7, 11]) m.deco({ t: "paint", x, z: 10.6, w: 2, d: 0.14, color: "#e2b229" });
+for (const [x, z, s] of [[-2, -10, 0.8], [9.2, 5.6, 0.6], [-10.2, 8, 0.7]]) m.deco({ t: "oil", x, z, s });
+m.deco({ t: "manhole", x: 3.5, z: -1.2 });
+m.deco({ t: "manhole", x: -10.5, z: 21.5 });
+m.prop("tires", -10.9, 3.4, { r: 0.3 });
+m.prop("barrel", 1.0, 11.5); m.prop("barrel", 1.85, 11.3); m.prop("barrelSpilled", 9.6, -12.6, { r: 0.5, inset: 0.25 });
+m.prop("pallet", 6.6, -5.6, { solid: false });
+m.prop("cartonStack", 6.6, -5.6, { y: 0.12 });
+m.prop("papers", 5, 0.6, { solid: false });
+m.prop("planks", -15.6, -1, { r: 0.2, solid: false });
+// north: parking lines, dumpster, power cable from the crane to the tower, roof fixtures
+for (const x of [-18.6, -7.4]) m.deco({ t: "paint", x, z: 30.5, w: 0.14, d: 5, color: "#e8e4d8" });
+m.prop("dumpster", -7.5, 27.8, { r: Math.PI / 2 });
+m.deco({ t: "cable", a: [3.5, 9.4, 8.5], b: [1, 6, 31.5], sag: 1.2 });
+m.deco({ t: "antenna", x: 2, y: 6, z: 33, s: 3 });
+m.deco({ t: "vent", x: -3, y: 6, z: 33 });
+m.deco({ t: "antenna", x: 35, y: 4.6, z: 31, s: 2 });
+// service road: centre dashes, cones, barrier, street lights (pole collision only)
+for (let z = -30; z <= 30; z += 4) m.deco({ t: "paint", x: 18.5, z, w: 0.14, d: 1.8, color: "#e8e4d8" });
+m.prop("cone", 16.8, -2); m.prop("cone", 16.8, 1.6); m.prop("cone", 20.3, -15.2);
+m.prop("roadBarrier", 18.5, 9, { r: 0.1 });
+for (const z of [-18, 6]) {
+  m.prop("streetLight", 16.25, z, { r: -Math.PI / 2, solid: false });
+  m.box(16.25, z, 0.3, 0.3, 4.5, "#000000", "prop");
+}
+// quay: water tank, pipes, tyres, timber edge line, cables to the fence
+m.prop("waterTank", 34.5, 16.2);
+m.prop("pipes", 26, -6.5);
+m.prop("tires", 33.4, -29.4);
+m.prop("pallet", 31, 6, { r: 0.4, solid: false });
+m.prop("palletBroken", 27.5, -17, { r: 1, solid: false });
+m.deco({ t: "hazard", x: 33.9, z: 0, w: 0.25, d: 52, r: 0 });
+m.deco({ t: "oil", x: 29, z: -8, s: 0.6 });
+m.deco({ t: "grate", x: 22, z: 14 });
+m.deco({ t: "cable", a: [34.5, 4.6, 27], b: [HX, 6.8, 18], sag: 0.6 });
+// loading docks: edge stripes, goods on the dock, cones by the trailers
+m.deco({ t: "hazard", x: -3, z: -29.17, y: 1.2, w: 30, d: 0.3 });
+m.prop("pallet", -10, -32.6, { y: 1.2, solid: false });
+m.prop("cartonStack", -6.5, -32.9, { y: 1.2 });
+m.prop("barrel", -16.2, -32.9, { y: 1.2 }); m.prop("barrel", -15.3, -33.2, { y: 1.2 });
+m.prop("cone", -9.6, -16.2); m.prop("cone", 6.6, -22.4);
+m.deco({ t: "oil", x: -12, z: -14.2, s: 0.7 });
+// south-west yard: broken car, gas tanks by the generator, debris
+m.prop("brokenCar", -34.5, -26.3, { r: 0.3, inset: 0.2 });
+m.prop("gasTank", -30.4, -21.2); m.prop("gasTank", -30.3, -20.1);
+m.prop("debris", -26, -21, { r: 0.6, solid: false });
+m.prop("sandbagsSmall", -21.8, -24.5, { r: 0.2 });
+// fence tops: floodlights
+for (const x of [-26, 0, 26]) m.deco({ t: "flood", x, y: 6.6, z: HZ, nx: 0, nz: -1 });
+for (const x of [-20, 20]) m.deco({ t: "flood", x, y: 6.6, z: -HZ, nx: 0, nz: 1 });
+for (const z of [-24, 24]) m.deco({ t: "flood", x: -HX, y: 6.6, z, nx: 1, nz: 0 });
+
 // ------------------------------------------------------------------ night lamps
 const L = (x: number, y: number, z: number, nx: number, nz: number, pool?: number): LampDef => ({ x, y, z, nx, nz, pool });
 const lamps: LampDef[] = [
@@ -215,4 +289,5 @@ export const DOCKS: MapDef = {
   scenery: "harbor",
   land: "#8b8f85",
   lamps,
+  decor: m.decor,
 };

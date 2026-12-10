@@ -6,7 +6,7 @@ import { DOCKS } from "./maps/docks";
 import { DESERT } from "./maps/desert";
 import type { MapBox, MapDef, SpawnPoint } from "./maps/builder";
 
-export type { BoxKind, MapBox, MapDef, SpawnPoint, LampDef, SceneryKind } from "./maps/builder";
+export type { BoxKind, MapBox, MapDef, SpawnPoint, LampDef, SceneryKind, DecorDef, PropName } from "./maps/builder";
 
 /** In the order shown to players. Ids are stored in saved settings: never rename one. */
 export const MAP_LIST: readonly MapDef[] = [ARENA, DOCKS, DESERT];

@@ -15,8 +15,9 @@ import { Constants } from "@babylonjs/core/Engines/constants";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { getMap, type BoxKind, type LampDef, type MapBox, type MapDef, type SceneryKind } from "../shared/map";
 import { AMBIANCES, type Ambiance } from "./ambiance";
+import type { Decor } from "./props";
 
-function paint(mesh: Mesh, hex: string, jitter = 0) {
+export function paint(mesh: Mesh, hex: string, jitter = 0) {
   const c = Color3.FromHexString(hex);
   if (jitter) {
     const j = 1 + (Math.random() - 0.5) * jitter;
@@ -30,7 +31,10 @@ function paint(mesh: Mesh, hex: string, jitter = 0) {
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
 }
 
-export function buildWorld(scene: Scene, amb: Ambiance = AMBIANCES.day, map: MapDef = getMap(undefined)): { arena: Mesh; scenery: Mesh } {
+/** `dressing`: the dressing module (props.ts `loadDecor`, lazy chunk); without it the map is bare. */
+export function buildWorld(
+  scene: Scene, amb: Ambiance = AMBIANCES.day, map: MapDef = getMap(undefined), dressing?: Decor,
+): { arena: Mesh; scenery: Mesh } {
   const parts: Mesh[] = [];
   const decor: Mesh[] = [];
   const theme = map.scenery;
@@ -61,7 +65,7 @@ export function buildWorld(scene: Scene, amb: Ambiance = AMBIANCES.day, map: Map
     parts.push(p);
   };
   for (const b of map.boxes) {
-    if (b.kind === "floor") continue;
+    if (b.kind === "floor" || b.kind === "prop") continue;
     const sx = b.max[0] - b.min[0], sy = b.max[1] - b.min[1], sz = b.max[2] - b.min[2];
     const m = CreateBox("b", { width: sx, height: sy, depth: sz }, scene);
     m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
@@ -76,6 +80,8 @@ export function buildWorld(scene: Scene, amb: Ambiance = AMBIANCES.day, map: Map
       parts.push(cap);
     }
   }
+
+  dressing?.dress(scene, map, parts, add);
 
   // Scenery outside the walls.
   const rand = mulberry32(7);
@@ -443,9 +449,9 @@ function buildLamps(scene: Scene, worldMat: StandardMaterial, lamps: readonly La
 // Purely visual trims added around a collision box, chosen by its kind (and the map's theme).
 // They hug its faces (protruding a few cm at most), so what you see is what you collide with and
 // what stops bullets.
-type Add = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, rotY?: number, rotZ?: number) => void;
+export type Add = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, rotY?: number, rotZ?: number) => void;
 
-const shade = (hex: string, k: number) => {
+export const shade = (hex: string, k: number) => {
   const c = Color3.FromHexString(hex);
   return new Color3(Math.min(1, c.r * k), Math.min(1, c.g * k), Math.min(1, c.b * k)).toHexString();
 };

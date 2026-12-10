@@ -29,6 +29,7 @@ import type {
 } from "../shared/protocol";
 import { buildWorld } from "./world";
 import { getMap, setActiveMap } from "../shared/map";
+import { loadDecor } from "./props";
 import { pickAmbiance, applyAmbiance, type Ambiance } from "./ambiance";
 import { Avatar, GUN_SIZE, preloadCharacters, type Sample } from "./avatar";
 import { prewarmWeapons } from "./models";
@@ -183,13 +184,18 @@ export class Game {
     this.shadows.bias = 0.0015;
     this.shadows.normalBias = 0.02;
     this.shadows.darkness = this.ambiance.shadowDarkness;
-    // The map is a match setting: build it once the first state (settings) has arrived.
+    // The map is a match setting: build it once the first state (settings) has arrived, with the
+    // dressing (lazy chunk, loaded meanwhile).
+    const decorReady = loadDecor().catch(() => undefined);
     const buildMap = () => {
       if (scene.isDisposed) return;
       const map = getMap(this.cfg.map);
       setActiveMap(map); // shared physics / grenades on this client now use this map
-      const { arena } = buildWorld(scene, this.ambiance, map);
-      this.shadows.addShadowCaster(arena, false);
+      void decorReady.then((decor) => {
+        if (scene.isDisposed) return;
+        const { arena } = buildWorld(scene, this.ambiance, map, decor);
+        this.shadows.addShadowCaster(arena, false);
+      });
     };
     if (this.state?.settings) buildMap(); else room.onStateChange.once(buildMap);
 

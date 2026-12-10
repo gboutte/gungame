@@ -176,6 +176,53 @@ m.box(-18.6, -32.2, 1.2, 1.2, 1.0, C.crateDark, "crate");
 m.box(-28, -23, 2.6, 0.7, 1.1, C.stone, "cover");
 m.box(0, -31, 2.6, 0.7, 1.1, C.stone, "cover");
 
+// ------------------------------------------------------------------ decor
+/** Terracotta jar with its collision box. */
+const jar = (x: number, z: number, s = 1) => {
+  m.deco({ t: "jar", x, y: 0, z, s });
+  m.box(x, z, 0.46 * s, 0.46 * s, 0.82 * s, "#000000", "prop");
+};
+// mid: jars by the doors, a cart of planks, sand along the walls, lantern strings high across
+jar(-5.6, 14.2); jar(-5.6, 14.9, 0.8);
+jar(5.6, -12.9); jar(-9.6, 6.9, 0.9);
+m.prop("planks", 3.6, 25, { r: 0.4, solid: false });
+m.prop("sandbagsSmall", -3.4, 31, { r: 0.1 }); // grain sacks by the north gate
+for (const [x, z, r] of [[-4.4, -30, 0], [4.4, 27, 0], [-34.9, 23.5, Math.PI / 2], [34.9, 23, Math.PI / 2], [-12, -34.9, 0], [30, 34.9, 0], [8.6, -24, 0]] as const) {
+  m.deco({ t: "sand", x, z, r });
+}
+m.deco({ t: "cable", a: [-5, 5, -14], b: [5, 5, -14], sag: 0.5, lanterns: true });
+m.deco({ t: "cable", a: [-9.5, 5, 20], b: [-9.5, 4.8, 29], sag: 0.6, lanterns: true });
+m.deco({ t: "cable", a: [-10, 5.2, -20], b: [-10, 4.4, -29], sag: 0.4, lanterns: true });
+m.deco({ t: "cable", a: [15, 4.8, 28], b: [15, 4.8, 20.6], sag: 0.4, lanterns: true });
+// roofs: antennas, vents, air conditioners high on the walls
+m.deco({ t: "antenna", x: -10, y: 5.5, z: 14, s: 2.2 });
+m.deco({ t: "antenna", x: 10, y: 5.5, z: -14, s: 2 });
+m.deco({ t: "vent", x: -11, y: 6, z: -15 });
+m.deco({ t: "vent", x: 12, y: 5.5, z: 14 });
+m.deco({ t: "antenna", x: -12, y: 5.5, z: 33, s: 2.6 });
+m.deco({ t: "ac", x: 22, y: 4.2, z: 28, nx: 0, nz: -1, color: "#e8e4dc" });
+m.deco({ t: "ac", x: -16, y: 4.4, z: 29, nx: 0, nz: -1, color: "#e8e4dc" });
+// souk: rugs, goods on the stalls, grain sacks, jars, cartons
+for (const [z, c] of [[-17, "#a8322a"], [9, "#2d3e7a"], [17, "#c0782a"]] as const) m.deco({ t: "rug", x: -31, y: 3.3, z, nx: 1, nz: 0, color: c });
+m.deco({ t: "rug", x: -14, y: 3.3, z: 13, nx: -1, nz: 0, color: "#7a2d5a" });
+m.deco({ t: "rug", x: -14, y: 3.3, z: -14, nx: -1, nz: 0, color: "#2f6f5f", w: 1.2 });
+for (const [x, z] of [[-24, -14], [-24, -8], [-24, 8], [-24, 14], [-20, -11], [-20, 11]]) m.deco({ t: "goods", x, y: 1, z });
+m.prop("sandbagsSmall", -30.2, -19, { r: Math.PI / 2 + 0.1 });
+m.prop("cartons", -15.2, -18.6, { r: 0.4 });
+jar(-30.6, -8.4); jar(-30.6, 8.4, 0.9);
+m.prop("palletBroken", -17, 4.6, { r: 0.7, solid: false });
+// riad: palms, jars, lantern string over the courtyard
+for (const z of [6, -6]) m.deco({ t: "palmTop", x: 22, y: 6.2, z, s: 1 });
+jar(19.5, -10.4); jar(19.4, 10.4, 0.9); jar(30.2, 10.6, 0.8);
+m.deco({ t: "cable", a: [21, 4.5, 11.2], b: [21, 4.5, -11.2], sag: 0.35, lanterns: true });
+// south: caravanserai sacks and barrels, an old car in the potters' yard, debris
+m.prop("sandbags", 10.6, -34.4);
+m.prop("barrel", 21.4, -30.6); m.prop("barrel", 22.2, -30.3);
+m.prop("brokenCar", -20.5, -27.6, { r: 1.35, inset: 0.2 });
+m.prop("debris", -10, -24, { r: 0.4, solid: false });
+m.prop("planks", 30.5, -24.3, { r: 1.3, solid: false });
+m.prop("cartons", 33.8, -34.7, { y: 2.4 });
+
 // ------------------------------------------------------------------ night lanterns
 const L = (x: number, y: number, z: number, nx: number, nz: number, pool?: number): LampDef => ({ x, y, z, nx, nz, pool });
 const lamps: LampDef[] = [
@@ -223,4 +270,5 @@ export const DESERT: MapDef = {
   scenery: "desert",
   land: "#d9b77e",
   lamps,
+  decor: m.decor,
 };
