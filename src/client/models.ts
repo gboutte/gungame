@@ -146,6 +146,25 @@ export function sightInfo(id: string): { y: number; zMin: number } {
   return { y: 0.105, zMin: -0.36 };
 }
 
+/** Lowest point of the gun around depth z (local frame): where a support hand can hold it. */
+export function bottomAt(id: string, z: number): number {
+  const a = modelStyle.assets ? asset(id) : undefined;
+  if (!a) return -0.02;
+  // low-poly faces are long: intersect every triangle edge with the plane at depth z
+  let y = Infinity;
+  const P = a.p, I = a.i, zz = z * 1e4;
+  for (let t = 0; t < I.length; t += 3) {
+    for (let e = 0; e < 3; e++) {
+      const p = I[t + e] * 3, q = I[t + ((e + 1) % 3)] * 3;
+      const z1 = P[p + 2], z2 = P[q + 2];
+      if ((z1 - zz) * (z2 - zz) > 0 || z1 === z2) continue;
+      const k = (zz - z1) / (z2 - z1);
+      y = Math.min(y, (P[p + 1] + (P[q + 1] - P[p + 1]) * k) / 1e4);
+    }
+  }
+  return y === Infinity ? -0.02 : y;
+}
+
 /** Barrel tip in the weapon's local frame, used to place the muzzle flash. */
 export function muzzlePos(id: string): [number, number, number] {
   const a = modelStyle.assets ? asset(id) : undefined;

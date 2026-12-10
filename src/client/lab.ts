@@ -127,6 +127,7 @@ if (params.has("chars")) {
   const wall = CreateBox("w", { width: 6, height: 3, depth: 0.5 }, scene); wall.position.set(0, 1.5, 8);
   const wm = new StandardMaterial("wm", scene); wm.diffuseColor = Color3.FromHexString("#c9a37a"); wall.material = wm;
   const vm = new ViewModel(scene, cam, weaponMat);
+  vm.setColor("#3aa0ff");
   vm.setWeapon(Math.max(0, WEAPONS.findIndex((w) => w.id === fps)));
   let aim = params.has("aim");
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());

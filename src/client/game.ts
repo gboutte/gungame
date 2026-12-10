@@ -13,7 +13,7 @@ import { Callbacks, type Room } from "@colyseus/sdk";
 
 import {
   EYE_HEIGHT, MOVE_SPEED, GROUND_ACCEL, AIR_CONTROL, JUMP_VELOCITY, INPUT_RATE_MS, INTERP_DELAY_MS,
-  RESPAWN_DELAY_MS,
+  RESPAWN_DELAY_MS, PLAYER_COLORS,
 } from "../shared/constants";
 import { WEAPONS, LAST_LEVEL, type WeaponDef } from "../shared/weapons";
 import { stepBody, raycastMap, rayPlayer, type Body } from "../shared/physics";
@@ -68,6 +68,7 @@ export class Game {
   private stepTimer = 0;
   private deathBy = "";
   private deathAt = 0;
+  private myColor = -1;
 
   private keys = new Set<string>();
   private mouseDown = false;
@@ -461,6 +462,7 @@ export class Game {
       this.burstLeft = 0;
       this.nextFireAt = now + 250;
     }
+    if (me.color !== this.myColor) { this.myColor = me.color; this.vm.setColor(PLAYER_COLORS[me.color % PLAYER_COLORS.length]); }
     this.vm.setWeapon(this.level);
     const w = WEAPONS[this.level];
 
