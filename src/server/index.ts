@@ -1,0 +1,45 @@
+import path from "node:path";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
+import express from "express";
+import { defineServer, defineRoom, matchMaker } from "colyseus";
+import { GunGameRoom } from "./GunGameRoom";
+import { ROOM_NAME } from "../shared/constants";
+
+const port = Number(process.env.PORT) || 2567;
+const here = path.dirname(fileURLToPath(import.meta.url));
+// In production the bundled server lives in dist/server and the client in dist/client.
+const clientDir = path.resolve(here, "../client");
+
+const server = defineServer({
+  rooms: {
+    [ROOM_NAME]: defineRoom(GunGameRoom),
+  },
+  express: (app) => {
+    app.get("/api/rooms", async (_req, res) => {
+      const rooms = await matchMaker.query({ name: ROOM_NAME, private: false });
+      res.json(
+        rooms
+          .filter((r) => !r.locked || r.clients < r.maxClients)
+          .map((r) => ({
+            roomId: r.roomId,
+            clients: r.clients,
+            maxClients: r.maxClients,
+            name: (r.metadata as { roomName?: string } | undefined)?.roomName ?? "Partie",
+          })),
+      );
+    });
+    app.get("/healthz", (_req, res) => { res.send("ok"); });
+
+    if (fs.existsSync(path.join(clientDir, "index.html"))) {
+      app.use(express.static(clientDir, { maxAge: "1h", index: false }));
+      app.get(/^\/(?!api|matchmake).*/, (_req, res) => {
+        res.sendFile(path.join(clientDir, "index.html"));
+      });
+    }
+  },
+});
+
+server.listen(port).then(() => {
+  console.log(`Gun game server listening on :${port}`);
+});

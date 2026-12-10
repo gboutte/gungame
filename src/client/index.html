@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gun Game</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎯</text></svg>" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <!-- ============================== LOBBY -->
+  <div id="lobby" class="screen">
+    <div class="lobby-card">
+      <h1 class="logo">GUN<span>GAME</span></h1>
+      <p class="tagline">10 armes. Un kill = arme suivante. Le premier à tuer au couteau gagne.</p>
+
+      <label class="field">
+        <span>Ton pseudo</span>
+        <input id="nameInput" maxlength="16" placeholder="Pseudo" autocomplete="off" />
+      </label>
+
+      <div id="inviteBox" class="invite hidden">
+        <p>Tu as été invité à une partie.</p>
+        <button id="joinInviteBtn" class="btn primary big">Rejoindre la partie</button>
+      </div>
+
+      <div class="cols">
+        <section class="panel">
+          <h2>Créer une partie</h2>
+          <label class="field">
+            <span>Nom de la partie</span>
+            <input id="roomNameInput" maxlength="28" placeholder="La partie de…" autocomplete="off" />
+          </label>
+          <label class="toggle">
+            <input id="publicToggle" type="checkbox" checked />
+            <span>Publique (visible sur l'accueil)</span>
+          </label>
+          <button id="createBtn" class="btn primary">Créer et jouer</button>
+        </section>
+
+        <section class="panel">
+          <h2>Parties publiques</h2>
+          <ul id="roomList" class="room-list"><li class="empty">Chargement…</li></ul>
+        </section>
+      </div>
+      <p id="lobbyError" class="error"></p>
+      <p class="controls-hint">ZQSD / WASD bouger · Espace sauter · Clic gauche tirer · Clic droit viser · R recharger · Tab scores · Échap menu</p>
+    </div>
+  </div>
+
+  <!-- ============================== HUD -->
+  <div id="hud" class="hidden">
+    <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+    <div id="hitmarker"></div>
+    <div id="scope" class="hidden"></div>
+    <div id="vignette"></div>
+    <div id="dmgDir"></div>
+
+    <div id="killfeed"></div>
+    <div id="toast"></div>
+
+    <div id="ladder"></div>
+
+    <div id="hpBox">
+      <div class="hp-label">PV</div>
+      <div class="hp-bar"><div id="hpFill"></div></div>
+      <div id="hpText">100</div>
+    </div>
+    <div id="ammoBox">
+      <div id="weaponName">Pistolet</div>
+      <div id="ammoText">12 / 12</div>
+    </div>
+    <div id="protected" class="hidden">Protection d'apparition</div>
+
+    <div id="deathScreen" class="hidden">
+      <div class="death-title">ÉLIMINÉ</div>
+      <div id="deathBy"></div>
+      <div id="respawnIn"></div>
+    </div>
+
+    <div id="scoreboard" class="hidden">
+      <h3 id="sbTitle">Scores</h3>
+      <table><thead><tr><th></th><th>Joueur</th><th>Arme</th><th>Kills</th><th>Morts</th></tr></thead><tbody id="sbBody"></tbody></table>
+    </div>
+
+    <div id="endScreen" class="hidden">
+      <div class="end-title"><span id="winnerName"></span> remporte la partie !</div>
+      <div id="podium"></div>
+      <div id="restartIn"></div>
+    </div>
+  </div>
+
+  <!-- ============================== PAUSE / CLICK TO PLAY -->
+  <div id="pause" class="screen hidden">
+    <div class="pause-card">
+      <h2 id="pauseTitle">En pause</h2>
+      <button id="resumeBtn" class="btn primary big">Cliquer pour jouer</button>
+      <div class="invite-row">
+        <input id="inviteLink" readonly />
+        <button id="copyBtn" class="btn">Copier le lien</button>
+      </div>
+      <label class="slider">
+        <span>Sensibilité <b id="sensVal"></b></span>
+        <input id="sensSlider" type="range" min="0.1" max="3" step="0.05" />
+      </label>
+      <label class="slider">
+        <span>Volume <b id="volVal"></b></span>
+        <input id="volSlider" type="range" min="0" max="1" step="0.05" />
+      </label>
+      <label class="slider">
+        <span>Champ de vision <b id="fovVal"></b></span>
+        <input id="fovSlider" type="range" min="70" max="110" step="1" />
+      </label>
+      <button id="quitBtn" class="btn danger">Quitter la partie</button>
+    </div>
+  </div>
+
+  <div id="connecting" class="screen hidden"><div class="spinner"></div><p>Connexion…</p></div>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

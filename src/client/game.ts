@@ -1,0 +1,635 @@
+import { Engine } from "@babylonjs/core/Engines/engine";
+import { Scene } from "@babylonjs/core/scene";
+import { FreeCamera } from "@babylonjs/core/Cameras/freeCamera";
+import { Camera } from "@babylonjs/core/Cameras/camera";
+import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
+import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
+import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Callbacks, type Room } from "@colyseus/sdk";
+
+import {
+  EYE_HEIGHT, MOVE_SPEED, GROUND_ACCEL, AIR_CONTROL, JUMP_VELOCITY, INPUT_RATE_MS, INTERP_DELAY_MS,
+  RESPAWN_DELAY_MS,
+} from "../shared/constants";
+import { WEAPONS, LAST_LEVEL, type WeaponDef } from "../shared/weapons";
+import { stepBody, raycastMap, rayPlayer, type Body } from "../shared/physics";
+import type {
+  InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg,
+} from "../shared/protocol";
+import { buildWorld } from "./world";
+import { Avatar, type Sample } from "./avatar";
+import { Fx } from "./fx";
+import { ViewModel } from "./viewmodel";
+import { Hud, type ScoreRow } from "./hud";
+import type { Sfx } from "./audio";
+
+export interface Settings { sens: number; volume: number; fov: number }
+
+interface PlayerView {
+  name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean;
+  hp: number; level: number; kills: number; deaths: number; alive: boolean; protected: boolean; life: number;
+}
+interface StateView {
+  phase: string; winner: string; restartAt: number;
+  players: { get(id: string): PlayerView | undefined; forEach(cb: (p: PlayerView, id: string) => void): void };
+}
+
+const BASE_AIM_FOV = 75 * Math.PI / 180;
+
+export class Game {
+  private engine: Engine;
+  private scene: Scene;
+  private camera: FreeCamera;
+  private shadows: ShadowGenerator;
+  private weaponMat: StandardMaterial;
+  private fx: Fx;
+  private vm: ViewModel;
+  private hud = new Hud();
+  private avatars = new Map<string, Avatar>();
+
+  private body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
+  private yaw = 0;
+  private pitch = 0;
+  private recoilAccum = 0;
+  private life = 0;
+  private level = 0;
+  private ammo = 0;
+  private reloadUntil = 0;
+  private nextFireAt = 0;
+  private burstLeft = 0;
+  private nextBurstAt = 0;
+  private lastInputAt = 0;
+  private lastSent = "";
+  private lastSentAt = 0;
+  private stepTimer = 0;
+  private deathBy = "";
+  private deathAt = 0;
+
+  private keys = new Set<string>();
+  private mouseDown = false;
+  private aimDown = false;
+  private triggerReleased = true;
+  private locked = false;
+  private showScores = false;
+
+  private timeOffset = 0;
+  private rtt = 80;
+  private pingTimer = 0;
+  private disposers: (() => void)[] = [];
+
+  constructor(
+    private canvas: HTMLCanvasElement,
+    private room: Room,
+    private settings: Settings,
+    private sfx: Sfx,
+    private onPause: (paused: boolean) => void,
+  ) {
+    this.engine = new Engine(canvas, true, { stencil: false, powerPreference: "high-performance", audioEngine: false }, false);
+    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 1.5));
+    const scene = (this.scene = new Scene(this.engine));
+    scene.skipPointerMovePicking = true;
+    scene.skipFrustumClipping = false;
+    scene.setRenderingAutoClearDepthStencil(1, true, true, false);
+
+    const cam = (this.camera = new FreeCamera("cam", new Vector3(0, 2, 0), scene));
+    cam.minZ = 0.03;
+    cam.maxZ = 400;
+    cam.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED;
+    cam.fov = (settings.fov * Math.PI) / 180;
+    cam.inputs.clear();
+
+    const hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
+    hemi.intensity = 0.75;
+    hemi.diffuse = new Color3(1, 0.97, 0.92);
+    hemi.groundColor = new Color3(0.45, 0.42, 0.5);
+    const sun = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
+    sun.position = new Vector3(30, 60, 25);
+    sun.intensity = 0.85;
+    sun.diffuse = new Color3(1, 0.93, 0.82);
+
+    const { arena } = buildWorld(scene);
+    this.shadows = new ShadowGenerator(2048, sun);
+    this.shadows.usePercentageCloserFiltering = true;
+    this.shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
+    this.shadows.bias = 0.0015;
+    this.shadows.normalBias = 0.02;
+    this.shadows.darkness = 0.35;
+    this.shadows.addShadowCaster(arena, false);
+
+    this.weaponMat = new StandardMaterial("weaponMat", scene);
+    this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
+
+    this.fx = new Fx(scene);
+    this.vm = new ViewModel(scene, cam, this.weaponMat);
+
+    this.bindInput();
+    this.bindNetwork();
+
+    this.engine.runRenderLoop(() => {
+      const dt = Math.min(0.05, this.engine.getDeltaTime() / 1000);
+      this.update(dt);
+      scene.render();
+    });
+    const onResize = () => this.engine.resize();
+    window.addEventListener("resize", onResize);
+    this.disposers.push(() => window.removeEventListener("resize", onResize));
+    this.hud.show(true);
+  }
+
+  // ------------------------------------------------------------- settings
+
+  applySettings(s: Settings) {
+    this.settings = s;
+    this.sfx.volume = s.volume;
+  }
+
+  lock() {
+    this.sfx.unlock();
+    const el = this.canvas as HTMLCanvasElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
+    const fallback = () => { Promise.resolve(el.requestPointerLock()).catch(() => { /* user must click again */ }); };
+    try {
+      Promise.resolve(el.requestPointerLock({ unadjustedMovement: true })).catch(fallback);
+    } catch {
+      fallback();
+    }
+  }
+
+  // ---------------------------------------------------------------- input
+
+  private on<K extends keyof DocumentEventMap>(target: Document | HTMLElement, type: K, fn: (e: DocumentEventMap[K]) => void) {
+    target.addEventListener(type, fn as EventListener);
+    this.disposers.push(() => target.removeEventListener(type, fn as EventListener));
+  }
+
+  private bindInput() {
+    this.on(document, "pointerlockchange", () => {
+      this.locked = document.pointerLockElement === this.canvas;
+      if (!this.locked) { this.keys.clear(); this.mouseDown = false; this.aimDown = false; }
+      this.onPause(!this.locked);
+    });
+    this.on(document, "mousemove", (e) => {
+      if (!this.locked) return;
+      const fovScale = Math.tan(this.camera.fov / 2) / Math.tan((this.settings.fov * Math.PI) / 360);
+      const k = 0.0022 * this.settings.sens * fovScale;
+      this.yaw += e.movementX * k;
+      this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch + e.movementY * k));
+      this.vm.look(e.movementX, e.movementY);
+    });
+    this.on(document, "mousedown", (e) => {
+      if (!this.locked) return;
+      if (e.button === 0) { this.mouseDown = true; }
+      if (e.button === 2) this.aimDown = true;
+    });
+    this.on(document, "mouseup", (e) => {
+      if (e.button === 0) { this.mouseDown = false; this.triggerReleased = true; }
+      if (e.button === 2) this.aimDown = false;
+    });
+    this.on(document, "contextmenu", (e) => e.preventDefault());
+    this.on(document, "keydown", (e) => {
+      if (e.code === "Tab") { e.preventDefault(); this.showScores = true; return; }
+      if (!this.locked) return;
+      this.keys.add(e.code);
+      if (e.code === "KeyR") this.startReload();
+    });
+    this.on(document, "keyup", (e) => {
+      if (e.code === "Tab") { e.preventDefault(); this.showScores = false; }
+      this.keys.delete(e.code);
+    });
+    this.on(this.canvas, "click", () => { if (!this.locked) this.lock(); });
+  }
+
+  private key(...codes: string[]) {
+    for (const c of codes) if (this.keys.has(c)) return true;
+    return false;
+  }
+
+  // -------------------------------------------------------------- network
+
+  private get state(): StateView { return this.room.state as unknown as StateView; }
+  private get me(): PlayerView | undefined { return this.state?.players?.get(this.room.sessionId); }
+  private serverNow() { return Date.now() + this.timeOffset; }
+
+  private bindNetwork() {
+    const room = this.room;
+    const cb = Callbacks.get(room as Room<any, any>) as any;
+    cb.onAdd("players", (p: PlayerView, id: string) => {
+      if (id === room.sessionId || this.avatars.has(id)) return;
+      const a = new Avatar(this.scene, id, p.name, p.color, this.weaponMat, this.shadows);
+      a.setWeapon(p.level);
+      this.avatars.set(id, a);
+    });
+    cb.onRemove("players", (_p: PlayerView, id: string) => {
+      this.avatars.get(id)?.dispose();
+      this.avatars.delete(id);
+    });
+
+    room.onStateChange((state: any) => {
+      const t = performance.now();
+      (state as StateView).players.forEach((p, id) => {
+        const a = this.avatars.get(id);
+        if (!a) return;
+        const s = a.samples;
+        const prev = s[s.length - 1];
+        if (prev && prev.x === p.x && prev.y === p.y && prev.z === p.z && prev.yaw === p.yaw && prev.pitch === p.pitch && t - prev.t < 200) return;
+        s.push({ t, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch });
+        if (s.length > 30) s.splice(0, s.length - 30);
+      });
+    });
+
+    room.onMessage("spawn", (m: SpawnMsg) => this.applySpawn(m.life, m.x, m.y, m.z, m.yaw));
+    room.onMessage("correct", (m: CorrectMsg) => {
+      if (m.life !== this.life) return;
+      this.body.x = m.x; this.body.y = m.y; this.body.z = m.z;
+      this.body.vx = this.body.vy = this.body.vz = 0;
+    });
+    room.onMessage("pong", (m: PongMsg) => {
+      const now = Date.now();
+      const rtt = now - m.c;
+      this.rtt = this.rtt * 0.7 + rtt * 0.3;
+      const offset = m.s + rtt / 2 - now;
+      this.timeOffset = this.pingTimer === -1 ? offset : this.timeOffset * 0.8 + offset * 0.2;
+    });
+    room.onMessage("hit", (m: HitConfirmMsg) => {
+      this.hud.hitmarker(m.kill);
+      this.sfx.hit(m.head, m.kill);
+    });
+    room.onMessage("damaged", (m: DamagedMsg) => {
+      const ang = Math.atan2(m.fromX - this.body.x, m.fromZ - this.body.z) - this.yaw;
+      this.hud.damage(ang);
+      this.sfx.hurt();
+      this.recoilAccum += 0.02;
+      this.pitch -= 0.02;
+    });
+    room.onMessage("kill", (m: KillMsg) => {
+      const me = room.sessionId;
+      this.hud.killfeed(m.killerName, m.victimName, m.weapon, m.head, m.killer === me || m.victim === me);
+      if (m.victim === me) {
+        this.deathBy = m.killerName;
+        this.deathAt = performance.now();
+        this.burstLeft = 0;
+      }
+      if (m.killer !== me && m.weapon === LAST_LEVEL - 1) {
+        this.hud.toast(`${m.killerName} a le couteau !`, "Attention…");
+      }
+    });
+    room.onMessage("levelup", (m: { level: number }) => {
+      this.sfx.levelUp();
+      const left = LAST_LEVEL - m.level + 1;
+      this.hud.toast(WEAPONS[m.level].name, m.level === LAST_LEVEL ? "Dernière arme : un kill pour gagner !" : `Encore ${left} kill${left > 1 ? "s" : ""} pour gagner`);
+    });
+    room.onMessage("shot", (m: ShotFxMsg) => this.remoteShot(m));
+    room.onMessage("win", () => this.sfx.win());
+    room.onMessage("restart", () => this.hud.toast("Nouvelle partie !", "Bonne chance"));
+    this.pingTimer = -1;
+    room.send("ping", Date.now());
+  }
+
+  private applySpawn(life: number, x: number, y: number, z: number, yaw: number) {
+    if (life < this.life) return;
+    this.life = life;
+    Object.assign(this.body, { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false });
+    this.yaw = yaw;
+    this.pitch = 0;
+    this.recoilAccum = 0;
+    const w = WEAPONS[this.level];
+    this.ammo = w.magSize;
+    this.reloadUntil = 0;
+    this.burstLeft = 0;
+    this.lastSent = "";
+  }
+
+  // ------------------------------------------------------------- shooting
+
+  private startReload() {
+    const w = WEAPONS[this.level];
+    if (!w.magSize || this.reloadUntil || this.ammo >= w.magSize || !this.isAlive()) return;
+    this.reloadUntil = performance.now() + w.reloadMs;
+    this.burstLeft = 0;
+    this.room.send("reload");
+    this.vm.startReload(w.reloadMs);
+    this.sfx.reload();
+  }
+
+  private viewDir(pitch: number, yaw: number): Vector3 {
+    const cp = Math.cos(pitch);
+    return new Vector3(Math.sin(yaw) * cp, -Math.sin(pitch), Math.cos(yaw) * cp);
+  }
+
+  private fireOne(w: WeaponDef) {
+    if (w.magSize) this.ammo--;
+    const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
+    const aiming = this.vm.aim > 0.6;
+    let spread = aiming ? w.aimSpread : w.spread;
+    if (moving) spread *= w.moveSpreadMult;
+    if (!this.body.onGround) spread *= 2;
+
+    const fwd = this.viewDir(this.pitch, this.yaw);
+    const right = new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    const up = Vector3.Cross(fwd, right).normalize();
+    const eye = new Vector3(this.body.x, this.body.y + EYE_HEIGHT, this.body.z);
+
+    const dirs: [number, number, number][] = [];
+    for (let i = 0; i < w.pellets; i++) {
+      const a = Math.tan(spread * Math.sqrt(Math.random()));
+      const phi = Math.random() * Math.PI * 2;
+      const d = fwd.add(right.scale(Math.cos(phi) * a)).add(up.scale(Math.sin(phi) * a)).normalize();
+      dirs.push([d.x, d.y, d.z]);
+    }
+
+    this.room.send("shoot", {
+      life: this.life, level: this.level, o: [eye.x, eye.y, eye.z], d: dirs,
+      t: this.serverNow() - INTERP_DELAY_MS - this.rtt / 2,
+    } satisfies ShootMsg);
+
+    // Local, cosmetic prediction of the impacts.
+    const muzzle = this.vm.muzzleWorld();
+    for (const [dx, dy, dz] of dirs) {
+      const wall = raycastMap(eye.x, eye.y, eye.z, dx, dy, dz, w.range);
+      let dist = wall ? wall.dist : w.range;
+      let blood = false;
+      for (const a of this.avatars.values()) {
+        if (!a.root.isEnabled()) continue;
+        const p = a.root.position;
+        const hit = rayPlayer(eye.x, eye.y, eye.z, dx, dy, dz, p.x, p.y, p.z, dist);
+        if (hit && hit.dist < dist) { dist = hit.dist; blood = true; }
+      }
+      const end = new Vector3(eye.x + dx * dist, eye.y + dy * dist, eye.z + dz * dist);
+      if (!w.melee) this.fx.tracer(muzzle, end);
+      if (blood || wall && wall.dist <= dist + 1e-3) this.fx.impact(end, blood ? null : wall!.normal, blood);
+    }
+
+    if (!w.melee) this.fx.muzzleFlash(muzzle, 0.12, 1);
+    this.sfx.shot(w);
+    this.vm.fire(w.recoil);
+    // recoil: kick the view up; it recovers over time
+    this.recoilAccum += w.recoil;
+    this.pitch -= w.recoil;
+    this.yaw += (Math.random() - 0.5) * w.recoil * 0.4;
+
+    if (w.magSize && this.ammo <= 0) this.startReload();
+  }
+
+  private handleShooting(now: number, canShoot: boolean) {
+    const w = WEAPONS[this.level];
+    if (this.reloadUntil && now >= this.reloadUntil) {
+      this.reloadUntil = 0;
+      this.ammo = w.magSize;
+    }
+    if (!canShoot || this.reloadUntil) { this.burstLeft = 0; return; }
+
+    if (this.burstLeft > 0 && now >= this.nextBurstAt) {
+      if (this.ammo > 0) {
+        this.fireOne(w);
+        this.burstLeft--;
+        this.nextBurstAt = now + (w.burstIntervalMs ?? 70);
+      } else this.burstLeft = 0;
+    }
+    if (this.mouseDown && now >= this.nextFireAt && this.burstLeft === 0 && (w.auto || this.triggerReleased)) {
+      this.triggerReleased = false;
+      if (w.magSize && this.ammo <= 0) {
+        this.sfx.dry();
+        this.startReload();
+        return;
+      }
+      this.nextFireAt = now + w.fireIntervalMs;
+      this.fireOne(w);
+      if (w.burst) {
+        this.burstLeft = w.burst - 1;
+        this.nextBurstAt = now + (w.burstIntervalMs ?? 70);
+      }
+    }
+  }
+
+  private remoteShot(m: ShotFxMsg) {
+    const w = WEAPONS[m.w];
+    if (!w) return;
+    const a = this.avatars.get(m.id);
+    let from = new Vector3(m.o[0], m.o[1], m.o[2]);
+    if (a && a.root.isEnabled()) {
+      a.setWeapon(m.w);
+      from = a.muzzle.getAbsolutePosition().clone();
+      if (!w.melee) this.fx.muzzleFlash(from, 0.25);
+    }
+    m.e.forEach((e, i) => {
+      const end = new Vector3(e[0], e[1], e[2]);
+      if (!w.melee) this.fx.tracer(from, end);
+      if (m.hitPlayer[i]) this.fx.impact(end, null, true);
+      else {
+        const d = end.subtract(new Vector3(m.o[0], m.o[1], m.o[2]));
+        const len = d.length();
+        if (len > 0.01 && len < w.range - 0.01) {
+          d.scaleInPlace(1 / len);
+          const hit = raycastMap(m.o[0], m.o[1], m.o[2], d.x, d.y, d.z, len + 0.05);
+          this.fx.impact(end, hit ? hit.normal : null, false);
+        }
+      }
+    });
+    const dx = m.o[0] - this.body.x, dz = m.o[2] - this.body.z;
+    const dist = Math.hypot(dx, dz);
+    const rel = Math.atan2(dx, dz) - this.yaw;
+    this.sfx.shot(w, 1 / (1 + dist * 0.06), Math.sin(rel) * 0.8);
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  private isAlive(): boolean {
+    const me = this.me;
+    if (!me) return false;
+    return this.life > me.life || (me.life === this.life && me.alive);
+  }
+
+  private update(dt: number) {
+    const now = performance.now();
+    const me = this.me;
+    const state = this.state;
+    if (!me || !state) return;
+
+    // Spawn fallback (if the state arrives before / without the spawn message).
+    if (me.alive && me.life > this.life) this.applySpawn(me.life, me.x, me.y, me.z, me.yaw);
+
+    if (me.level !== this.level) {
+      this.level = me.level;
+      const w = WEAPONS[this.level];
+      this.ammo = w.magSize;
+      this.reloadUntil = 0;
+      this.burstLeft = 0;
+      this.nextFireAt = now + 250;
+    }
+    this.vm.setWeapon(this.level);
+    const w = WEAPONS[this.level];
+
+    const alive = this.isAlive();
+    const playing = state.phase === "playing";
+    const control = alive && playing && this.locked;
+
+    // --- movement
+    let fx = 0, fz = 0;
+    if (control) {
+      if (this.key("KeyW", "ArrowUp")) fz += 1;
+      if (this.key("KeyS", "ArrowDown")) fz -= 1;
+      if (this.key("KeyD", "ArrowRight")) fx += 1;
+      if (this.key("KeyA", "ArrowLeft")) fx -= 1;
+    }
+    const len = Math.hypot(fx, fz) || 1;
+    fx /= len; fz /= len;
+    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+    const aimSlow = this.vm.aim > 0.5 ? 0.6 : 1;
+    const wishX = (fz * sin + fx * cos) * MOVE_SPEED * aimSlow;
+    const wishZ = (fz * cos - fx * sin) * MOVE_SPEED * aimSlow;
+
+    if (alive) {
+      const wasGround = this.body.onGround;
+      const fallSpeed = -this.body.vy;
+      const accel = GROUND_ACCEL * (this.body.onGround ? 1 : AIR_CONTROL) * dt;
+      const ax = wishX - this.body.vx, az = wishZ - this.body.vz;
+      const al = Math.hypot(ax, az);
+      if (al > 0) {
+        const k = Math.min(1, accel / al);
+        this.body.vx += ax * k;
+        this.body.vz += az * k;
+      }
+      if (control && this.body.onGround && this.keys.has("Space")) {
+        this.body.vy = JUMP_VELOCITY;
+        this.body.onGround = false;
+      }
+      const steps = Math.ceil(dt / (1 / 120));
+      for (let i = 0; i < steps; i++) stepBody(this.body, dt / steps);
+      if (!wasGround && this.body.onGround && fallSpeed > 6) this.sfx.jumpLand();
+
+      const speed = Math.hypot(this.body.vx, this.body.vz);
+      if (this.body.onGround && speed > 2) {
+        this.stepTimer -= dt;
+        if (this.stepTimer <= 0) { this.sfx.step(); this.stepTimer = 0.36; }
+      }
+    }
+
+    // --- recoil recovery
+    if (this.recoilAccum > 0) {
+      const r = this.recoilAccum * Math.min(1, dt * 7);
+      this.recoilAccum -= r;
+      this.pitch += r;
+    }
+
+    // --- camera
+    const aiming = control && this.aimDown && !w.melee && !this.reloadUntil;
+    const baseFov = (this.settings.fov * Math.PI) / 180;
+    const zoom = BASE_AIM_FOV / w.aimFov;
+    const aimFov = 2 * Math.atan(Math.tan(baseFov / 2) / zoom);
+    const targetFov = aiming ? aimFov : baseFov;
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
+    this.camera.position.set(this.body.x, this.body.y + EYE_HEIGHT, this.body.z);
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+    if (!alive && this.deathAt) {
+      // death cam: sink and tilt
+      const k = Math.min(1, (now - this.deathAt) / 500);
+      this.camera.position.y -= k * 1.2;
+      this.camera.rotation.z = k * 0.5;
+    }
+
+    // --- shooting
+    this.handleShooting(now, control);
+
+    // --- network: send our position
+    if (alive && now - this.lastInputAt >= INPUT_RATE_MS) {
+      this.lastInputAt = now;
+      const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
+      const msg: InputMsg = {
+        life: this.life,
+        x: +this.body.x.toFixed(3), y: +this.body.y.toFixed(3), z: +this.body.z.toFixed(3),
+        yaw: +this.yaw.toFixed(3), pitch: +this.pitch.toFixed(3), moving,
+      };
+      const key = `${msg.x},${msg.y},${msg.z},${msg.yaw},${msg.pitch},${moving}`;
+      if (key !== this.lastSent || now - this.lastSentAt > 500) {
+        this.room.send("input", msg);
+        this.lastSent = key;
+        this.lastSentAt = now;
+      }
+    }
+    this.pingTimer += dt;
+    if (this.pingTimer > 2) { this.pingTimer = 0; this.room.send("ping", Date.now()); }
+
+    // --- remote players
+    const renderT = now - INTERP_DELAY_MS;
+    state.players.forEach((p, id) => {
+      const a = this.avatars.get(id);
+      if (!a) return;
+      a.setWeapon(p.level);
+      a.update(dt, this.sample(a.samples, renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }, p.moving, p.alive, p.protected);
+    });
+
+    this.fx.update(dt);
+    const scoped = aiming && w.id === "sniper" && this.vm.aim > 0.9;
+    this.vm.update(dt, Math.hypot(this.body.vx, this.body.vz) > 1, this.body.onGround, aiming, scoped || !alive);
+
+    // --- HUD
+    this.hud.setHp(alive ? me.hp : 0);
+    this.hud.setWeapon(this.level);
+    this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
+    this.hud.setScope(scoped);
+    this.hud.setProtected(alive && me.protected);
+    const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
+    let spread = this.vm.aim > 0.6 ? w.aimSpread : w.spread;
+    if (moving) spread *= w.moveSpreadMult;
+    if (!this.body.onGround) spread *= 2;
+    const px = Math.tan(spread) / Math.tan(this.camera.fov / 2) * (this.canvas.clientWidth / 2);
+    this.hud.setSpread(4 + px);
+    this.hud.tick(dt, alive ? me.hp : 100);
+
+    const respawnSec = Math.max(0, Math.ceil((RESPAWN_DELAY_MS - (now - this.deathAt)) / 1000));
+    this.hud.death(!alive && playing, this.deathBy, respawnSec);
+
+    const rows = this.scoreRows();
+    const ended = state.phase === "ended";
+    if (ended) {
+      const wi = rows.findIndex((r) => r.name === state.winner && r.level === LAST_LEVEL);
+      if (wi > 0) rows.unshift(...rows.splice(wi, 1));
+    }
+    this.hud.end(ended, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)));
+    this.hud.scoreboard(this.showScores && !ended, rows, this.room.sessionId);
+  }
+
+  private sample(s: Sample[], t: number): Sample | null {
+    if (!s.length) return null;
+    if (t <= s[0].t) return s[0];
+    for (let i = s.length - 1; i >= 0; i--) {
+      if (s[i].t <= t) {
+        const a = s[i], b = s[i + 1];
+        if (!b) return a;
+        if (Math.hypot(b.x - a.x, b.z - a.z) > 4) return b; // teleport (respawn)
+        const k = (t - a.t) / (b.t - a.t || 1);
+        let dyaw = b.yaw - a.yaw;
+        while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+        while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+        return {
+          t, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k,
+          yaw: a.yaw + dyaw * k, pitch: a.pitch + (b.pitch - a.pitch) * k,
+        };
+      }
+    }
+    return s[0];
+  }
+
+  private scoreRows(): ScoreRow[] {
+    const rows: ScoreRow[] = [];
+    this.state.players.forEach((p, id) => rows.push({
+      id, name: p.name, color: p.color, level: p.level, kills: p.kills, deaths: p.deaths, alive: p.alive,
+    }));
+    rows.sort((a, b) => b.level - a.level || b.kills - a.kills || a.deaths - b.deaths);
+    return rows;
+  }
+
+  dispose() {
+    this.disposers.forEach((d) => d());
+    if (document.pointerLockElement) document.exitPointerLock();
+    for (const a of this.avatars.values()) a.dispose();
+    this.avatars.clear();
+    this.hud.show(false);
+    this.engine.stopRenderLoop();
+    this.scene.dispose();
+    this.engine.dispose();
+  }
+}

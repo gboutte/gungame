@@ -1,0 +1,358 @@
+import { Room, type Client } from "colyseus";
+import { GameState, Player } from "./state";
+import {
+  MAX_PLAYERS, PATCH_RATE_MS, SERVER_TICK_MS, EYE_HEIGHT, MOVE_SPEED, JUMP_VELOCITY, STEP_HEIGHT,
+  MAX_HP, RESPAWN_DELAY_MS, SPAWN_PROTECTION_MS, END_SCREEN_MS, MAX_LAG_COMPENSATION_MS,
+  PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS,
+} from "../shared/constants";
+import { LAST_LEVEL, minShotGapMs, weaponForLevel } from "../shared/weapons";
+import { MAP_BOXES, SPAWN_POINTS } from "../shared/map";
+import { raycastMap, rayPlayer } from "../shared/physics";
+import type {
+  JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
+  SpawnMsg, CorrectMsg, PongMsg,
+} from "../shared/protocol";
+
+interface Runtime {
+  lastInputAt: number;
+  lastShotAt: number;
+  ammo: number;
+  reloadUntil: number;
+  respawnAt: number;
+  protectedUntil: number;
+}
+
+interface Snapshot {
+  t: number;
+  pos: Map<string, { x: number; y: number; z: number }>;
+}
+
+const HISTORY_MS = 1000;
+
+function sanitizeName(raw: unknown, fallback: string): string {
+  const s = typeof raw === "string" ? raw.replace(/[^\p{L}\p{N} _\-.!?]/gu, "").trim().slice(0, 16) : "";
+  return s || fallback;
+}
+
+function isNum(n: unknown): n is number {
+  return typeof n === "number" && Number.isFinite(n);
+}
+
+/** Generous "is this position inside the level geometry?" check (shrunk body). */
+function insideGeometry(x: number, y: number, z: number): boolean {
+  const r = PLAYER_RADIUS - 0.12;
+  const y0 = y + 0.15, y1 = y + PLAYER_HEIGHT - 0.15;
+  for (const b of MAP_BOXES) {
+    if (x + r > b.min[0] && x - r < b.max[0] && y1 > b.min[1] && y0 < b.max[1] &&
+        z + r > b.min[2] && z - r < b.max[2]) return true;
+  }
+  return false;
+}
+
+export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata }> {
+  maxClients = MAX_PLAYERS;
+  state = new GameState();
+
+  private rt = new Map<string, Runtime>();
+  private history: Snapshot[] = [];
+
+  onCreate(options: JoinOptions) {
+    this.patchRate = PATCH_RATE_MS;
+    this.maxMessagesPerSecond = 120;
+
+    const isPublic = options?.isPublic !== false;
+    const roomName = sanitizeName(options?.roomName, `Partie de ${sanitizeName(options?.name, "quelqu'un")}`).slice(0, 28);
+    this.setMetadata({ roomName, isPublic });
+    if (!isPublic) this.setPrivate(true);
+
+    this.onMessage("input", (client, msg: InputMsg) => this.handleInput(client, msg));
+    this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
+    this.onMessage("reload", (client) => this.handleReload(client));
+    this.onMessage("ping", (client, c: number) => {
+      if (isNum(c)) client.send("pong", { c, s: Date.now() } satisfies PongMsg);
+    });
+
+    this.setTimestep(() => this.tick(), SERVER_TICK_MS);
+  }
+
+  onJoin(client: Client, options: JoinOptions) {
+    const p = new Player();
+    p.name = sanitizeName(options?.name, `Joueur${Math.floor(Math.random() * 1000)}`);
+    const used = new Set<number>();
+    this.state.players.forEach((o) => used.add(o.color));
+    let color = 0;
+    while (used.has(color) && color < PLAYER_COLORS.length - 1) color++;
+    p.color = color;
+    // Late joiners start at the lowest level currently in play.
+    let minLevel = Infinity;
+    this.state.players.forEach((o) => { minLevel = Math.min(minLevel, o.level); });
+    p.level = this.state.phase === "playing" && Number.isFinite(minLevel) ? minLevel : 0;
+
+    this.state.players.set(client.sessionId, p);
+    this.rt.set(client.sessionId, {
+      lastInputAt: Date.now(), lastShotAt: 0, ammo: weaponForLevel(p.level).magSize,
+      reloadUntil: 0, respawnAt: 0, protectedUntil: 0,
+    });
+    this.spawn(client.sessionId);
+  }
+
+  onDrop(client: Client) {
+    this.allowReconnection(client, 15);
+  }
+
+  onReconnect(client: Client) {
+    const r = this.rt.get(client.sessionId);
+    const p = this.state.players.get(client.sessionId);
+    if (r && p && p.alive) {
+      client.send("spawn", { life: p.life, x: p.x, y: p.y, z: p.z, yaw: p.yaw } satisfies SpawnMsg);
+    }
+  }
+
+  onLeave(client: Client) {
+    this.state.players.delete(client.sessionId);
+    this.rt.delete(client.sessionId);
+  }
+
+  // ------------------------------------------------------------------ loop
+
+  private tick() {
+    const now = Date.now();
+
+    // lag compensation history
+    const pos = new Map<string, { x: number; y: number; z: number }>();
+    this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z }); });
+    this.history.push({ t: now, pos });
+    while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift();
+
+    if (this.state.phase === "ended") {
+      if (now >= this.state.restartAt) this.restartMatch();
+      return;
+    }
+
+    this.state.players.forEach((p, id) => {
+      const r = this.rt.get(id);
+      if (!r) return;
+      if (!p.alive && r.respawnAt && now >= r.respawnAt) this.spawn(id);
+      if (p.protected && now >= r.protectedUntil) p.protected = false;
+      if (r.reloadUntil && now >= r.reloadUntil) r.reloadUntil = 0;
+    });
+  }
+
+  private restartMatch() {
+    this.state.phase = "playing";
+    this.state.winner = "";
+    this.state.players.forEach((p, id) => {
+      p.level = 0; p.kills = 0; p.deaths = 0;
+      this.spawn(id);
+    });
+    this.broadcast("restart", {});
+  }
+
+  private spawn(id: string) {
+    const p = this.state.players.get(id);
+    const r = this.rt.get(id);
+    if (!p || !r) return;
+    const now = Date.now();
+
+    // Pick among the spawn points farthest from living enemies.
+    const enemies: Player[] = [];
+    this.state.players.forEach((o, oid) => { if (oid !== id && o.alive) enemies.push(o); });
+    const scored = SPAWN_POINTS.map((s) => {
+      let d = 1e9;
+      for (const e of enemies) d = Math.min(d, Math.hypot(e.x - s.x, e.z - s.z));
+      return { s, d };
+    }).sort((a, b) => b.d - a.d);
+    const pick = scored[Math.floor(Math.random() * Math.min(4, scored.length))].s;
+
+    p.x = pick.x; p.y = pick.y; p.z = pick.z; p.yaw = pick.yaw; p.pitch = 0;
+    p.hp = MAX_HP;
+    p.alive = true;
+    p.protected = true;
+    p.life++;
+    r.protectedUntil = now + SPAWN_PROTECTION_MS;
+    r.respawnAt = 0;
+    r.lastInputAt = now;
+    r.ammo = weaponForLevel(p.level).magSize;
+    r.reloadUntil = 0;
+
+    this.clients.getById(id)?.send("spawn", { life: p.life, x: p.x, y: p.y, z: p.z, yaw: p.yaw } satisfies SpawnMsg);
+  }
+
+  // -------------------------------------------------------------- messages
+
+  private handleInput(client: Client, m: InputMsg) {
+    const p = this.state.players.get(client.sessionId);
+    const r = this.rt.get(client.sessionId);
+    if (!p || !r || !m || !p.alive || m.life !== p.life) return;
+    if (![m.x, m.y, m.z, m.yaw, m.pitch].every(isNum)) return;
+
+    const now = Date.now();
+    p.yaw = m.yaw;
+    p.pitch = Math.max(-1.55, Math.min(1.55, m.pitch));
+    p.moving = !!m.moving;
+    if (this.state.phase === "ended") return; // frozen during the podium
+
+    const dt = Math.min(0.6, Math.max(0.016, (now - r.lastInputAt) / 1000));
+    r.lastInputAt = now;
+    const horiz = Math.hypot(m.x - p.x, m.z - p.z);
+    const up = m.y - p.y;
+    const okHoriz = horiz <= MOVE_SPEED * dt * 1.5 + 0.6;
+    const okUp = up <= JUMP_VELOCITY * dt * 1.3 + STEP_HEIGHT + 0.3;
+    const inBounds = Math.abs(m.x) < 32 && Math.abs(m.z) < 32 && m.y > -1 && m.y < 12;
+
+    if (okHoriz && okUp && inBounds && !insideGeometry(m.x, m.y, m.z)) {
+      p.x = m.x; p.y = m.y; p.z = m.z;
+    } else {
+      client.send("correct", { life: p.life, x: p.x, y: p.y, z: p.z } satisfies CorrectMsg);
+    }
+  }
+
+  private handleReload(client: Client) {
+    const p = this.state.players.get(client.sessionId);
+    const r = this.rt.get(client.sessionId);
+    if (!p || !r || !p.alive) return;
+    const w = weaponForLevel(p.level);
+    if (!w.magSize || r.reloadUntil || r.ammo === w.magSize) return;
+    this.startReload(r, w.magSize, w.reloadMs);
+  }
+
+  private startReload(r: Runtime, magSize: number, reloadMs: number) {
+    r.reloadUntil = Date.now() + reloadMs * 0.8; // tolerance for latency jitter
+    r.ammo = magSize;
+  }
+
+  private handleShoot(client: Client, m: ShootMsg) {
+    const id = client.sessionId;
+    const p = this.state.players.get(id);
+    const r = this.rt.get(id);
+    if (!p || !r || !m || !p.alive || this.state.phase !== "playing") return;
+    if (m.life !== p.life || m.level !== p.level) return;
+    if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum)) return;
+
+    const now = Date.now();
+    const w = weaponForLevel(p.level);
+
+    // Rate limiting & ammo
+    if (now - r.lastShotAt < minShotGapMs(w) * 0.7) return;
+    if (w.magSize) {
+      if (r.reloadUntil && now < r.reloadUntil) return;
+      if (r.ammo <= 0) return;
+    }
+    r.lastShotAt = now;
+    if (w.magSize) {
+      r.ammo--;
+      if (r.ammo <= 0) this.startReload(r, w.magSize, w.reloadMs);
+    }
+    if (p.protected) { p.protected = false; r.protectedUntil = 0; }
+
+    // Origin must be close to where the server thinks the eyes are.
+    let [ox, oy, oz] = m.o;
+    if (Math.hypot(ox - p.x, oy - (p.y + EYE_HEIGHT), oz - p.z) > 1.6) {
+      ox = p.x; oy = p.y + EYE_HEIGHT; oz = p.z;
+    }
+
+    // Lag compensation: positions as seen by the shooter.
+    const target = Math.max(now - MAX_LAG_COMPENSATION_MS, Math.min(now, isNum(m.t) ? m.t : now));
+    const snap = this.snapshotAt(target);
+
+    const pellets = m.d.slice(0, w.pellets);
+    const damage = new Map<string, { dmg: number; head: boolean }>();
+    const ends: [number, number, number][] = [];
+    const hitPlayer: boolean[] = [];
+
+    for (const dir of pellets) {
+      if (!Array.isArray(dir) || !dir.every(isNum)) continue;
+      let [dx, dy, dz] = dir;
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 1e-6) continue;
+      dx /= len; dy /= len; dz /= len;
+
+      const wall = raycastMap(ox, oy, oz, dx, dy, dz, w.range);
+      let best = wall ? wall.dist : w.range;
+      let victim: string | null = null;
+      let head = false;
+
+      this.state.players.forEach((o, oid) => {
+        if (oid === id || !o.alive || o.protected) return;
+        const sp = snap?.get(oid) ?? { x: o.x, y: o.y, z: o.z };
+        const hit = rayPlayer(ox, oy, oz, dx, dy, dz, sp.x, sp.y, sp.z, best);
+        if (hit && hit.dist < best) { best = hit.dist; victim = oid; head = hit.head; }
+      });
+
+      ends.push([ox + dx * best, oy + dy * best, oz + dz * best]);
+      hitPlayer.push(victim !== null);
+      if (victim) {
+        // damage falloff for shotgun-type weapons beyond half range
+        const falloff = w.pellets > 1 && best > w.range * 0.5 ? 0.6 : 1;
+        const d = w.damage * (head ? w.headshotMult : 1) * falloff;
+        const cur = damage.get(victim) ?? { dmg: 0, head: false };
+        cur.dmg += d; cur.head ||= head;
+        damage.set(victim, cur);
+      }
+    }
+
+    if (!w.melee || hitPlayer.some(Boolean)) {
+      this.broadcast("shot", { id, w: p.level, o: [ox, oy, oz], e: ends, hitPlayer } satisfies ShotFxMsg, { except: client });
+    } else {
+      this.broadcast("shot", { id, w: p.level, o: [ox, oy, oz], e: [], hitPlayer: [] } satisfies ShotFxMsg, { except: client });
+    }
+
+    for (const [vid, { dmg, head }] of damage) this.applyDamage(id, vid, Math.round(dmg), head, ox, oz);
+  }
+
+  private snapshotAt(t: number) {
+    let best: Snapshot | null = null;
+    for (const s of this.history) {
+      if (!best || Math.abs(s.t - t) < Math.abs(best.t - t)) best = s;
+    }
+    return best?.pos;
+  }
+
+  private applyDamage(killerId: string, victimId: string, dmg: number, head: boolean, fromX: number, fromZ: number) {
+    const killer = this.state.players.get(killerId);
+    const victim = this.state.players.get(victimId);
+    if (!killer || !victim || !victim.alive || this.state.phase !== "playing") return;
+
+    const kill = dmg >= victim.hp;
+    victim.hp = kill ? 0 : victim.hp - dmg;
+
+    this.clients.getById(killerId)?.send("hit", { victim: victimId, dmg, head, kill } satisfies HitConfirmMsg);
+    this.clients.getById(victimId)?.send("damaged", { by: killerId, dmg, fromX, fromZ } satisfies DamagedMsg);
+
+    if (!kill) return;
+
+    const weaponLevel = killer.level;
+    victim.alive = false;
+    victim.deaths++;
+    const vr = this.rt.get(victimId);
+    if (vr) vr.respawnAt = Date.now() + RESPAWN_DELAY_MS;
+    killer.kills++;
+
+    this.broadcast("kill", {
+      killer: killerId, victim: victimId, weapon: weaponLevel, head,
+      killerName: killer.name, victimName: victim.name,
+    } satisfies KillMsg);
+
+    if (weaponLevel >= LAST_LEVEL) {
+      this.endMatch(killerId);
+      return;
+    }
+
+    killer.level++;
+    const kr = this.rt.get(killerId);
+    if (kr) {
+      kr.ammo = weaponForLevel(killer.level).magSize;
+      kr.reloadUntil = 0;
+      kr.lastShotAt = 0;
+    }
+    this.clients.getById(killerId)?.send("levelup", { level: killer.level });
+  }
+
+  private endMatch(winnerId: string) {
+    const w = this.state.players.get(winnerId);
+    this.state.phase = "ended";
+    this.state.winner = w?.name ?? "?";
+    this.state.restartAt = Date.now() + END_SCREEN_MS;
+    this.broadcast("win", { id: winnerId, name: this.state.winner });
+  }
+}
