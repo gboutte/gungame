@@ -233,14 +233,28 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 }
 .kf.dev { outline: 1px dashed rgba(255, 181, 71, 0.6); }
 #devmenu {
-  position: fixed; right: 16px; top: 50%; transform: translateY(-50%); z-index: 25;
-  width: min(460px, 94vw); max-height: 92vh; overflow-y: auto;
-  background: var(--card); border: 1px solid rgba(255, 181, 71, 0.45); border-radius: 16px; padding: 18px 20px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 25;
+  width: min(980px, 96vw); max-height: 92vh; display: flex; flex-direction: column; gap: 14px;
+  background: rgba(14, 16, 24, 0.94); border: 1px solid rgba(255, 181, 71, 0.4); border-radius: 18px; padding: 18px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+#devmenu.hidden { display: none; }
+#devmenu .dm-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+#devmenu .dm-head h3 { margin: 0; color: var(--accent); font-size: 20px; }
+#devmenu .dm-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; flex: 1; }
+@media (max-width: 760px) { #devmenu .dm-body { grid-template-columns: 1fr; overflow-y: auto; } }
+#devmenu .dm-block {
+  display: flex; flex-direction: column; min-height: 0; max-height: calc(92vh - 110px);
+  background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+}
+#devmenu .dm-dev { border-color: rgba(255, 181, 71, 0.25); }
+#devmenu .dm-title { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+#devmenu .dm-title h3 { margin: 0; font-size: 16px; color: var(--text); }
+#devmenu .dm-title small { color: var(--muted); font-size: 12px; }
+#devmenu .dm-scroll {
+  overflow-y: auto; min-height: 0; flex: 1; padding: 4px 4px 4px 0; margin-right: -4px;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent; scrollbar-width: thin;
 }
-#devmenu header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#devmenu h3 { margin: 0; color: var(--accent); }
 #devmenu h4 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); }
 #devmenu .sub { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
 #devmenu .toggles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -284,8 +298,19 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
   padding: 6px 8px; font-size: 14px; min-height: 36px; min-width: 130px;
 }
 .settings-form select option { background: #1b1f2d; }
-.settings-form input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
+.settings-form input[type="checkbox"] {
+  appearance: none; flex: none; width: 34px; height: 20px; border-radius: 10px; margin: 0; cursor: pointer;
+  background: rgba(255, 255, 255, 0.15); position: relative; transition: background 0.15s;
+}
+.settings-form input[type="checkbox"]::after {
+  content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%;
+  background: #fff; transition: transform 0.15s;
+}
+.settings-form input[type="checkbox"]:checked { background: var(--accent); }
+.settings-form input[type="checkbox"]:checked::after { transform: translateX(14px); }
+.settings-form input[type="checkbox"]:focus-visible, .settings-form select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settings-form .row { min-height: 40px; }
 details.settings { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
 details.settings summary { cursor: pointer; font-weight: 700; color: var(--muted); }
 details.settings[open] summary { margin-bottom: 10px; }
-#devmenu .apply { width: 100%; margin-top: 12px; }
+#devmenu .apply { width: 100%; margin-top: 12px; flex: none; }

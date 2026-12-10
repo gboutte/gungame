@@ -33,7 +33,17 @@ export class DevMenu {
     this.el.className = "hidden";
     this.main = document.createElement("div");
     this.settingsBox = document.createElement("div");
-    this.el.append(this.main, this.settingsBox);
+    const head = document.createElement("header");
+    head.className = "dm-head";
+    head.innerHTML = `<div><h3>Menu du créateur</h3>
+      <p class="sub">Réservé au créateur de la partie. Tout le monde est prévenu des changements.</p></div>
+      <button class="btn" data-a="close">Fermer (F2)</button>`;
+    const body = document.createElement("div");
+    body.className = "dm-body";
+    this.settingsBox.className = "dm-block dm-settings";
+    this.main.className = "dm-block dm-dev";
+    body.append(this.settingsBox, this.main);
+    this.el.append(head, body);
     document.body.appendChild(this.el);
     this.el.addEventListener("click", (e) => this.onClick(e));
   }
@@ -70,15 +80,16 @@ export class DevMenu {
     if (sKey !== this.lastSettings) {
       // only re-render the form when the applied settings change, so edits in progress are kept
       this.lastSettings = sKey;
-      this.settingsBox.innerHTML = `<h4>Paramètres de la partie</h4>${renderSettingsForm(v.settings)}
+      this.settingsBox.innerHTML = `<div class="dm-title"><h3>Paramètres de la partie</h3><small>Appliqués en relançant la partie</small></div>
+        <div class="dm-scroll">${renderSettingsForm(v.settings)}</div>
         <button class="btn primary apply" data-a="applySettings">Appliquer et relancer la partie</button>`;
     }
     const key = JSON.stringify({ ...v, settings: undefined });
     if (key === this.last) return;
     this.last = key;
     this.main.innerHTML = `
-      <header><h3>Menu dev</h3><button class="btn" data-a="close">Fermer (F2)</button></header>
-      <p class="sub">Réservé au créateur de la partie. Tout le monde est prévenu des changements.</p>
+      <div class="dm-title"><h3>Outils de test</h3><small>Effet immédiat</small></div>
+      <div class="dm-scroll">
       <h4>Options</h4>
       <div class="toggles">${TOGGLES.map((t) => `
         <button class="tog${v[t.key] ? " on" : ""}" data-a="toggle" data-k="${t.key}" data-on="${v[t.key] ? 1 : 0}">
@@ -96,6 +107,7 @@ export class DevMenu {
         <button class="btn" data-a="bringAll" ${v.alive ? "" : "disabled"}>Téléporter tout le monde vers moi</button>
         <button class="btn" data-a="respawnMe">Réapparaître</button>
         <button class="btn danger" data-a="restart">Relancer la partie</button>
+      </div>
       </div>`;
   }
 
