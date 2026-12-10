@@ -26,12 +26,68 @@ export class Hud {
     ammoText: $("ammoText"), nadeText: $("nadeText"), protected: $("protected"), deathScreen: $("deathScreen"),
     deathBy: $("deathBy"), respawnIn: $("respawnIn"), scoreboard: $("scoreboard"), sbBody: $("sbBody"),
     endScreen: $("endScreen"), winnerName: $("winnerName"), podium: $("podium"), restartIn: $("restartIn"),
-    faaah: $("faaah"),
+    faaah: $("faaah"), sprintFx: $("sprintFx"), spawnFx: $("spawnFx"), lvlFx: $("lvlFx"),
   };
   private last: Record<string, unknown> = {};
   private hitTimer = 0;
   private toastTimer = 0;
   private vignette = 0;
+  private sprintK = 0;
+  // damage direction arcs: a fixed pool of 4, the oldest is reused
+  private arcs: HTMLElement[] = [];
+  private arcNext = 0;
+
+  constructor() {
+    for (let i = 0; i < 4; i++) {
+      const a = document.createElement("div");
+      a.className = "arc";
+      this.el.dmgDir.appendChild(a);
+      this.arcs.push(a);
+    }
+  }
+
+  /** Restarts a CSS animation class (event-time only, never in the frame loop). */
+  private replay(el: HTMLElement, cls: string) {
+    el.classList.remove(cls);
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+
+  /**
+   * Sprint screen effect (speed lines at the edges + slight darkening). `on` = really sprinting
+   * (not aiming); fades in and out. Returns the smoothed strength (0..1) for the camera sway.
+   */
+  sprint(dt: number, on: boolean): number {
+    this.sprintK += ((on ? 1 : 0) - this.sprintK) * Math.min(1, dt * (on ? 5 : 9));
+    if (!on && this.sprintK < 0.02) this.sprintK = 0;
+    const v = Math.round(this.sprintK * 20) / 20;
+    if (this.changed("sprint", v)) {
+      this.el.sprintFx.style.opacity = String(v);
+      this.el.sprintFx.classList.toggle("on", v > 0);
+    }
+    return this.sprintK;
+  }
+
+  /** Local player (re)spawned: brief cool glow from the screen edges. */
+  spawnIn() { this.replay(this.el.spawnFx, "show"); }
+
+  /**
+   * Local player reached the next weapon: ring + flash from the centre, the toast pops with the
+   * weapon badge, the weapon name punches. `final` (last weapon) is stronger and red-gold.
+   */
+  levelUp(title: string, sub: string, level: number, final: boolean, melee: boolean) {
+    const badge = melee ? "🔪" : final ? "★" : String(level + 1);
+    const t = this.el.toast;
+    t.innerHTML = `<span class="lvl-badge">${esc(badge)}</span>${esc(title)}` + (sub ? `<small>${esc(sub)}</small>` : "");
+    t.classList.add("show");
+    t.classList.toggle("final", final);
+    this.replay(t, "lvl");
+    clearTimeout(this.toastTimer);
+    this.toastTimer = window.setTimeout(() => t.classList.remove("show", "lvl", "final"), final ? 2600 : 2000);
+    this.el.lvlFx.classList.toggle("final", final);
+    this.replay(this.el.lvlFx, "show");
+    this.replay(this.el.weaponName, "punch");
+  }
 
 
   private changed(key: string, v: unknown): boolean {
@@ -149,19 +205,23 @@ export class Hud {
     this.hitTimer = window.setTimeout(() => h.classList.remove("show"), kill ? 260 : 110);
   }
 
-  damage(angle: number) {
-    this.vignette = 1;
-    const arc = document.createElement("div");
-    arc.className = "arc";
-    arc.style.transform = `rotate(${angle}rad)`;
-    this.el.dmgDir.appendChild(arc);
-    setTimeout(() => arc.remove(), 1000);
+  /** We took `dmg` damage from the direction `angle` (radians, relative to where we look). */
+  damage(angle: number, dmg = 25) {
+    const k = Math.max(0.45, Math.min(1, dmg / 40));
+    this.vignette = Math.max(this.vignette, 0.45 + 0.55 * k);
+    const arc = this.arcs[this.arcNext];
+    this.arcNext = (this.arcNext + 1) % this.arcs.length;
+    arc.style.transform = `rotate(${angle}rad) scale(${0.85 + 0.3 * k})`;
+    arc.style.setProperty("--k", String(k));
+    this.replay(arc, "show");
   }
 
   tick(dt: number, hp: number) {
-    this.vignette = Math.max(hp < 35 ? 0.35 : 0, this.vignette - dt * 2);
+    const low = hp < 35;
+    this.vignette = Math.max(low ? 0.3 : 0, this.vignette - dt * 2);
     const v = Math.round(this.vignette * 100) / 100;
     if (this.changed("vig", v)) this.el.vignette.style.opacity = String(v);
+    if (this.changed("lowhp", low)) this.el.vignette.classList.toggle("low", low);
   }
 
   killfeed(killer: string, victim: string, weapon: number, head: boolean, involvesMe: boolean) {
@@ -196,6 +256,7 @@ export class Hud {
 
   toast(title: string, sub = "") {
     this.el.toast.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : "");
+    this.el.toast.classList.remove("lvl", "final");
     this.el.toast.classList.add("show");
     clearTimeout(this.toastTimer);
     this.toastTimer = window.setTimeout(() => this.el.toast.classList.remove("show"), 2000);

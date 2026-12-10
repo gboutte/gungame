@@ -18,6 +18,7 @@ import { buildWeaponMesh, modelStyle } from "./models";
 import { ViewModel } from "./viewmodel";
 import { Avatar } from "./avatar";
 import { Fx } from "./fx";
+import { Hud } from "./hud";
 import { buildWorld } from "./world";
 import { pickAmbiance, applyAmbiance } from "./ambiance";
 import { createPostFx } from "./postfx";
@@ -72,10 +73,66 @@ if (params.has("scene")) {
     scene.onBeforeRenderObservable.add(() => a.update(0.016, s0, false, true, false));
   }
   if (!params.has("nofx")) createPostFx(engine, scene, cam, amb.grade);
-  engine.runRenderLoop(() => {
-    if (params.has("flash")) fx.muzzleFlash(vm.muzzleWorld(), 0.12, 1, cam.getDirection(Vector3.Forward()));
-    vm.update(0.016, false, true, false, false);
+  // FX preview (fixed 60 Hz steps, so screenshots are reproducible):
+  //   &run     a player sprinting across the view (running dust)
+  //   &death / &spawnfx / &lvl / &hit  3D effect fired at frame 20 in front of the camera
+  //   &k=N     freeze the 3D effects N frames after they fired (default: never)
+  //   &sprint &lvlhud[=final] &dmg &spawnhud   screen overlays (HUD), &at=<s> pauses their animation at s seconds
+  const fwdX = Math.sin(sp.yaw), fwdZ = Math.cos(sp.yaw), rtX = Math.cos(sp.yaw), rtZ = -Math.sin(sp.yaw);
+  const at = (d: number, side: number) => new Vector3(sp.x + fwdX * d + rtX * side, sp.y, sp.z + fwdZ * d + rtZ * side);
+  const runner = params.has("run") ? new Avatar(scene, "run", "Coureur", 5, weaponMat) : null;
+  runner?.setWeapon(2);
+  const freezeK = params.has("k") ? Number(params.get("k")) : Infinity;
+  let hud: Hud | null = null;
+  if (["sprint", "lvlhud", "dmg", "spawnhud"].some((k) => params.has(k))) {
+    import("./style.css");
+    const h = document.createElement("div");
+    h.id = "hud";
+    h.innerHTML = `<div id="crosshair" data-style="rifle" style="--gap:6px"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b class="dot"></b><b class="ring"></b></div>
+      <div id="sprintFx"><div class="lines"></div></div><div id="spawnFx"></div>
+      <div id="lvlFx"><i class="flash"></i><i class="ring"></i><i class="ring r2"></i></div>
+      <div id="vignette"></div><div id="dmgDir"></div><div id="toast"></div>
+      <div id="ammoBox"><div id="weaponName">Fusil d'assaut · 5/10</div><div id="ammoText">30 / 30</div></div>`;
+    document.body.append(h);
+    hud = new Hud();
+    const pauseAt = params.get("at");
+    if (pauseAt) {
+      const st = document.createElement("style");
+      st.textContent = `#hud *, #hud *::before, #hud *::after { animation-play-state: paused !important; animation-delay: -${pauseAt}s !important; }`;
+      document.head.append(st);
+    }
+    const final = params.get("lvlhud") === "final";
+    if (params.has("lvlhud")) hud.levelUp(final ? "Couteau" : "Fusil d'assaut", final ? "Dernière arme : un kill pour gagner !" : "Encore 6 kills pour gagner", final ? 9 : 4, final, final);
+    if (params.has("dmg")) { hud.damage(-0.9, 45); hud.damage(2.4, 20); }
+    if (params.has("spawnhud")) hud.spawnIn();
+    if (pauseAt) setInterval(() => document.getElementById("toast")!.classList.add("show"), 200); // keep the toast for the screenshot
+  }
+  let frame = 0, runS = -6, renders = 0;
+  const step = () => {
+    frame++;
+    if (frame === 20) {
+      if (params.has("death")) fx.deathBurst(at(5, -1.5).x, sp.y, at(5, -1.5).z);
+      if (params.has("spawnfx")) { const p = at(5, 1.5); fx.spawnIn(p.x, p.y, p.z); }
+      if (params.has("lvl")) { const p = at(7, -1.2), q = at(7, 1.2); fx.levelUp(p.x, p.y, p.z, false); fx.levelUp(q.x, q.y, q.z, true); }
+      if (params.has("hit")) for (let i = 0; i < 3; i++) fx.impact(at(4 + i, -1 + i).addInPlaceFromFloats(0, 1.2, 0), null, true);
+    }
+    if (runner) {
+      runS += 0.016 * 9.5;
+      if (runS > 6) runS = -6;
+      const p = at(Number(params.get("d") ?? 4), runS);
+      runner.update(0.016, { t: 0, x: p.x, y: p.y, z: p.z, yaw: sp.yaw + Math.PI / 2, pitch: 0 }, true, true, false);
+      fx.remote("run", p.x, p.y, p.z, true, 0, false, 0.016, 7, true);
+    }
     fx.update(0.016);
+  };
+  engine.runRenderLoop(() => {
+    renders++;
+    // with &k: wait for the models, then jump straight to the frozen moment (headless screenshots)
+    if (Number.isFinite(freezeK)) { if (renders === 4) while (frame < 20 + freezeK) step(); }
+    else step();
+    if (params.has("flash")) fx.muzzleFlash(vm.muzzleWorld(), 0.12, 1, cam.getDirection(Vector3.Forward()));
+    hud?.sprint(0.016, params.has("sprint"));
+    vm.update(0.016, false, true, false, false);
     scene.render();
   });
 } else if (params.has("chars")) {
