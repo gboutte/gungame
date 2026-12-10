@@ -28,7 +28,8 @@ import type {
   ProgressMsg, FaaahMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
-import { Avatar, preloadCharacters, type Sample } from "./avatar";
+import { Avatar, GUN_SIZE, preloadCharacters, type Sample } from "./avatar";
+import { prewarmWeapons } from "./models";
 import { Fx } from "./fx";
 import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
@@ -56,6 +57,8 @@ interface StateView {
 
 const BASE_AIM_FOV = 75 * Math.PI / 180;
 
+const NO_ROWS: ScoreRow[] = [];
+
 export class Game {
   private engine: Engine;
   private scene: Scene;
@@ -66,6 +69,9 @@ export class Game {
   private vm: ViewModel;
   private hud = new Hud();
   private avatars = new Map<string, Avatar>();
+  private ladderCache: number[] = [];
+  private devKey = -1;
+  private canvasWidth = 0; // read on resize only: no layout read in the frame loop
 
   private body: MoveState = newMoveState();
   private baseMove: MoveParams = { ...DEFAULT_MOVE }; // as tuned in F2
@@ -171,6 +177,7 @@ export class Game {
     this.fx = new Fx(scene);
     this.nades = new Grenades(scene, this.fx);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
+    prewarmWeapons(scene, this.weaponMat, [1, GUN_SIZE]);
 
     this.setPostFx(settings.postfx);
     this.bindInput();
@@ -181,7 +188,8 @@ export class Game {
       this.update(dt);
       scene.render();
     });
-    const onResize = () => this.engine.resize();
+    const onResize = () => { this.engine.resize(); this.canvasWidth = this.canvas.clientWidth; };
+    this.canvasWidth = this.canvas.clientWidth;
     window.addEventListener("resize", onResize);
     this.disposers.push(() => window.removeEventListener("resize", onResize));
     this.hud.show(true);
@@ -867,7 +875,8 @@ export class Game {
 
     // --- HUD
     this.hud.setHp(alive ? me.hp : 0, cfg.maxHp);
-    this.hud.setLadder([...state.ladder], this.level, me.progress, cfg.killsPerWeapon);
+    const ladder = this.ladderView(state.ladder);
+    this.hud.setLadder(ladder, this.level, me.progress, cfg.killsPerWeapon);
     this.hud.setTimer(state.endsAt && state.phase === "playing" ? Math.max(0, state.endsAt - this.serverNow()) : -1);
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
     this.hud.setGrenade(Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000));
@@ -875,38 +884,43 @@ export class Game {
     this.hud.setAds(this.vm.aim > 0.5);
     this.hud.setProtected(alive && me.protected);
     const spread = this.currentSpread(w);
-    const px = Math.tan(spread) / Math.tan(this.camera.fov / 2) * (this.canvas.clientWidth / 2);
+    const px = Math.tan(spread) / Math.tan(this.camera.fov / 2) * (this.canvasWidth / 2);
     this.hud.setSpread(4 + px);
     this.hud.tick(dt, alive ? me.hp / cfg.maxHp * 100 : 100);
 
     const respawnSec = Math.max(0, Math.ceil((RESPAWN_DELAY_MS - (now - this.deathAt)) / 1000));
     this.hud.death(!alive && playing, this.deathBy, respawnSec);
 
-    const rows = this.scoreRows();
+    // Score rows are only built (and sorted) while a screen that shows them is up.
     const ended = state.phase === "ended";
+    const showScores = this.showScores && !ended;
+    const rows = ended || showScores ? this.scoreRows() : NO_ROWS;
     if (ended) {
       const wi = rows.findIndex((r) => r.name === state.winner);
       if (wi > 0) rows.unshift(...rows.splice(wi, 1));
     }
     this.hud.end(ended, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)));
-    this.hud.scoreboard(this.showScores && !ended, rows, this.room.sessionId, settingsSummary(cfg));
+    this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg) : "");
 
     const dev = state.dev;
-    let dummies = 0;
-    state.players.forEach((p) => { if (p.dummy) dummies++; });
-    const flags = [
-      dev?.closeSpawn && "spawn proche", dev?.infiniteAmmo && "munitions infinies",
-      dev?.fastRespawn && "réapparition rapide", dummies && `${dummies} mannequin${dummies > 1 ? "s" : ""}`,
-    ].filter(Boolean) as string[];
-    let gods = 0;
-    state.players.forEach((p) => { if (p.god) gods++; });
-    if (gods) flags.push(`${gods} invincible${gods > 1 ? "s" : ""}`);
-    this.hud.setDevBadge(flags.join(" · "));
+    let dummies = 0, gods = 0, players = 0;
+    state.players.forEach((p) => { players++; if (p.dummy) dummies++; if (p.god) gods++; });
+    // the badge text is rebuilt only when one of its inputs changes
+    const devKey = (dev?.closeSpawn ? 1 : 0) | (dev?.infiniteAmmo ? 2 : 0) | (dev?.fastRespawn ? 4 : 0) | (dummies << 3) | (gods << 11);
+    if (devKey !== this.devKey) {
+      this.devKey = devKey;
+      const flags = [
+        dev?.closeSpawn && "spawn proche", dev?.infiniteAmmo && "munitions infinies",
+        dev?.fastRespawn && "réapparition rapide", dummies && `${dummies} mannequin${dummies > 1 ? "s" : ""}`,
+        gods && `${gods} invincible${gods > 1 ? "s" : ""}`,
+      ].filter(Boolean) as string[];
+      this.hud.setDevBadge(flags.join(" · "));
+    }
     if (this.devMenu.open) {
       if (state.ownerId !== this.room.sessionId) this.toggleDevMenu();
       else this.devMenu.update({
         closeSpawn: !!dev?.closeSpawn, infiniteAmmo: !!dev?.infiniteAmmo, fastRespawn: !!dev?.fastRespawn,
-        god: !!me.god, level: this.level, ladder: [...state.ladder], dummies, alive, settings: cfg,
+        god: !!me.god, level: this.level, ladder, dummies, alive, settings: cfg,
         move: { ...this.baseMove },
       });
     }
@@ -917,7 +931,7 @@ export class Game {
       this.debug.update(dt, {
         x: this.body.x, y: this.body.y, z: this.body.z, speed: Math.hypot(this.body.vx, this.body.vz),
         onGround: this.body.onGround, life: this.life, alive, level: this.level, ammo: this.ammo,
-        reloading: !!this.reloadUntil, phase: state.phase, players: rows.length,
+        reloading: !!this.reloadUntil, phase: state.phase, players,
         timeOffset: this.timeOffset, interpSamples: n ? Math.round(interp / n) : 0,
       });
     }
@@ -951,6 +965,15 @@ export class Game {
       }
     }
     return s[0];
+  }
+
+  /** The ladder as a plain array, re-created only when the server changes it. */
+  private ladderView(src: ArrayLike<number>): number[] {
+    const cur = this.ladderCache;
+    let same = cur.length === src.length;
+    for (let i = 0; same && i < cur.length; i++) same = cur[i] === src[i];
+    if (!same) this.ladderCache = Array.from(src);
+    return this.ladderCache;
   }
 
   private scoreRows(): ScoreRow[] {
