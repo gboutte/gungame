@@ -852,6 +852,7 @@ export class Game {
   private handleGrenade(now: number, control: boolean, nadeAt: number) {
     const ready = this.grenadeReadyIn(now, nadeAt) <= 0;
     if (!control || !ready) this.nadeHeld = false;
+    this.vm.nadeHeld = this.nadeHeld;
     const mp = this.moveParams;
     if (this.nadeHeld) {
       const { o, v } = this.throwParams();
@@ -878,7 +879,7 @@ export class Game {
     this.room.send("throw", { life: this.life, o, v } satisfies ThrowMsg);
     this.nades.spawn(this.room.sessionId, o, v, mp.nadeFuse, mp.gravity * mp.nadeGravity, mp.nadeBounce);
     this.nadeLockUntil = now + 450; // until the server's recharge time arrives
-    this.vm.fire(0);
+    this.vm.throwNade();
   }
 
   /** Quick knife attack (V / middle click), whatever the current weapon. */
@@ -1016,6 +1017,7 @@ export class Game {
     if (me.alive && me.life > this.life) this.applySpawn(me.life, me.x, me.y, me.z, me.yaw);
 
     if (me.level !== this.level || me.weapon !== this.weapon) {
+      if (me.level > this.level) this.vm.present();
       this.level = me.level;
       this.weapon = me.weapon;
       const w = WEAPONS[this.weapon];
@@ -1025,7 +1027,7 @@ export class Game {
       this.nextFireAt = now + 250;
     }
     if (me.color !== this.myColor) { this.myColor = me.color; this.vm.setColor(PLAYER_COLORS[me.color % PLAYER_COLORS.length]); }
-    this.vm.setWeapon(this.weapon);
+    this.vm.setWeapon(this.weapon, false, this.level === state.ladder.length - 1);
     const cfg = this.cfg;
     const w = WEAPONS[this.weapon];
 

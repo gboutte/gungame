@@ -1,5 +1,6 @@
 import { Client, type Room } from "@colyseus/sdk";
 import { ROOM_NAME, PLAYER_COLORS } from "../shared/constants";
+import { weaponAssetsReady } from "./models";
 import type { JoinOptions } from "../shared/protocol";
 import { Game, type Settings } from "./game";
 import { ACTIONS, DEFAULT_BINDS, sanitizeBinds, keyLabel, type Action } from "./binds";
@@ -391,7 +392,7 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement) {
   btn?.classList.add("loading");
   connecting.classList.remove("hidden");
   try {
-    room = await fn();
+    [room] = await Promise.all([fn(), weaponAssetsReady]); // weapon models: separate chunk, fetched at startup
   } catch (e) {
     joining = false;
     btn?.classList.remove("loading");

@@ -1,10 +1,13 @@
 // Converts Quaternius' "Ultimate Gun Pack" (CC0) OBJ files into one compact JSON
-// used by src/client/models.ts. Run: node scripts/obj2weapons.mjs "<pack>/OBJ"
+// used by src/client/models.ts. Run: node scripts/obj2weapons.mjs "<pack>/OBJ" ["<toon kit>/Guns/OBJ"]
 // Output frame: barrel toward +Z, Y up, origin at the grip, units in metres.
+// With the second argument, also converts the frag grenade of Quaternius' "Toon Shooter Game Kit" (CC0)
+// into src/client/assets/grenade.json (Y up, origin at the centre of the body, units in metres).
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const src = process.argv[2];
+const toonSrc = process.argv[3];
 if (!src) { console.error("usage: node scripts/obj2weapons.mjs <OBJ dir>"); process.exit(1); }
 
 // files: OBJ parts merged together (with an optional offset in source units).
@@ -23,8 +26,8 @@ const WEAPONS = {
   knife: { files: ["Accessories/Bayonet"], length: 0.3, grip: [0.15, 0.5] },
 };
 
-function parse(file, off = [0, 0, 0]) {
-  const txt = readFileSync(join(src, file + ".obj"), "utf8");
+function parse(file, off = [0, 0, 0], dir = src) {
+  const txt = readFileSync(join(dir, file + ".obj"), "utf8");
   const v = [];
   const tris = []; // [a, b, c, material]
   let mat = "Black";
@@ -94,3 +97,28 @@ for (const [id, cfg] of Object.entries(WEAPONS)) {
 }
 writeFileSync(new URL("../src/client/assets/weapons.json", import.meta.url), JSON.stringify(out));
 console.log("written", JSON.stringify(out).length, "bytes");
+
+if (toonSrc) {
+  // frag grenade: 0.13 m tall (body + fuse), centred on the body (its "Green" material)
+  const { v, tris } = parse("Grenade", undefined, toonSrc);
+  const min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
+  for (const q of v) for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], q[i]); max[i] = Math.max(max[i], q[i]); }
+  const bmin = [1e9, 1e9, 1e9], bmax = [-1e9, -1e9, -1e9];
+  for (const [a, b, c, m] of tris) if (m === "Green") for (const vi of [a, b, c]) for (let i = 0; i < 3; i++) {
+    bmin[i] = Math.min(bmin[i], v[vi][i]); bmax[i] = Math.max(bmax[i], v[vi][i]);
+  }
+  const s = 0.13 / (max[1] - min[1]);
+  const o = [0, 1, 2].map((i) => (bmin[i] + bmax[i]) / 2);
+  const p = [];
+  for (const q of v) for (let i = 0; i < 3; i++) p.push(Math.round((q[i] - o[i]) * s * 1e4));
+  const mats = [], idx = [], mi = [];
+  for (const [a, b, c, m] of tris) {
+    let k = mats.indexOf(m);
+    if (k < 0) { k = mats.length; mats.push(m); }
+    idx.push(a, c, b); // flip winding, as above
+    mi.push(k);
+  }
+  const g = { p, i: idx, m: mi, mats };
+  writeFileSync(new URL("../src/client/assets/grenade.json", import.meta.url), JSON.stringify(g));
+  console.log("grenade  ", `${tris.length} tris`, mats.join(","), "written", JSON.stringify(g).length, "bytes");
+}
