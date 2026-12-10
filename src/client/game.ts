@@ -9,7 +9,6 @@ import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import type { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline";
-import { createPostFx } from "./postfx";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Callbacks, type Room } from "@colyseus/sdk";
 
@@ -182,9 +181,16 @@ export class Game {
 
   private pipeline: DefaultRenderingPipeline | null = null;
 
+  private postFxWanted = false;
+
+  /** The post-process code is a separate chunk, loaded the first time it is switched on. */
   private setPostFx(on: boolean) {
+    this.postFxWanted = on;
     if (!on) { this.pipeline?.dispose(); this.pipeline = null; return; }
-    this.pipeline ??= createPostFx(this.engine, this.scene, this.camera);
+    if (this.pipeline) return;
+    import("./postfx").then(({ createPostFx }) => {
+      if (this.postFxWanted && !this.pipeline && !this.scene.isDisposed) this.pipeline = createPostFx(this.engine, this.scene, this.camera);
+    });
   }
 
   /** Resolves false when the browser refused (e.g. Chrome's ~1 s cooldown after leaving the lock). */
