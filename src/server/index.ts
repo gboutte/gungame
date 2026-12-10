@@ -30,6 +30,16 @@ const server = defineServer({
           })),
       );
     });
+    // Info about one room (public or private), for invite links.
+    app.get("/api/rooms/:id", async (req, res) => {
+      const [r] = await matchMaker.query({ name: ROOM_NAME, roomId: req.params.id });
+      if (!r) { res.status(404).json({ error: "not_found" }); return; }
+      const meta = (r.metadata ?? {}) as { roomName?: string; summary?: string };
+      res.json({
+        roomId: r.roomId, clients: r.clients, maxClients: r.maxClients,
+        name: meta.roomName ?? "Partie", summary: meta.summary ?? "",
+      });
+    });
     app.get("/healthz", (_req, res) => { res.send("ok"); });
 
     if (fs.existsSync(path.join(clientDir, "index.html"))) {

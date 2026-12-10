@@ -1,10 +1,12 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { ROOM_NAME } from "../shared/constants";
+import { ROOM_NAME, PLAYER_COLORS } from "../shared/constants";
 import type { JoinOptions } from "../shared/protocol";
 import { Game, type Settings } from "./game";
 import { Sfx } from "./audio";
 import { renderSettingsForm, readSettingsForm } from "./settingsForm";
-import { sanitizeSettings } from "../shared/settings";
+import { sanitizeSettings, type GameSettings } from "../shared/settings";
+import { PRESETS, matchPreset } from "./presets";
+import { WEAPONS } from "../shared/weapons";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -18,7 +20,6 @@ const pause = $("pause");
 const connecting = $("connecting");
 const nameInput = $<HTMLInputElement>("nameInput");
 const roomNameInput = $<HTMLInputElement>("roomNameInput");
-const publicToggle = $<HTMLInputElement>("publicToggle");
 const roomList = $("roomList");
 const lobbyError = $("lobbyError");
 const inviteBox = $("inviteBox");
@@ -49,14 +50,70 @@ bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
 
 const createSettings = $("createSettings");
 const MATCH_KEY = "gungame.match";
-createSettings.innerHTML = renderSettingsForm(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
-createSettings.addEventListener("change", () => localStorage.setItem(MATCH_KEY, JSON.stringify(readSettingsForm(createSettings))));
+const presetsEl = $("presets");
+const presetDesc = $("presetDesc");
+
+function setMatchSettings(v: GameSettings) {
+  createSettings.innerHTML = renderSettingsForm(v);
+  syncPreset();
+}
+function syncPreset() {
+  const v = readSettingsForm(createSettings);
+  localStorage.setItem(MATCH_KEY, JSON.stringify(v));
+  const p = matchPreset(v);
+  presetsEl.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.p === (p?.id ?? "custom")));
+  presetDesc.textContent = p ? p.desc : "Réglages personnalisés (voir « Tous les paramètres »).";
+}
+presetsEl.innerHTML = PRESETS.map((p) => `<button type="button" data-p="${p.id}">${p.label}</button>`).join("")
+  + `<button type="button" data-p="custom">Perso</button>`;
+presetsEl.addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest("button");
+  if (!b) return;
+  const p = PRESETS.find((x) => x.id === b.dataset.p);
+  if (p) setMatchSettings({ ...p.settings, maxPlayers: readSettingsForm(createSettings).maxPlayers });
+  else { ($("settingsDetails") as HTMLDetailsElement).open = true; syncPreset(); b.classList.add("on"); }
+});
+createSettings.addEventListener("change", syncPreset);
+setMatchSettings(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+
+let isPublic = localStorage.getItem("gungame.public") !== "0";
+const visButtons = document.querySelectorAll<HTMLButtonElement>("[data-vis]");
+function syncVis() {
+  visButtons.forEach((b) => {
+    const on = (b.dataset.vis === "public") === isPublic;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-checked", String(on));
+  });
+}
+visButtons.forEach((b) => b.addEventListener("click", () => {
+  isPublic = b.dataset.vis === "public";
+  localStorage.setItem("gungame.public", isPublic ? "1" : "0");
+  syncVis();
+}));
+syncVis();
 
 nameInput.value = localStorage.getItem("gungame.name") || "";
 nameInput.addEventListener("input", () => localStorage.setItem("gungame.name", nameInput.value.trim()));
 
-const inviteId = new URLSearchParams(location.search).get("r");
-if (inviteId) inviteBox.classList.remove("hidden");
+let inviteId = new URLSearchParams(location.search).get("r");
+
+async function showInvite() {
+  if (!inviteId) { inviteBox.classList.add("hidden"); return; }
+  inviteBox.classList.remove("hidden");
+  $("inviteName").textContent = "Partie privée";
+  $("inviteMeta").textContent = "Chargement…";
+  try {
+    const res = await fetch(`/api/rooms/${encodeURIComponent(inviteId)}`);
+    if (!res.ok) throw new Error();
+    const r: { name: string; clients: number; maxClients: number; summary: string } = await res.json();
+    $("inviteName").textContent = r.name;
+    $("inviteMeta").textContent = `${r.clients}/${r.maxClients} joueur${r.clients > 1 ? "s" : ""}${r.summary ? " · " + r.summary : ""}`;
+    $<HTMLButtonElement>("joinInviteBtn").disabled = r.clients >= r.maxClients;
+  } catch {
+    $("inviteMeta").textContent = "Cette partie n'existe plus.";
+    $<HTMLButtonElement>("joinInviteBtn").disabled = true;
+  }
+}
 
 function playerName(): string | null {
   const n = nameInput.value.trim();
@@ -68,13 +125,25 @@ function playerName(): string | null {
   return n;
 }
 
+type RoomInfo = { roomId: string; clients: number; maxClients: number; name: string; summary?: string };
 let roomsTimer = 0;
+let publicRooms: RoomInfo[] = [];
+
+function syncQuick() {
+  const open = publicRooms.filter((r) => r.clients < r.maxClients);
+  const best = open.sort((a, b) => b.clients - a.clients)[0];
+  $("quickHint").textContent = best ? `Rejoint « ${best.name} » (${best.clients}/${best.maxClients})` : "Crée une partie publique";
+}
+
 async function refreshRooms() {
   try {
     const res = await fetch("/api/rooms");
-    const rooms: { roomId: string; clients: number; maxClients: number; name: string; summary?: string }[] = await res.json();
+    const rooms: RoomInfo[] = await res.json();
+    publicRooms = rooms;
+    syncQuick();
+    $("roomsCount").textContent = rooms.length ? (() => { const n = rooms.reduce((a, r) => a + r.clients, 0); return `${n} joueur${n > 1 ? "s" : ""} en ligne`; })() : "";
     if (!rooms.length) {
-      roomList.innerHTML = `<li class="empty">Aucune partie publique. Crée la tienne !</li>`;
+      roomList.innerHTML = `<li class="empty">Aucune partie publique pour l'instant.<br>Crée la tienne ou clique sur « Jouer maintenant ».</li>`;
       return;
     }
     roomList.replaceChildren(...rooms.map((r) => {
@@ -90,12 +159,13 @@ async function refreshRooms() {
       info.append(name, sum);
       const count = document.createElement("span");
       count.className = "rcount";
-      count.textContent = `${r.clients}/${r.maxClients}`;
+      count.innerHTML = `${r.clients}/${r.maxClients}<span class="bar"><i style="width:${(r.clients / r.maxClients) * 100}%"></i></span>`;
+      li.classList.toggle("full", r.clients >= r.maxClients);
       const btn = document.createElement("button");
       btn.className = "btn";
-      btn.textContent = "Rejoindre";
+      btn.textContent = r.clients >= r.maxClients ? "Pleine" : "Rejoindre";
       btn.disabled = r.clients >= r.maxClients;
-      btn.onclick = () => join(() => client.joinById(r.roomId, { name: playerName()! } satisfies JoinOptions));
+      btn.onclick = () => join(() => client.joinById(r.roomId, { name: playerName()! } satisfies JoinOptions), btn);
       li.append(info, count, btn);
       return li;
     }));
@@ -109,30 +179,58 @@ function showLobby(error = "") {
   pause.classList.add("hidden");
   connecting.classList.add("hidden");
   lobbyError.textContent = error;
+  showInvite();
   refreshRooms();
   clearInterval(roomsTimer);
   roomsTimer = window.setInterval(refreshRooms, 3000);
 }
 
-$("createBtn").addEventListener("click", () => {
+function createRoom(btn: HTMLElement, opts: { isPublic: boolean; settings: GameSettings; roomName?: string }) {
   const name = playerName();
   if (!name) return;
   join(() => client.create(ROOM_NAME, {
     name,
-    roomName: roomNameInput.value.trim() || `La partie de ${name}`,
-    isPublic: publicToggle.checked,
-    settings: readSettingsForm(createSettings),
-  } satisfies JoinOptions));
+    roomName: opts.roomName || `La partie de ${name}`,
+    isPublic: opts.isPublic,
+    settings: opts.settings,
+  } satisfies JoinOptions), btn);
+}
+
+$("createBtn").addEventListener("click", (e) => createRoom(e.currentTarget as HTMLElement, {
+  isPublic, settings: readSettingsForm(createSettings), roomName: roomNameInput.value.trim(),
+}));
+
+// Quick play: the fullest public room with a free slot, otherwise a new public room with the default rules.
+$("quickBtn").addEventListener("click", async (e) => {
+  const btn = e.currentTarget as HTMLElement;
+  if (!playerName()) return;
+  await refreshRooms();
+  const best = publicRooms.filter((r) => r.clients < r.maxClients).sort((a, b) => b.clients - a.clients)[0];
+  if (best) join(() => client.joinById(best.roomId, { name: playerName()! } satisfies JoinOptions), btn);
+  else createRoom(btn, { isPublic: true, settings: PRESETS[0].settings });
 });
 
-$("joinInviteBtn").addEventListener("click", () => {
+$("joinInviteBtn").addEventListener("click", (e) => {
   const name = playerName();
   if (!name || !inviteId) return;
-  join(() => client.joinById(inviteId, { name } satisfies JoinOptions));
+  const id = inviteId;
+  join(() => client.joinById(id, { name } satisfies JoinOptions), e.currentTarget as HTMLElement);
+});
+
+// Paste a link (…/?r=ID) or a bare room id.
+$("codeForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const raw = $<HTMLInputElement>("codeInput").value.trim();
+  if (!raw) return;
+  let id = raw;
+  try { id = new URL(raw).searchParams.get("r") ?? raw; } catch { /* not a URL */ }
+  id = id.replace(/[^A-Za-z0-9_-]/g, "");
+  if (!id || !playerName()) return;
+  join(() => client.joinById(id, { name: playerName()! } satisfies JoinOptions), (e.target as HTMLFormElement).querySelector("button")!);
 });
 
 nameInput.addEventListener("keydown", (e) => {
-  if (e.key === "Enter") (inviteId ? $("joinInviteBtn") : $("createBtn")).click();
+  if (e.key === "Enter") (inviteId ? $("joinInviteBtn") : $("quickBtn")).click();
 });
 
 // ---------------------------------------------------------------------- game
@@ -140,14 +238,19 @@ nameInput.addEventListener("keydown", (e) => {
 let game: Game | null = null;
 let room: Room | null = null;
 
-async function join(fn: () => Promise<Room>) {
-  if (!playerName()) return;
+let joining = false;
+async function join(fn: () => Promise<Room>, btn?: HTMLElement) {
+  if (!playerName() || joining) return;
+  joining = true;
   sfx.unlock();
   lobbyError.textContent = "";
+  btn?.classList.add("loading");
   connecting.classList.remove("hidden");
   try {
     room = await fn();
   } catch (e) {
+    joining = false;
+    btn?.classList.remove("loading");
     connecting.classList.add("hidden");
     const msg = e instanceof Error ? e.message : String(e);
     lobbyError.textContent = /not found|introuvable|locked|full/i.test(msg)
@@ -155,18 +258,18 @@ async function join(fn: () => Promise<Room>) {
       : `Impossible de rejoindre : ${msg}`;
     return;
   }
+  joining = false;
+  btn?.classList.remove("loading");
   clearInterval(roomsTimer);
   connecting.classList.add("hidden");
   lobby.classList.add("hidden");
   history.replaceState(null, "", `/?r=${room.roomId}${location.search.includes("debug") ? "&debug" : ""}`);
   $<HTMLInputElement>("inviteLink").value = `${location.origin}/?r=${room.roomId}`;
 
-  game = new Game(canvas, room, settings, sfx, (paused) => {
-    pause.classList.toggle("hidden", !paused);
-  });
+  $("pauseRoom").textContent = "";
+  game = new Game(canvas, room, settings, sfx, (paused) => setPaused(paused));
   if (new URLSearchParams(location.search).has("debug") || import.meta.env.DEV) (window as any).__game = game;
-  pause.classList.remove("hidden");
-  $("pauseTitle").textContent = "Prêt ?";
+  setPaused(true, "Prêt ?");
 
   room.onLeave((code) => {
     if (!room) return;
@@ -174,14 +277,98 @@ async function join(fn: () => Promise<Room>) {
     game?.dispose();
     game = null;
     history.replaceState(null, "", "/");
+    inviteId = null;
     showLobby(code === 1000 || code === 4000 ? "" : "Connexion au serveur perdue.");
   });
 }
 
-$("resumeBtn").addEventListener("click", () => {
-  $("pauseTitle").textContent = "En pause";
-  game?.lock();
+// ---------------------------------------------------------------------- pause
+
+let pauseTimer = 0;
+let quitArmed = 0;
+
+function setPaused(paused: boolean, title = "En pause") {
+  pause.classList.toggle("hidden", !paused);
+  clearInterval(pauseTimer);
+  disarmQuit();
+  if (!paused) return;
+  $("pauseTitle").textContent = title;
+  $("pauseHint").classList.remove("flash");
+  $("pauseHint").innerHTML = "Clique n'importe où ou appuie sur <kbd>Entrée</kbd> pour reprendre";
+  renderPause();
+  pauseTimer = window.setInterval(renderPause, 1000);
+}
+
+function renderPause() {
+  if (!game || !room) return;
+  const players = game.pausePlayers();
+  const st = room.state as { name?: string };
+  $("pauseRoom").textContent = `${st.name || "Partie"} · ${players.filter((p) => !p.dummy).length} joueur${players.filter((p) => !p.dummy).length > 1 ? "s" : ""}`;
+  $("ownerBtn").classList.toggle("hidden", !game.isOwner);
+  const list = $("pausePlayers");
+  list.replaceChildren(...players.map((p) => {
+    const li = document.createElement("li");
+    li.classList.toggle("me", p.me);
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.style.background = PLAYER_COLORS[p.color % PLAYER_COLORS.length];
+    const n = document.createElement("span");
+    n.className = "pn";
+    n.textContent = p.name + (p.me ? " (toi)" : "");
+    const w = document.createElement("span");
+    w.className = "pw";
+    w.textContent = `${p.level + 1}. ${WEAPONS[p.weapon]?.name ?? "?"} · ${p.kills} kills`;
+    li.append(dot, n);
+    if (p.owner) { const c = document.createElement("span"); c.className = "crown"; c.title = "Créateur"; c.textContent = "👑"; li.append(c); }
+    li.append(w);
+    return li;
+  }));
+}
+
+async function resume() {
+  if (!game) return;
+  const ok = await game.lock();
+  if (!ok) flashHint("Le navigateur bloque la souris une seconde après Échap : reclique dans un instant.");
+}
+
+function flashHint(html: string) {
+  const h = $("pauseHint");
+  h.innerHTML = html;
+  h.classList.remove("flash");
+  void h.offsetWidth;
+  h.classList.add("flash");
+}
+
+$("resumeBtn").addEventListener("click", resume);
+// click on the dimmed backdrop (outside the card) resumes too
+pause.addEventListener("click", (e) => { if (e.target === pause) resume(); });
+
+document.addEventListener("keydown", (e) => {
+  if (pause.classList.contains("hidden") || !game) return;
+  const t = e.target as HTMLElement;
+  const typing = t instanceof HTMLInputElement && t.type !== "range";
+  if ((e.key === "Enter" || (e.code === "Space" && !typing)) && !(t instanceof HTMLButtonElement)) {
+    e.preventDefault();
+    resume();
+  } else if (e.key === "Escape") {
+    // Browsers don't let Échap re-capture the mouse (it is reserved to *release* it).
+    flashHint("Échap ne peut pas reprendre la souris : clique ou appuie sur <kbd>Entrée</kbd>");
+  }
 });
+
+document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((b) => b.addEventListener("click", () => {
+  document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  document.querySelectorAll<HTMLElement>(".tab-panel").forEach((p) => p.classList.toggle("hidden", p.dataset.panel !== b.dataset.tab));
+}));
+
+$("ownerBtn").addEventListener("click", () => game?.openOwnerMenu());
+
+function disarmQuit() {
+  clearTimeout(quitArmed);
+  quitArmed = 0;
+  $("quitBtn").classList.remove("confirm");
+  $("quitBtn").textContent = "Quitter la partie";
+}
 
 $("copyBtn").addEventListener("click", async () => {
   const input = $<HTMLInputElement>("inviteLink");
@@ -196,11 +383,19 @@ $("copyBtn").addEventListener("click", async () => {
 });
 
 $("quitBtn").addEventListener("click", async () => {
+  if (!quitArmed) {
+    $("quitBtn").classList.add("confirm");
+    $("quitBtn").textContent = "Confirmer : quitter ?";
+    quitArmed = window.setTimeout(disarmQuit, 3000);
+    return;
+  }
+  disarmQuit();
   const r = room;
   room = null;
   game?.dispose();
   game = null;
   history.replaceState(null, "", "/");
+  inviteId = null;
   showLobby();
   await r?.leave(true);
 });

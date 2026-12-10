@@ -165,15 +165,32 @@ export class Game {
     this.sfx.volume = s.volume;
   }
 
-  lock() {
+  /** Resolves false when the browser refused (e.g. Chrome's ~1 s cooldown after leaving the lock). */
+  lock(): Promise<boolean> {
     this.sfx.unlock();
     const el = this.canvas as HTMLCanvasElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
-    const fallback = () => { Promise.resolve(el.requestPointerLock()).catch(() => { /* user must click again */ }); };
+    const plain = () => Promise.resolve(el.requestPointerLock()).then(() => true, () => false);
     try {
-      Promise.resolve(el.requestPointerLock({ unadjustedMovement: true })).catch(fallback);
+      return Promise.resolve(el.requestPointerLock({ unadjustedMovement: true })).then(() => true, plain);
     } catch {
-      fallback();
+      return plain();
     }
+  }
+
+  get isOwner() { return this.state?.ownerId === this.room.sessionId; }
+
+  openOwnerMenu() { if (!this.devMenu.open) this.toggleDevMenu(); }
+
+  /** Players for the pause screen, best first. */
+  pausePlayers() {
+    const st = this.state;
+    if (!st?.players) return [];
+    const rows: { id: string; name: string; color: number; level: number; weapon: number; kills: number; me: boolean; owner: boolean; dummy: boolean }[] = [];
+    st.players.forEach((p, id) => rows.push({
+      id, name: p.name, color: p.color, level: p.level, weapon: p.weapon, kills: p.kills,
+      me: id === this.room.sessionId, owner: id === st.ownerId, dummy: !!p.dummy,
+    }));
+    return rows.sort((a, b) => b.level - a.level || b.kills - a.kills);
   }
 
   // ---------------------------------------------------------------- input

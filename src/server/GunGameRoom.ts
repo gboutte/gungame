@@ -86,6 +86,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const isPublic = options?.isPublic !== false;
     const roomName = sanitizeName(options?.roomName, `Partie de ${sanitizeName(options?.name, "quelqu'un")}`, 28);
     this.listingName = roomName;
+    this.state.name = roomName;
     this.listingPublic = isPublic;
     if (!isPublic) this.setPrivate(true);
     this.applySettings(sanitizeSettings(options?.settings));
