@@ -1,4 +1,5 @@
 // Remote player: low-poly body, name tag, weapon, simple walk & death animation.
+import { HEAD_TOP, CROUCH_DROP } from "../shared/constants";
 import type { Scene } from "@babylonjs/core/scene";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -125,8 +126,11 @@ export class Avatar {
   }
 
   /** Interpolated pose update. */
-  update(dt: number, s: Sample, moving: boolean, alive: boolean, prot: boolean) {
+  update(dt: number, s: Sample, moving: boolean, alive: boolean, prot: boolean, crouch = false) {
     this.root.position.set(s.x, s.y, s.z);
+    // Crouch: squash the body so the head matches the lowered hitbox (placeholder, the DA may replace it).
+    const sy = crouch && alive ? (HEAD_TOP - CROUCH_DROP) / HEAD_TOP : 1;
+    this.body.scaling.y += (sy - this.body.scaling.y) * Math.min(1, dt * 14);
     this.root.rotation.y = s.yaw;
     this.armPivot.rotation.x = s.pitch;
     this.head.rotation.x = s.pitch * 0.6;

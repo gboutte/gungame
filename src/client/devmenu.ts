@@ -4,11 +4,15 @@ import { WEAPONS } from "../shared/weapons";
 import type { DevAction } from "../shared/protocol";
 import type { GameSettings } from "../shared/settings";
 import { renderSettingsForm, readSettingsForm } from "./settingsForm";
+import { DEFAULT_MOVE, MOVE_GROUPS, MOVE_KEYS, MOVE_LIMITS, type MoveParams } from "../shared/movement";
 
 export interface DevView {
   closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean;
   god: boolean; level: number; ladder: number[]; dummies: number; alive: boolean; settings: GameSettings;
+  move: MoveParams;
 }
+
+const fmt = (v: number) => String(+v.toFixed(2)).replace(".", ",");
 
 type Toggle = "closeSpawn" | "infiniteAmmo" | "fastRespawn" | "god";
 
@@ -24,8 +28,10 @@ export class DevMenu {
   private el: HTMLDivElement;
   private main: HTMLDivElement;
   private settingsBox: HTMLDivElement;
+  private physicsBox: HTMLDivElement;
   private last = "";
   private lastSettings = "";
+  private lastPhysics = "";
 
   constructor(private room: Room, private onClose: () => void) {
     this.el = document.createElement("div");
@@ -33,6 +39,7 @@ export class DevMenu {
     this.el.className = "hidden";
     this.main = document.createElement("div");
     this.settingsBox = document.createElement("div");
+    this.physicsBox = document.createElement("div");
     const head = document.createElement("header");
     head.className = "dm-head";
     head.innerHTML = `<div><h3>Menu du créateur</h3>
@@ -42,10 +49,31 @@ export class DevMenu {
     body.className = "dm-body";
     this.settingsBox.className = "dm-block dm-settings";
     this.main.className = "dm-block dm-dev";
-    body.append(this.settingsBox, this.main);
+    this.physicsBox.className = "dm-block dm-physics";
+    body.append(this.settingsBox, this.physicsBox, this.main);
     this.el.append(head, body);
     document.body.appendChild(this.el);
     this.el.addEventListener("click", (e) => this.onClick(e));
+    // physics: the slider updates the number while dragging; either one sends on release / Enter / blur
+    this.el.addEventListener("input", (e) => {
+      const i = e.target as HTMLInputElement;
+      if (i.dataset.move && i.type === "range") (i.closest(".slider")!.querySelector("input[type=number]") as HTMLInputElement).value = i.value;
+    });
+    this.el.addEventListener("change", (e) => {
+      const i = e.target as HTMLInputElement;
+      const key = i.dataset.move as keyof MoveParams | undefined;
+      if (!key) return;
+      const l = MOVE_LIMITS[key];
+      const raw = Number(i.value.replace(",", "."));
+      if (i.value.trim() === "" || !Number.isFinite(raw)) { this.lastPhysics = ""; return; } // re-render restores the value
+      const value = Math.max(l.min, Math.min(l.max, raw));
+      for (const f of i.closest(".slider")!.querySelectorAll("input")) f.value = String(value); // shows the clamped value
+      this.send({ action: "move", key, value });
+    });
+    this.el.addEventListener("keydown", (e) => {
+      const i = e.target as HTMLInputElement;
+      if (i.dataset?.move && i.type === "number" && e.key === "Enter") i.blur();
+    });
   }
 
   setOpen(open: boolean) {
@@ -53,6 +81,7 @@ export class DevMenu {
     this.el.classList.toggle("hidden", !open);
     this.last = "";
     this.lastSettings = "";
+    this.lastPhysics = "";
   }
 
   private send(m: DevAction) {
@@ -71,6 +100,7 @@ export class DevMenu {
     }
     if (a === "toggle") this.send({ action: b.dataset.k as Toggle, value: b.dataset.on !== "1" });
     else if (a === "level") this.send({ action: "setLevel", value: Number(b.dataset.v) });
+    else if (a === "moveReset") this.send({ action: "moveReset" });
     else this.send({ action: a as "addDummy" | "removeDummies" | "bringAll" | "respawnMe" | "restart" });
   }
 
@@ -84,7 +114,12 @@ export class DevMenu {
         <div class="dm-scroll">${renderSettingsForm(v.settings)}</div>
         <button class="btn primary apply" data-a="applySettings">Appliquer et relancer la partie</button>`;
     }
-    const key = JSON.stringify({ ...v, settings: undefined });
+    const pKey = JSON.stringify([v.move, v.settings.lowGravity, v.settings.fast]);
+    if (pKey !== this.lastPhysics) {
+      this.lastPhysics = pKey;
+      this.physicsBox.innerHTML = this.renderPhysics(v);
+    }
+    const key = JSON.stringify({ ...v, settings: undefined, move: undefined });
     if (key === this.last) return;
     this.last = key;
     this.main.innerHTML = `
@@ -109,6 +144,26 @@ export class DevMenu {
         <button class="btn danger" data-a="restart">Relancer la partie</button>
       </div>
       </div>`;
+  }
+
+  private renderPhysics(v: DevView) {
+    const mods = [v.settings.lowGravity && "gravité lunaire (×0,4, sauts plus hauts)", v.settings.fast && "vitesse ×1,5"].filter(Boolean);
+    const slider = (k: keyof MoveParams) => {
+      const l = MOVE_LIMITS[k];
+      const changed = Math.abs(v.move[k] - DEFAULT_MOVE[k]) > 1e-4;
+      return `<label class="slider${changed ? " changed" : ""}" title="Défaut : ${fmt(DEFAULT_MOVE[k])}">
+        <span>${l.label}</span>
+        <input type="range" data-move="${k}" min="${l.min}" max="${l.max}" step="${l.step}" value="${v.move[k]}">
+        <input type="number" data-move="${k}" min="${l.min}" max="${l.max}" step="any" value="${+v.move[k].toFixed(3)}" title="Entre ${fmt(l.min)} et ${fmt(l.max)}">
+      </label>`;
+    };
+    return `<div class="dm-title"><h3>Physique</h3><small>Effet immédiat, pour tous</small></div>
+      <div class="dm-scroll">
+      ${mods.length ? `<p class="mods">Modificateurs de la partie appliqués en plus : ${mods.join(", ")}.</p>` : ""}
+      ${MOVE_GROUPS.map((g) => `<h4>${g.label}</h4>
+        <div class="sliders">${MOVE_KEYS.filter((k) => MOVE_LIMITS[k].group === g.id).map(slider).join("")}</div>`).join("")}
+      </div>
+      <button class="btn apply" data-a="moveReset">Remettre la physique par défaut</button>`;
   }
 
   dispose() {

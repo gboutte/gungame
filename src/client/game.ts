@@ -12,15 +12,14 @@ import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Callbacks, type Room } from "@colyseus/sdk";
 
 import {
-  EYE_HEIGHT, MOVE_SPEED, GROUND_ACCEL, AIR_CONTROL, JUMP_VELOCITY, INPUT_RATE_MS, INTERP_DELAY_MS,
-  RESPAWN_DELAY_MS,
+  EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP,
 } from "../shared/constants";
 import { WEAPONS, type WeaponDef } from "../shared/weapons";
+import { DEFAULT_SETTINGS, settingsSummary, type GameSettings } from "../shared/settings";
+import { raycastMap, rayPlayer } from "../shared/physics";
 import {
-  DEFAULT_SETTINGS, GRAVITY_MULT_LOW, SPEED_MULT_FAST, settingsSummary, type GameSettings,
-} from "../shared/settings";
-import { stepBody, raycastMap, rayPlayer, type Body } from "../shared/physics";
-import { GRAVITY } from "../shared/constants";
+  DEFAULT_MOVE, MOVE_KEYS, applyModifiers, newMoveState, resetMoveState, stepMove, type MoveParams, type MoveState,
+} from "../shared/movement";
 import type {
   InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
   ProgressMsg,
@@ -37,7 +36,7 @@ import { DevMenu } from "./devmenu";
 export interface Settings { sens: number; volume: number; fov: number }
 
 interface PlayerView {
-  name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean;
+  name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean;
   hp: number; level: number; weapon: number; progress: number;
   kills: number; deaths: number; alive: boolean; protected: boolean; life: number;
   dummy: boolean; god: boolean;
@@ -46,6 +45,7 @@ interface StateView {
   phase: string; winner: string; restartAt: number; ownerId: string;
   settings: string; ladder: ArrayLike<number> & Iterable<number>; endsAt: number;
   dev: { closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean };
+  move?: MoveParams;
   players: { get(id: string): PlayerView | undefined; forEach(cb: (p: PlayerView, id: string) => void): void };
 }
 
@@ -62,7 +62,14 @@ export class Game {
   private hud = new Hud();
   private avatars = new Map<string, Avatar>();
 
-  private body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
+  private body: MoveState = newMoveState();
+  private baseMove: MoveParams = { ...DEFAULT_MOVE }; // as tuned in F2
+  private moveParams: MoveParams = { ...DEFAULT_MOVE }; // with the match modifiers (low gravity, fast)
+  private eyeDrop = 0; // smoothed crouch camera offset
+  private sprintFov = 0; // smoothed sprint FOV bonus
+  private jumpPressed = false;
+  private crouchPressed = false;
+  private keyboardLocked = false;
   private yaw = 0;
   private pitch = 0;
   private recoilAccum = 0;
@@ -204,6 +211,7 @@ export class Game {
     this.on(document, "pointerlockchange", () => {
       this.locked = document.pointerLockElement === this.canvas;
       if (!this.locked) { this.keys.clear(); this.mouseDown = false; this.aimDown = false; }
+      if (this.locked) this.lockKeyboard();
       if (this.locked && this.devMenu.open) this.devMenu.setOpen(false);
       this.onPause(!this.locked && !this.devMenu.open);
     });
@@ -231,6 +239,10 @@ export class Game {
       if (e.code === "F2") { e.preventDefault(); if (!e.repeat) this.toggleDevMenu(); return; }
       if (e.code === "Escape" && this.devMenu.open) { this.devMenu.setOpen(false); this.onPause(true); return; }
       if (!this.locked) return;
+      if (!e.repeat) {
+        if (e.code === "Space") this.jumpPressed = true;
+        if (this.isCrouchKey(e.code)) this.crouchPressed = true;
+      }
       this.keys.add(e.code);
       if (e.code === "KeyR") this.startReload();
     });
@@ -239,6 +251,22 @@ export class Game {
       this.keys.delete(e.code);
     });
     this.on(this.canvas, "click", () => { if (!this.locked) this.lock(); });
+  }
+
+  /** Ctrl can be used to crouch only when the browser lets us capture it (fullscreen + Keyboard Lock API). */
+  private lockKeyboard() {
+    const kb = (navigator as Navigator & { keyboard?: { lock(codes?: string[]): Promise<void> } }).keyboard;
+    if (!kb?.lock || !document.fullscreenElement) { this.keyboardLocked = false; return; }
+    kb.lock().then(() => { this.keyboardLocked = true; }, () => { this.keyboardLocked = false; });
+  }
+
+  private isCrouchKey(code: string) {
+    return code === "KeyC" || (this.keyboardLocked && !!document.fullscreenElement && (code === "ControlLeft" || code === "ControlRight"));
+  }
+
+  private crouchHeld() {
+    for (const c of this.keys) if (this.isCrouchKey(c)) return true;
+    return false;
   }
 
   private toggleDevMenu() {
@@ -364,7 +392,8 @@ export class Game {
   private applySpawn(life: number, x: number, y: number, z: number, yaw: number) {
     if (life < this.life) return;
     this.life = life;
-    Object.assign(this.body, { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false });
+    resetMoveState(this.body, x, y, z);
+    this.eyeDrop = 0;
     this.yaw = yaw;
     this.pitch = 0;
     this.recoilAccum = 0;
@@ -394,16 +423,12 @@ export class Game {
 
   private fireOne(w: WeaponDef) {
     if (w.magSize && !this.state.dev?.infiniteAmmo) this.ammo--;
-    const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
-    const aiming = this.vm.aim > 0.6;
-    let spread = aiming ? w.aimSpread : w.spread;
-    if (moving) spread *= w.moveSpreadMult;
-    if (!this.body.onGround) spread *= 2;
+    const spread = this.currentSpread(w);
 
     const fwd = this.viewDir(this.pitch, this.yaw);
     const right = new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
     const up = Vector3.Cross(fwd, right).normalize();
-    const eye = new Vector3(this.body.x, this.body.y + EYE_HEIGHT, this.body.z);
+    const eye = new Vector3(this.body.x, this.body.y + this.eyeHeight(), this.body.z);
 
     const dirs: [number, number, number][] = [];
     for (let i = 0; i < w.pellets; i++) {
@@ -427,7 +452,7 @@ export class Game {
       for (const a of this.avatars.values()) {
         if (!a.root.isEnabled()) continue;
         const p = a.root.position;
-        const hit = rayPlayer(eye.x, eye.y, eye.z, dx, dy, dz, p.x, p.y, p.z, dist);
+        const hit = rayPlayer(eye.x, eye.y, eye.z, dx, dy, dz, p.x, p.y, p.z, dist, !!this.state.players.get(a.id)?.crouch);
         if (hit && hit.dist < dist) { dist = hit.dist; blood = true; }
       }
       const end = new Vector3(eye.x + dx * dist, eye.y + dy * dist, eye.z + dz * dist);
@@ -444,6 +469,23 @@ export class Game {
     this.yaw += (Math.random() - 0.5) * w.recoil * 0.4;
 
     if (w.magSize && this.ammo <= 0) this.startReload();
+  }
+
+  /** Current cone half-angle (radians) for weapon w, given the movement state. */
+  private currentSpread(w: WeaponDef): number {
+    let spread = this.vm.aim > 0.6 ? w.aimSpread : w.spread;
+    const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
+    if (moving && this.body.slideT <= 0 && !this.body.crouching) spread *= w.moveSpreadMult;
+    const mp = this.moveParams;
+    if (!this.body.onGround) spread *= mp.airSpread;
+    else if (this.body.sprinting) spread *= mp.sprintSpread;
+    else if (this.body.crouching && this.body.slideT <= 0) spread *= mp.crouchSpread;
+    return spread;
+  }
+
+  /** Eye height above the feet, lowered smoothly when crouching. */
+  private eyeHeight() {
+    return EYE_HEIGHT - this.eyeDrop;
   }
 
   private handleShooting(now: number, canShoot: boolean) {
@@ -542,6 +584,9 @@ export class Game {
     const control = alive && playing && this.locked;
 
     // --- movement
+    const mv = state.move;
+    if (mv) for (const k of MOVE_KEYS) this.baseMove[k] = mv[k];
+    this.moveParams = applyModifiers(this.baseMove, cfg);
     let fx = 0, fz = 0;
     if (control) {
       if (this.key("KeyW", "ArrowUp")) fz += 1;
@@ -549,40 +594,31 @@ export class Game {
       if (this.key("KeyD", "ArrowRight")) fx += 1;
       if (this.key("KeyA", "ArrowLeft")) fx -= 1;
     }
-    const len = Math.hypot(fx, fz) || 1;
-    fx /= len; fz /= len;
-    const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
-    const aimSlow = this.vm.aim > 0.5 ? 0.6 : 1;
-    const speed = MOVE_SPEED * (cfg.fast ? SPEED_MULT_FAST : 1);
-    const wishX = (fz * sin + fx * cos) * speed * aimSlow;
-    const wishZ = (fz * cos - fx * sin) * speed * aimSlow;
 
     if (alive) {
-      const wasGround = this.body.onGround;
-      const fallSpeed = -this.body.vy;
-      const accel = GROUND_ACCEL * (this.body.onGround ? 1 : AIR_CONTROL) * dt;
-      const ax = wishX - this.body.vx, az = wishZ - this.body.vz;
-      const al = Math.hypot(ax, az);
-      if (al > 0) {
-        const k = Math.min(1, accel / al);
-        this.body.vx += ax * k;
-        this.body.vz += az * k;
-      }
-      if (control && this.body.onGround && this.keys.has("Space")) {
-        this.body.vy = JUMP_VELOCITY;
-        this.body.onGround = false;
-      }
-      const steps = Math.ceil(dt / (1 / 120));
-      const gravity = GRAVITY * (cfg.lowGravity ? GRAVITY_MULT_LOW : 1);
-      for (let i = 0; i < steps; i++) stepBody(this.body, dt / steps, undefined, gravity);
-      if (!wasGround && this.body.onGround && fallSpeed > 6) this.sfx.jumpLand();
+      const ev = stepMove(this.body, {
+        fx, fz, yaw: this.yaw,
+        sprint: control && this.key("ShiftLeft", "ShiftRight"),
+        crouch: control && this.crouchHeld(),
+        crouchPressed: control && this.crouchPressed,
+        jumpPressed: control && this.jumpPressed,
+        aiming: control && this.aimDown && !w.melee,
+      }, this.moveParams, dt);
+      if (ev.landed > 6) this.sfx.jumpLand();
 
       const speed = Math.hypot(this.body.vx, this.body.vz);
-      if (this.body.onGround && speed > 2) {
-        this.stepTimer -= dt;
+      if (this.body.onGround && speed > 2 && this.body.slideT <= 0 && !this.body.crouching) {
+        this.stepTimer -= dt * Math.max(0.6, speed / this.moveParams.walkSpeed);
         if (this.stepTimer <= 0) { this.sfx.step(); this.stepTimer = 0.36; }
       }
+    } else {
+      this.body.crouching = false;
+      this.body.sprinting = false;
+      this.body.slideT = 0;
     }
+    this.jumpPressed = false;
+    this.crouchPressed = false;
+    this.eyeDrop += ((this.body.crouching ? CROUCH_DROP : 0) - this.eyeDrop) * Math.min(1, dt * 14);
 
     // --- recoil recovery
     if (this.recoilAccum > 0) {
@@ -596,9 +632,11 @@ export class Game {
     const baseFov = (this.settings.fov * Math.PI) / 180;
     const zoom = BASE_AIM_FOV / w.aimFov;
     const aimFov = 2 * Math.atan(Math.tan(baseFov / 2) / zoom);
-    const targetFov = aiming ? aimFov : baseFov;
+    const sprintBonus = this.body.sprinting && Math.hypot(this.body.vx, this.body.vz) > this.moveParams.walkSpeed ? this.moveParams.sprintFov * Math.PI / 180 : 0;
+    this.sprintFov += (sprintBonus - this.sprintFov) * Math.min(1, dt * 8);
+    const targetFov = aiming ? aimFov : baseFov + this.sprintFov;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
-    this.camera.position.set(this.body.x, this.body.y + EYE_HEIGHT, this.body.z);
+    this.camera.position.set(this.body.x, this.body.y + this.eyeHeight(), this.body.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
     if (!alive && this.deathAt) {
       // death cam: sink and tilt
@@ -614,12 +652,13 @@ export class Game {
     if (alive && now - this.lastInputAt >= INPUT_RATE_MS) {
       this.lastInputAt = now;
       const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
+      const crouch = this.body.crouching;
       const msg: InputMsg = {
         life: this.life,
         x: +this.body.x.toFixed(3), y: +this.body.y.toFixed(3), z: +this.body.z.toFixed(3),
-        yaw: +this.yaw.toFixed(3), pitch: +this.pitch.toFixed(3), moving,
+        yaw: +this.yaw.toFixed(3), pitch: +this.pitch.toFixed(3), moving, crouch,
       };
-      const key = `${msg.x},${msg.y},${msg.z},${msg.yaw},${msg.pitch},${moving}`;
+      const key = `${msg.x},${msg.y},${msg.z},${msg.yaw},${msg.pitch},${moving},${crouch}`;
       if (key !== this.lastSent || now - this.lastSentAt > 500) {
         this.room.send("input", msg);
         this.lastSent = key;
@@ -635,7 +674,7 @@ export class Game {
       const a = this.avatars.get(id);
       if (!a) return;
       a.setWeapon(p.weapon);
-      a.update(dt, this.sample(a.samples, renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }, p.moving, p.alive, p.protected);
+      a.update(dt, this.sample(a.samples, renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }, p.moving, p.alive, p.protected, p.crouch);
     });
 
     this.fx.update(dt);
@@ -649,10 +688,7 @@ export class Game {
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
     this.hud.setScope(scoped);
     this.hud.setProtected(alive && me.protected);
-    const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
-    let spread = this.vm.aim > 0.6 ? w.aimSpread : w.spread;
-    if (moving) spread *= w.moveSpreadMult;
-    if (!this.body.onGround) spread *= 2;
+    const spread = this.currentSpread(w);
     const px = Math.tan(spread) / Math.tan(this.camera.fov / 2) * (this.canvas.clientWidth / 2);
     this.hud.setSpread(4 + px);
     this.hud.tick(dt, alive ? me.hp / cfg.maxHp * 100 : 100);
@@ -685,6 +721,7 @@ export class Game {
       else this.devMenu.update({
         closeSpawn: !!dev?.closeSpawn, infiniteAmmo: !!dev?.infiniteAmmo, fastRespawn: !!dev?.fastRespawn,
         god: !!me.god, level: this.level, ladder: [...state.ladder], dummies, alive, settings: cfg,
+        move: { ...this.baseMove },
       });
     }
 
