@@ -729,7 +729,7 @@ export class Game {
     });
     room.onMessage("faaah", (m: FaaahMsg) => this.onFaaah(m));
     room.onMessage("devlog", (m: DevLogMsg) => this.hud.devlog(m.by, m.text));
-    room.onMessage("restart", () => { this.endStats = []; this.hud.toast("Nouvelle partie !", "Bonne chance"); });
+    room.onMessage("restart", () => { this.endStats = []; this.hud.clearKillHistory(); this.hud.toast("Nouvelle partie !", "Bonne chance"); });
     this.pingTimer = -1;
     this.sendPing();
   }
