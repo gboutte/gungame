@@ -17,8 +17,14 @@ import {
 } from "../shared/movement";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
-  SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg,
+  SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg, EndStat, WinMsg,
 } from "../shared/protocol";
+
+interface Stats {
+  shots: number; hits: number; heads: number; streak: number; bestStreak: number; dmg: number;
+  knifeKills: number; leaderKills: number; byWeapon: Record<number, number>;
+}
+const newStats = (): Stats => ({ shots: 0, hits: 0, heads: 0, streak: 0, bestStreak: 0, dmg: 0, knifeKills: 0, leaderKills: 0, byWeapon: {} });
 
 interface Runtime {
   lastInputAt: number;
@@ -30,6 +36,7 @@ interface Runtime {
   home?: SpawnPoint; // dummies respawn where they were placed
   lastDamageAt: number;
   regenAcc: number;
+  stats: Stats;
 }
 
 interface SnapPos { x: number; y: number; z: number; crouch: boolean }
@@ -130,7 +137,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.set(client.sessionId, p);
     this.rt.set(client.sessionId, {
       lastInputAt: Date.now(), lastShotAt: 0, ammo: this.weaponOf(p).magSize,
-      reloadUntil: 0, respawnAt: 0, protectedUntil: 0, lastDamageAt: 0, regenAcc: 0,
+      reloadUntil: 0, respawnAt: 0, protectedUntil: 0, lastDamageAt: 0, regenAcc: 0, stats: newStats(),
     });
     this.spawn(client.sessionId);
   }
@@ -160,6 +167,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
   private tick() {
     const now = Date.now();
+    this.updateLeader();
     const dt = Math.min(0.2, (now - this.lastTickAt) / 1000);
     this.lastTickAt = now;
 
@@ -243,7 +251,10 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.winner = "";
     if (this.cfg.ladder === "random") this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder("random"));
     this.startClock();
+    this.state.leaderId = "";
     this.state.players.forEach((p, id) => {
+      const r = this.rt.get(id);
+      if (r) r.stats = newStats();
       this.setLevel(p, 0);
       p.kills = 0; p.deaths = 0;
       this.spawn(id);
@@ -418,6 +429,10 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       }
     }
 
+    r.stats.shots++;
+    if (damage.size) r.stats.hits++;
+    if ([...damage.values()].some((d) => d.head)) r.stats.heads++;
+
     if (!w.melee || hitPlayer.some(Boolean)) {
       this.broadcast("shot", { id, w: p.weapon, o: [ox, oy, oz], e: ends, hitPlayer } satisfies ShotFxMsg, { except: client });
     } else {
@@ -553,7 +568,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.set(id, p);
     this.rt.set(id, {
       lastInputAt: Date.now(), lastShotAt: 0, ammo: 0, reloadUntil: 0, respawnAt: 0, protectedUntil: 0, home: spot,
-      lastDamageAt: 0, regenAcc: 0,
+      lastDamageAt: 0, regenAcc: 0, stats: newStats(),
     });
     this.setLevel(p, 0);
     this.spawn(id);
@@ -578,6 +593,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     }
 
     const kill = dmg >= victim.hp;
+    const krt = this.rt.get(killerId);
+    if (krt) krt.stats.dmg += Math.min(dmg, victim.hp);
     victim.hp = kill ? 0 : victim.hp - dmg;
     const vrt = this.rt.get(victimId);
     if (vrt) { vrt.lastDamageAt = Date.now(); vrt.regenAcc = 0; }
@@ -595,6 +612,16 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const respawnMs = this.state.dev.fastRespawn || victim.dummy ? 800 : Math.max(500, this.cfg.respawnSec * 1000);
     if (vr) vr.respawnAt = Date.now() + respawnMs;
     killer.kills++;
+    const wasLeader = this.cfg.leaderHunt && victimId === this.state.leaderId && killerId !== victimId;
+    if (krt) {
+      const st = krt.stats;
+      st.streak++;
+      st.bestStreak = Math.max(st.bestStreak, st.streak);
+      st.byWeapon[weapon] = (st.byWeapon[weapon] ?? 0) + 1;
+      if (melee) st.knifeKills++;
+      if (wasLeader) st.leaderKills++;
+    }
+    if (vr) vr.stats.streak = 0;
 
     // Knife kill: the victim goes down one weapon.
     const demoted = melee && this.cfg.knifeDemote && victim.level > 0 && !wasLast;
@@ -607,11 +634,16 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         this.setLevel(killer, killer.level + 1);
         levelUp = true;
       }
+      // Leader hunt: one extra weapon for taking the leader down (never skips the last weapon).
+      if (wasLeader && killer.level < this.lastLevel) {
+        this.setLevel(killer, killer.level + 1);
+        levelUp = true;
+      }
     }
 
     this.broadcast("kill", {
       killer: killerId, victim: victimId, weapon, head, killerName: killer.name, victimName: victim.name,
-      killerOnLast: levelUp && killer.level === this.lastLevel, demoted,
+      killerOnLast: levelUp && killer.level === this.lastLevel, demoted, leaderKill: wasLeader,
     } satisfies KillMsg);
 
     if (wasLast) {
@@ -636,6 +668,33 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.phase = "ended";
     this.state.winner = w?.name ?? "?";
     this.state.restartAt = Date.now() + END_SCREEN_MS;
-    this.broadcast("win", { id: winnerId, name: this.state.winner });
+    this.state.leaderId = "";
+    const stats: EndStat[] = [];
+    this.state.players.forEach((p, id) => {
+      const st = this.rt.get(id)?.stats;
+      if (!st || p.dummy) return;
+      let fav = -1;
+      for (const [k, v] of Object.entries(st.byWeapon)) if (fav < 0 || v > (st.byWeapon[fav] ?? 0)) fav = Number(k);
+      stats.push({
+        id, name: p.name, color: p.color, level: p.level, kills: p.kills, deaths: p.deaths,
+        shots: st.shots, hits: st.hits, heads: st.heads, bestStreak: st.bestStreak, dmg: Math.round(st.dmg),
+        knifeKills: st.knifeKills, leaderKills: st.leaderKills, favWeapon: fav,
+      });
+    });
+    this.broadcast("win", { id: winnerId, name: this.state.winner, stats } satisfies WinMsg);
+  }
+
+  /** "Leader hunt": the single most advanced player (from the 2nd weapon on) is the leader. */
+  private updateLeader() {
+    if (!this.cfg.leaderHunt || this.state.phase !== "playing") { this.state.leaderId = ""; return; }
+    let best: [string, Player] | null = null;
+    let tie = false;
+    const score = (p: Player) => p.level * 1000 + p.progress * 100 + Math.min(99, p.kills);
+    this.state.players.forEach((p, id) => {
+      if (!best || score(p) > score(best[1])) { best = [id, p]; tie = false; }
+      else if (score(p) === score(best[1])) tie = true;
+    });
+    const b = best as [string, Player] | null;
+    this.state.leaderId = b && !tie && b[1].level >= 1 ? b[0] : "";
   }
 }

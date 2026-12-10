@@ -8,7 +8,7 @@ type Field =
 
 const FIELDS: (Field | string)[] = [
   "Règles",
-  { key: "ladder", label: "Parcours", kind: "select", options: [["normal", "Normal (10 armes)"], ["short", "Court (5 armes)"], ["random", "Aléatoire (10, ordre au hasard)"]] },
+  { key: "ladder", label: "Parcours", kind: "select", options: [["normal", "Normal (10 armes)"], ["short", "Court (5 armes)"], ["random", "Aléatoire (10, ordre au hasard)"], ["reverse", "Inversé (du Magnum au pistolet)"]] },
   { key: "killsPerWeapon", label: "Kills par arme", kind: "select", options: [[1, "1"], [2, "2"]] },
   { key: "knifeDemote", label: "Rétrogradation au couteau", hint: "Tué au couteau = une arme en moins (actif avec le couteau permanent, à venir)", kind: "bool" },
   { key: "timeLimitMin", label: "Limite de temps", hint: "Le plus avancé gagne à la fin", kind: "select", options: [[0, "Aucune"], [5, "5 min"], [10, "10 min"], [15, "15 min"]] },
@@ -23,6 +23,7 @@ const FIELDS: (Field | string)[] = [
   { key: "instagib", label: "One-shot", hint: "Toute touche tue", kind: "bool" },
   { key: "lowGravity", label: "Gravité lunaire", kind: "bool" },
   { key: "fast", label: "Vitesse x1.5", kind: "bool" },
+  { key: "leaderHunt", label: "Chasse au leader", hint: "Le 1er est visible à travers les murs ; le tuer fait avancer de 2 armes", kind: "bool" },
 ];
 
 export function renderSettingsForm(values: GameSettings = DEFAULT_SETTINGS): string {

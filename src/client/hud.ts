@@ -1,5 +1,6 @@
 // DOM HUD. Writes only when values change, to keep layout work out of the frame loop.
 import { WEAPONS } from "../shared/weapons";
+import type { EndStat } from "../shared/protocol";
 import { PLAYER_COLORS } from "../shared/constants";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -170,11 +171,12 @@ export class Hud {
     if (this.changed("sb", html)) this.el.sbBody.innerHTML = html;
   }
 
-  end(show: boolean, winner = "", rows: ScoreRow[] = [], restartSec = 0) {
+  end(show: boolean, winner = "", rows: ScoreRow[] = [], restartSec = 0, stats: EndStat[] = [], meId = "") {
     this.el.endScreen.classList.toggle("hidden", !show);
     if (!show) { this.last.endKey = undefined; return; }
-    const key = winner + rows.map((r) => r.id).join();
+    const key = winner + rows.map((r) => r.id).join() + "|" + stats.length;
     if (this.changed("endKey", key)) {
+      $("endStats").innerHTML = stats.length ? renderEndStats(stats, meId) : "";
       this.el.winnerName.textContent = winner;
       const top = rows.slice(0, 3);
       const order = [top[1], top[0], top[2]];
@@ -185,4 +187,42 @@ export class Hud {
     const txt = `Nouvelle partie dans ${restartSec}…`;
     if (this.changed("restart", txt)) this.el.restartIn.textContent = txt;
   }
+}
+
+const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) : 0);
+
+/** Fun titles: each goes to the best player for that stat (if it is worth mentioning). */
+function titles(stats: EndStat[]): { icon: string; title: string; who: string; why: string }[] {
+  const out: { icon: string; title: string; who: string; why: string }[] = [];
+  const best = (score: (s: EndStat) => number, min: number) => {
+    let b: EndStat | null = null;
+    for (const s of stats) if (score(s) >= min && (!b || score(s) > score(b))) b = s;
+    return b;
+  };
+  const acc = best((s) => (s.shots >= 10 ? pct(s.hits, s.shots) : -1), 1);
+  if (acc) out.push({ icon: "🎯", title: "L'œil de lynx", who: acc.name, why: `${pct(acc.hits, acc.shots)} % de précision` });
+  const hs = best((s) => s.heads, 3);
+  if (hs) out.push({ icon: "🧠", title: "Tête chercheuse", who: hs.name, why: `${hs.heads} headshots` });
+  const st = best((s) => s.bestStreak, 3);
+  if (st) out.push({ icon: "🔥", title: "Inarrêtable", who: st.name, why: `série de ${st.bestStreak} kills` });
+  const kn = best((s) => s.knifeKills, 1);
+  if (kn) out.push({ icon: "🔪", title: "Le boucher", who: kn.name, why: `${kn.knifeKills} kill${kn.knifeKills > 1 ? "s" : ""} au couteau` });
+  const lk = best((s) => s.leaderKills, 1);
+  if (lk) out.push({ icon: "👑", title: "Chasseur de rois", who: lk.name, why: `${lk.leaderKills} leader${lk.leaderKills > 1 ? "s" : ""} abattu${lk.leaderKills > 1 ? "s" : ""}` });
+  const dm = best((s) => s.dmg, 1);
+  if (dm) out.push({ icon: "💥", title: "Rouleau compresseur", who: dm.name, why: `${dm.dmg} dégâts infligés` });
+  if (stats.length > 1) {
+    const dd = best((s) => s.deaths, 3);
+    if (dd) out.push({ icon: "🧀", title: "La passoire", who: dd.name, why: `${dd.deaths} morts` });
+  }
+  return out;
+}
+
+function renderEndStats(stats: EndStat[], meId: string): string {
+  const t = titles(stats);
+  const sorted = [...stats].sort((a, b) => b.level - a.level || b.kills - a.kills);
+  return `${t.length ? `<div class="titles">${t.map((x) => `<div class="ttl"><span class="ti">${x.icon}</span><b>${esc(x.title)}</b><span class="tw">${esc(x.who)}</span><small>${esc(x.why)}</small></div>`).join("")}</div>` : ""}
+    <table class="stats"><thead><tr><th></th><th>Joueur</th><th>Kills</th><th>Morts</th><th>Précision</th><th>Headshots</th><th>Série</th><th>Dégâts</th><th>Arme fétiche</th></tr></thead><tbody>
+    ${sorted.map((s) => `<tr class="${s.id === meId ? "me" : ""}"><td><span class="dot" style="background:${PLAYER_COLORS[s.color % PLAYER_COLORS.length]}"></span></td><td>${esc(s.name)}</td><td>${s.kills}</td><td>${s.deaths}</td><td>${pct(s.hits, s.shots)} %</td><td>${s.heads}</td><td>${s.bestStreak}</td><td>${s.dmg}</td><td>${s.favWeapon >= 0 ? esc(WEAPONS[s.favWeapon]?.name ?? "?") : "—"}</td></tr>`).join("")}
+    </tbody></table>`;
 }

@@ -101,6 +101,48 @@ export class Avatar {
     for (const m of this.meshes) shadows?.addShadowCaster(m, false);
   }
 
+  private leader = false;
+  private crown?: Mesh;
+
+  /** "Leader hunt": crown + name tag drawn on top of everything (seen through walls). */
+  setLeader(on: boolean) {
+    if (on === this.leader) return;
+    this.leader = on;
+    if (on && !this.crown) {
+      const tex = new DynamicTexture("crown", { width: 256, height: 128 }, this.scene, false);
+      tex.hasAlpha = true;
+      const ctx = tex.getContext() as CanvasRenderingContext2D;
+      ctx.font = "bold 70px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("👑", 128, 54);
+      ctx.font = "bold 30px system-ui, sans-serif";
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = "rgba(0,0,0,0.8)";
+      ctx.strokeText("LEADER", 128, 108);
+      ctx.fillStyle = "#ffb547";
+      ctx.fillText("LEADER", 128, 108);
+      tex.update();
+      const mat = new StandardMaterial("crownm", this.scene);
+      mat.diffuseTexture = tex;
+      mat.emissiveColor = new Color3(1, 1, 1);
+      mat.disableLighting = true;
+      mat.useAlphaFromDiffuseTexture = true;
+      mat.backFaceCulling = false;
+      mat.fogEnabled = false;
+      this.crown = CreatePlane("crownp", { width: 0.9, height: 0.45 }, this.scene);
+      this.crown.material = mat;
+      this.crown.parent = this.root;
+      this.crown.position.y = 2.7;
+      this.crown.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      this.crown.isPickable = false;
+      this.crown.renderingGroupId = 2;
+    }
+    if (this.crown) this.crown.setEnabled(on);
+    this.tag.renderingGroupId = on ? 2 : 0;
+    (this.tag.material as StandardMaterial).fogEnabled = !on;
+  }
+
   setName(name: string, color: string) {
     const ctx = this.tagTex.getContext() as CanvasRenderingContext2D;
     ctx.clearRect(0, 0, 512, 96);
@@ -163,6 +205,17 @@ export class Avatar {
       }
     }
 
+    if (this.crown) {
+      this.crown.isVisible = alive;
+      // keep it readable from far away: grows with the distance to the camera
+      const cam = this.scene.activeCamera;
+      if (cam && this.leader) {
+        const d = Math.hypot(cam.globalPosition.x - s.x, cam.globalPosition.z - s.z);
+        const k = Math.max(1, d / 7);
+        this.crown.scaling.setAll(k);
+        this.crown.position.y = 2.5 + 0.25 * k;
+      }
+    }
     const shieldOn = prot && alive;
     for (const m of this.meshes) {
       if (shieldOn) m.visibility = 0.55 + Math.sin(performance.now() / 80) * 0.2;
@@ -173,6 +226,7 @@ export class Avatar {
   dispose() {
     this.weapon?.dispose();
     this.tag.material?.dispose();
+    if (this.crown) { (this.crown.material as StandardMaterial | null)?.diffuseTexture?.dispose(); this.crown.material?.dispose(); this.crown.dispose(); }
     this.tagTex.dispose();
     this.root.dispose();
   }

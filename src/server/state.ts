@@ -58,6 +58,7 @@ export class GameState extends Schema {
   @type("float64") restartAt = 0;
   @type("string") name = "";
   @type("string") ownerId = "";
+  @type("string") leaderId = "";
   @type("string") settings = "{}"; // JSON GameSettings
   @type(["uint8"]) ladder = new ArraySchema<number>();
   @type("float64") endsAt = 0; // 0 = no time limit
