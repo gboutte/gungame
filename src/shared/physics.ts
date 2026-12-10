@@ -1,6 +1,6 @@
 // Tiny deterministic AABB physics shared by client (prediction) and server (validation).
 import {
-  PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, GRAVITY,
+  PLAYER_RADIUS, PLAYER_HEIGHT, STEP_HEIGHT, CROUCH_DROP,
   BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP,
 } from "./constants";
 import { MAP_BOXES, type MapBox } from "./map";
@@ -9,25 +9,29 @@ export interface Body {
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
   onGround: boolean;
+  h?: number; // body height (crouching), PLAYER_HEIGHT by default
 }
 
 const EPS = 1e-4;
 
-function overlaps(b: MapBox, x: number, y: number, z: number): boolean {
+function overlaps(b: MapBox, x: number, y: number, z: number, h = PLAYER_HEIGHT): boolean {
   return (
     x + PLAYER_RADIUS > b.min[0] && x - PLAYER_RADIUS < b.max[0] &&
-    y + PLAYER_HEIGHT > b.min[1] && y < b.max[1] &&
+    y + h > b.min[1] && y < b.max[1] &&
     z + PLAYER_RADIUS > b.min[2] && z - PLAYER_RADIUS < b.max[2]
   );
 }
 
-export function collidesAt(x: number, y: number, z: number, boxes: readonly MapBox[] = MAP_BOXES): boolean {
-  for (const b of boxes) if (overlaps(b, x, y, z)) return true;
+export function collidesAt(
+  x: number, y: number, z: number, boxes: readonly MapBox[] = MAP_BOXES, h = PLAYER_HEIGHT,
+): boolean {
+  for (const b of boxes) if (overlaps(b, x, y, z, h)) return true;
   return false;
 }
 
 /** Integrates gravity and velocity, resolving collisions axis by axis with step-up. */
-export function stepBody(body: Body, dt: number, boxes: readonly MapBox[] = MAP_BOXES, gravity = GRAVITY): void {
+export function stepBody(body: Body, dt: number, boxes: readonly MapBox[], gravity: number): void {
+  const h = body.h ?? PLAYER_HEIGHT;
   body.vy -= gravity * dt;
   if (body.vy < -40) body.vy = -40;
 
@@ -36,29 +40,29 @@ export function stepBody(body: Body, dt: number, boxes: readonly MapBox[] = MAP_
   body.onGround = false;
   body.y += body.vy * dt;
   for (const b of boxes) {
-    if (!overlaps(b, body.x, body.y, body.z)) continue;
+    if (!overlaps(b, body.x, body.y, body.z, h)) continue;
     if (body.vy <= 0) {
       body.y = b.max[1];
       body.onGround = true;
     } else {
-      body.y = b.min[1] - PLAYER_HEIGHT - EPS;
+      body.y = b.min[1] - h - EPS;
     }
     body.vy = 0;
   }
 
   // --- X and Z axes with step-up
   const canStep = wasOnGround || body.onGround;
-  moveAxis(body, 0, body.vx * dt, canStep, boxes);
-  moveAxis(body, 2, body.vz * dt, canStep, boxes);
+  moveAxis(body, 0, body.vx * dt, canStep, boxes, h);
+  moveAxis(body, 2, body.vz * dt, canStep, boxes, h);
 }
 
-function moveAxis(body: Body, axis: 0 | 2, delta: number, canStep: boolean, boxes: readonly MapBox[]) {
+function moveAxis(body: Body, axis: 0 | 2, delta: number, canStep: boolean, boxes: readonly MapBox[], h: number) {
   if (delta === 0) return;
   if (axis === 0) body.x += delta; else body.z += delta;
   for (const b of boxes) {
-    if (!overlaps(b, body.x, body.y, body.z)) continue;
+    if (!overlaps(b, body.x, body.y, body.z, h)) continue;
     const rise = b.max[1] - body.y;
-    if (canStep && rise > 0 && rise <= STEP_HEIGHT && !collidesAt(body.x, b.max[1] + EPS, body.z, boxes)) {
+    if (canStep && rise > 0 && rise <= STEP_HEIGHT && !collidesAt(body.x, b.max[1] + EPS, body.z, boxes, h)) {
       body.y = b.max[1] + EPS;
       continue;
     }
@@ -126,14 +130,15 @@ export function raycastMap(
 /** Ray vs a player's hitboxes at feet position (x,y,z). Returns {dist, head} or null. */
 export function rayPlayer(
   ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
-  x: number, y: number, z: number, maxDist: number,
+  x: number, y: number, z: number, maxDist: number, crouch = false,
 ): { dist: number; head: boolean } | null {
+  const drop = crouch ? CROUCH_DROP : 0;
   const head = rayBox(ox, oy, oz, dx, dy, dz,
-    x - HEAD_HALF_WIDTH, y + BODY_TOP, z - HEAD_HALF_WIDTH,
-    x + HEAD_HALF_WIDTH, y + HEAD_TOP, z + HEAD_HALF_WIDTH, maxDist);
+    x - HEAD_HALF_WIDTH, y + BODY_TOP - drop, z - HEAD_HALF_WIDTH,
+    x + HEAD_HALF_WIDTH, y + HEAD_TOP - drop, z + HEAD_HALF_WIDTH, maxDist);
   const body = rayBox(ox, oy, oz, dx, dy, dz,
     x - BODY_HALF_WIDTH, y, z - BODY_HALF_WIDTH,
-    x + BODY_HALF_WIDTH, y + BODY_TOP, z + BODY_HALF_WIDTH, maxDist);
+    x + BODY_HALF_WIDTH, y + BODY_TOP - drop, z + BODY_HALF_WIDTH, maxDist);
   if (head < 0 && body < 0) return null;
   if (head >= 0 && (body < 0 || head <= body)) return { dist: head, head: true };
   return { dist: body, head: false };

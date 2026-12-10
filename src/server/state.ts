@@ -1,4 +1,5 @@
 import { Schema, MapSchema, ArraySchema, type } from "@colyseus/schema";
+import { DEFAULT_MOVE } from "../shared/movement";
 
 export class Player extends Schema {
   @type("string") name = "";
@@ -9,6 +10,7 @@ export class Player extends Schema {
   @type("float32") yaw = 0;
   @type("float32") pitch = 0;
   @type("boolean") moving = false;
+  @type("boolean") crouch = false;
   @type("uint8") hp = 100;
   @type("uint8") level = 0; // position on the ladder
   @type("uint8") weapon = 0; // weapon index (ladder[level])
@@ -29,14 +31,37 @@ export class DevSettings extends Schema {
   @type("boolean") fastRespawn = false;
 }
 
+/** Movement tuning (see shared/movement.ts), editable by the room owner from the F2 menu. */
+export class MoveSettings extends Schema {
+  @type("float32") walkSpeed = DEFAULT_MOVE.walkSpeed;
+  @type("float32") sprintMult = DEFAULT_MOVE.sprintMult;
+  @type("float32") crouchSpeed = DEFAULT_MOVE.crouchSpeed;
+  @type("float32") groundAccel = DEFAULT_MOVE.groundAccel;
+  @type("float32") airControl = DEFAULT_MOVE.airControl;
+  @type("float32") gravity = DEFAULT_MOVE.gravity;
+  @type("float32") jumpHeight = DEFAULT_MOVE.jumpHeight;
+  @type("float32") slideBoost = DEFAULT_MOVE.slideBoost;
+  @type("float32") slideTime = DEFAULT_MOVE.slideTime;
+  @type("float32") slideCooldown = DEFAULT_MOVE.slideCooldown;
+  @type("float32") coyoteTime = DEFAULT_MOVE.coyoteTime;
+  @type("float32") jumpBuffer = DEFAULT_MOVE.jumpBuffer;
+  @type("float32") aimSlow = DEFAULT_MOVE.aimSlow;
+  @type("float32") sprintSpread = DEFAULT_MOVE.sprintSpread;
+  @type("float32") crouchSpread = DEFAULT_MOVE.crouchSpread;
+  @type("float32") airSpread = DEFAULT_MOVE.airSpread;
+  @type("float32") sprintFov = DEFAULT_MOVE.sprintFov;
+}
+
 export class GameState extends Schema {
   @type("string") phase: "playing" | "ended" = "playing";
   @type("string") winner = "";
   @type("float64") restartAt = 0;
+  @type("string") name = "";
   @type("string") ownerId = "";
   @type("string") settings = "{}"; // JSON GameSettings
   @type(["uint8"]) ladder = new ArraySchema<number>();
   @type("float64") endsAt = 0; // 0 = no time limit
   @type(DevSettings) dev = new DevSettings();
+  @type(MoveSettings) move = new MoveSettings();
   @type({ map: Player }) players = new MapSchema<Player>();
 }

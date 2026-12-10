@@ -4,6 +4,12 @@ import { PLAYER_COLORS } from "../shared/constants";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
+/** Crosshair style per weapon (see #crosshair[data-style] in style.css). */
+const CROSSHAIR: Record<string, string> = {
+  pistol: "pistol", revolver: "pistol", deagle: "pistol", smg: "rifle", ar: "rifle",
+  burst: "burst", lmg: "lmg", shotgun: "shotgun", sniper: "sniper", knife: "knife",
+};
+
 export interface ScoreRow { id: string; name: string; color: number; level: number; weapon: number; kills: number; deaths: number; alive: boolean }
 
 function esc(s: string) {
@@ -51,7 +57,7 @@ export class Hud {
     if (!w) return;
     const prog = killsPerWeapon > 1 && level < last ? ` (${progress}/${killsPerWeapon})` : "";
     this.el.weaponName.textContent = `${w.name} · ${level + 1}/${ladder.length}${prog}`;
-    this.el.crosshair.classList.toggle("knife", !!w.melee);
+    this.el.crosshair.dataset.style = CROSSHAIR[w.id] ?? "rifle";
     this.el.ladder.innerHTML = ladder.map((wi, i) => {
       const name = WEAPONS[wi]?.name ?? "?";
       const icon = WEAPONS[wi]?.melee ? "🔪" : String(i + 1);
@@ -81,6 +87,10 @@ export class Hud {
     const v = Math.round(px);
     if (!this.changed("spread", v)) return;
     this.el.crosshair.style.setProperty("--gap", `${v}px`);
+  }
+
+  setAds(on: boolean) {
+    if (this.changed("ads", on)) this.el.crosshair.classList.toggle("ads", on);
   }
 
   setScope(on: boolean) {

@@ -1,18 +1,21 @@
 import { Room, type Client } from "colyseus";
 import { GameState, Player } from "./state";
 import {
-  MAX_PLAYERS, PATCH_RATE_MS, SERVER_TICK_MS, EYE_HEIGHT, MOVE_SPEED, JUMP_VELOCITY, STEP_HEIGHT,
+  MAX_PLAYERS, PATCH_RATE_MS, SERVER_TICK_MS, EYE_HEIGHT, STEP_HEIGHT, CROUCH_DROP,
   MAX_HP, RESPAWN_DELAY_MS, SPAWN_PROTECTION_MS, END_SCREEN_MS, MAX_LAG_COMPENSATION_MS,
   PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS,
 } from "../shared/constants";
 import { WEAPONS, minShotGapMs, type WeaponDef } from "../shared/weapons";
 import {
-  sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS, GRAVITY_MULT_LOW, SPEED_MULT_FAST,
+  sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
   REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings,
 } from "../shared/settings";
 import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import { FEATURES } from "./features";
+import {
+  DEFAULT_MOVE, MOVE_KEYS, MOVE_LIMITS, applyModifiers, clampMoveParam, jumpVelocity, maxHorizSpeed, type MoveParams,
+} from "../shared/movement";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
   SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg, FaaahMsg, FaaahReason,
@@ -32,9 +35,10 @@ interface Runtime {
   missedShots?: number; // shots in a row that hit nobody (faaah: whole magazine missed)
 }
 
+interface SnapPos { x: number; y: number; z: number; crouch: boolean }
 interface Snapshot {
   t: number;
-  pos: Map<string, { x: number; y: number; z: number }>;
+  pos: Map<string, SnapPos>;
 }
 
 const HISTORY_MS = 1000;
@@ -49,9 +53,9 @@ function isNum(n: unknown): n is number {
 }
 
 /** Generous "is this position inside the level geometry?" check (shrunk body). */
-function insideGeometry(x: number, y: number, z: number): boolean {
+function insideGeometry(x: number, y: number, z: number, h = PLAYER_HEIGHT): boolean {
   const r = PLAYER_RADIUS - 0.12;
-  const y0 = y + 0.15, y1 = y + PLAYER_HEIGHT - 0.15;
+  const y0 = y + 0.15, y1 = y + h - 0.15;
   for (const b of MAP_BOXES) {
     if (x + r > b.min[0] && x - r < b.max[0] && y1 > b.min[1] && y0 < b.max[1] &&
         z + r > b.min[2] && z - r < b.max[2]) return true;
@@ -76,6 +80,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private history: Snapshot[] = [];
   private tickMs = 0;
   private dummyCount = 0;
+  /** After a movement tuning change, the previous (looser) limits stay valid for a moment. */
+  private moveGrace = { until: 0, speed: 0, jumpV: 0 };
   private cfg: GameSettings = DEFAULT_SETTINGS;
   private lastTickAt = Date.now();
 
@@ -89,6 +95,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const isPublic = options?.isPublic !== false;
     const roomName = sanitizeName(options?.roomName, `Partie de ${sanitizeName(options?.name, "quelqu'un")}`, 28);
     this.listingName = roomName;
+    this.state.name = roomName;
     this.listingPublic = isPublic;
     if (!isPublic) this.setPrivate(true);
     this.applySettings(sanitizeSettings(options?.settings));
@@ -160,8 +167,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.lastTickAt = now;
 
     // lag compensation history
-    const pos = new Map<string, { x: number; y: number; z: number }>();
-    this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z }); });
+    const pos = new Map<string, SnapPos>();
+    this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z, crouch: p.crouch }); });
     this.history.push({ t: now, pos });
     while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift();
 
@@ -258,6 +265,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const pick = at ?? r.home ?? this.pickSpawn(id);
 
     p.x = pick.x; p.y = pick.y; p.z = pick.z; p.yaw = pick.yaw; p.pitch = 0;
+    p.crouch = false;
     p.hp = this.cfg.maxHp;
     p.alive = true;
     p.protected = !p.dummy && this.cfg.spawnProtectionSec > 0;
@@ -298,22 +306,35 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     p.yaw = m.yaw;
     p.pitch = Math.max(-1.55, Math.min(1.55, m.pitch));
     p.moving = !!m.moving;
+    p.crouch = !!m.crouch;
     if (this.state.phase === "ended") return; // frozen during the podium
 
     const dt = Math.min(0.6, Math.max(0.016, (now - r.lastInputAt) / 1000));
     r.lastInputAt = now;
+    const mp = this.moveParams();
+    const grace = now < this.moveGrace.until;
+    const maxSpeed = Math.max(maxHorizSpeed(mp), grace ? this.moveGrace.speed : 0);
+    const jumpV = Math.max(jumpVelocity(mp), grace ? this.moveGrace.jumpV : 0);
     const horiz = Math.hypot(m.x - p.x, m.z - p.z);
     const up = m.y - p.y;
-    const speed = MOVE_SPEED * (this.cfg.fast ? SPEED_MULT_FAST : 1);
-    const okHoriz = horiz <= speed * dt * 1.5 + 0.6;
-    const okUp = up <= JUMP_VELOCITY * dt * 1.3 + STEP_HEIGHT + 0.3;
+    const okHoriz = horiz <= maxSpeed * dt * 1.5 + 0.6;
+    const okUp = up <= jumpV * dt * 1.3 + STEP_HEIGHT + 0.3;
     const inBounds = Math.abs(m.x) < 32 && Math.abs(m.z) < 32 && m.y > -1 && m.y < 12;
+    const h = p.crouch ? PLAYER_HEIGHT - CROUCH_DROP : PLAYER_HEIGHT;
 
-    if (okHoriz && okUp && inBounds && !insideGeometry(m.x, m.y, m.z)) {
+    if (okHoriz && okUp && inBounds && !insideGeometry(m.x, m.y, m.z, h)) {
       p.x = m.x; p.y = m.y; p.z = m.z;
     } else {
       client.send("correct", { life: p.life, x: p.x, y: p.y, z: p.z } satisfies CorrectMsg);
     }
+  }
+
+  /** Effective movement parameters: F2 tuning + match modifiers. */
+  private moveParams(): MoveParams {
+    const m = this.state.move;
+    const p = { ...DEFAULT_MOVE };
+    for (const k of MOVE_KEYS) p[k] = m[k];
+    return applyModifiers(p, this.cfg);
   }
 
   private handleReload(client: Client) {
@@ -358,8 +379,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     // Origin must be close to where the server thinks the eyes are.
     let [ox, oy, oz] = m.o;
-    if (Math.hypot(ox - p.x, oy - (p.y + EYE_HEIGHT), oz - p.z) > 1.6) {
-      ox = p.x; oy = p.y + EYE_HEIGHT; oz = p.z;
+    const eyeY = p.y + EYE_HEIGHT - (p.crouch ? CROUCH_DROP : 0);
+    if (Math.hypot(ox - p.x, oy - eyeY, oz - p.z) > 1.6) {
+      ox = p.x; oy = eyeY; oz = p.z;
     }
 
     // Lag compensation: positions as seen by the shooter.
@@ -385,8 +407,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
       this.state.players.forEach((o, oid) => {
         if (oid === id || !o.alive || o.protected) return;
-        const sp = snap?.get(oid) ?? { x: o.x, y: o.y, z: o.z };
-        const hit = rayPlayer(ox, oy, oz, dx, dy, dz, sp.x, sp.y, sp.z, best);
+        const sp = snap?.get(oid) ?? { x: o.x, y: o.y, z: o.z, crouch: o.crouch };
+        const hit = rayPlayer(ox, oy, oz, dx, dy, dz, sp.x, sp.y, sp.z, best, sp.crouch);
         if (hit && hit.dist < best) { best = hit.dist; victim = oid; head = hit.head; }
       });
 
@@ -464,6 +486,21 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         log(`Paramètres appliqués, partie relancée : ${settingsSummary(s)}`);
         break;
       }
+      case "move": {
+        const key = m.key as keyof MoveParams;
+        if (!MOVE_KEYS.includes(key)) return;
+        const value = clampMoveParam(key, Number(m.value));
+        if (value === this.state.move[key]) return;
+        this.startMoveGrace();
+        this.state.move[key] = value;
+        log(`${MOVE_LIMITS[key].label} → ${+value.toFixed(2)}`);
+        break;
+      }
+      case "moveReset":
+        this.startMoveGrace();
+        for (const k of MOVE_KEYS) this.state.move[k] = DEFAULT_MOVE[k];
+        log("Déplacements remis par défaut");
+        break;
       case "addDummy":
         if (this.addDummy(me)) log("Mannequin ajouté");
         break;
@@ -492,6 +529,16 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         this.restartMatch();
         break;
     }
+  }
+
+  private startMoveGrace() {
+    const mp = this.moveParams();
+    const active = Date.now() < this.moveGrace.until;
+    this.moveGrace = {
+      until: Date.now() + 3000,
+      speed: Math.max(maxHorizSpeed(mp), active ? this.moveGrace.speed : 0),
+      jumpV: Math.max(jumpVelocity(mp), active ? this.moveGrace.jumpV : 0),
+    };
   }
 
   /** A point `dist` meters around `p` (starting in front, rotated by `angle`) that is not inside a wall. */

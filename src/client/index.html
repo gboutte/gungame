@@ -12,53 +12,108 @@
 
   <!-- ============================== LOBBY -->
   <div id="lobby" class="screen">
-    <div class="lobby-card">
-      <h1 class="logo">GUN<span>GAME</span></h1>
-      <p class="tagline">10 armes. Un kill = arme suivante. Le premier à tuer au couteau gagne.</p>
+    <div class="lobby-wrap">
+      <header class="hero">
+        <h1 class="logo">GUN<span>GAME</span></h1>
+        <p class="tagline">Un kill = l'arme suivante. Le premier à tuer au couteau gagne.</p>
+      </header>
 
-      <label class="field">
-        <span>Ton pseudo</span>
-        <input id="nameInput" maxlength="16" placeholder="Pseudo" autocomplete="off" />
-      </label>
+      <section class="card identity">
+        <label class="field grow">
+          <span>Ton pseudo</span>
+          <input id="nameInput" maxlength="16" placeholder="Ton pseudo" autocomplete="off" spellcheck="false" />
+        </label>
+        <button id="quickBtn" class="btn primary big quick" title="Rejoint la partie publique la plus remplie, ou en crée une">
+          Jouer maintenant
+          <small id="quickHint">Rejoint une partie publique</small>
+        </button>
+      </section>
 
-      <div id="inviteBox" class="invite hidden">
-        <p>Tu as été invité à une partie.</p>
-        <button id="joinInviteBtn" class="btn primary big">Rejoindre la partie</button>
+      <div id="inviteBox" class="card invite hidden">
+        <div class="invite-info">
+          <span class="tag">Invitation</span>
+          <b id="inviteName">Partie privée</b>
+          <span id="inviteMeta" class="muted"></span>
+        </div>
+        <button id="joinInviteBtn" class="btn primary big">Rejoindre</button>
       </div>
+
+      <p id="lobbyError" class="error" role="alert"></p>
 
       <div class="cols">
-        <section class="panel">
+        <section class="card">
           <h2>Créer une partie</h2>
           <label class="field">
-            <span>Nom de la partie</span>
+            <span>Nom</span>
             <input id="roomNameInput" maxlength="28" placeholder="La partie de…" autocomplete="off" />
           </label>
-          <label class="toggle">
-            <input id="publicToggle" type="checkbox" checked />
-            <span>Publique (visible sur l'accueil)</span>
-          </label>
-          <details class="settings">
-            <summary>Paramètres de la partie</summary>
+          <div class="field">
+            <span>Visibilité</span>
+            <div class="segmented" role="radiogroup">
+              <button type="button" data-vis="public" class="on" role="radio" aria-checked="true">Publique<small>Visible sur l'accueil</small></button>
+              <button type="button" data-vis="private" role="radio" aria-checked="false">Privée<small>Sur invitation (lien)</small></button>
+            </div>
+          </div>
+          <div class="field">
+            <span>Mode</span>
+            <div id="presets" class="chips"></div>
+            <p id="presetDesc" class="muted small"></p>
+          </div>
+          <details class="settings" id="settingsDetails">
+            <summary>Tous les paramètres</summary>
             <div id="createSettings"></div>
           </details>
-          <button id="createBtn" class="btn primary">Créer et jouer</button>
+          <button id="createBtn" class="btn primary big">Créer et jouer</button>
         </section>
 
-        <section class="panel">
-          <h2>Parties publiques</h2>
+        <section class="card">
+          <div class="card-head">
+            <h2>Parties publiques</h2>
+            <span id="roomsCount" class="muted small"></span>
+          </div>
           <ul id="roomList" class="room-list"><li class="empty">Chargement…</li></ul>
+          <form id="codeForm" class="code-form">
+            <input id="codeInput" placeholder="Coller un lien ou un code d'invitation" autocomplete="off" spellcheck="false" />
+            <button class="btn" type="submit">Rejoindre</button>
+          </form>
         </section>
       </div>
-      <p id="lobbyError" class="error"></p>
-      <p class="controls-hint">ZQSD / WASD bouger · Espace sauter · Clic gauche tirer · Clic droit viser · R recharger · Tab scores · F1 debug · F2 menu dev · Échap menu</p>
+
+      <footer class="keys">
+        <span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> bouger</span>
+        <span><kbd>Maj</kbd> sprinter</span>
+        <span><kbd>C</kbd> s'accroupir / glisser</span>
+        <span><kbd>Espace</kbd> sauter</span>
+        <span><kbd>Clic G</kbd> tirer</span>
+        <span><kbd>Clic D</kbd> viser</span>
+        <span><kbd>R</kbd> recharger</span>
+        <span><kbd>Tab</kbd> scores</span>
+        <span><kbd>Échap</kbd> menu</span>
+      </footer>
     </div>
   </div>
 
   <!-- ============================== HUD -->
   <div id="hud" class="hidden">
-    <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+    <div id="crosshair" data-style="rifle"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b class="dot"></b><b class="ring"></b></div>
     <div id="hitmarker"></div>
-    <div id="scope" class="hidden"></div>
+    <div id="scope" class="hidden">
+      <svg viewBox="-100 -100 200 200" aria-hidden="true">
+        <defs>
+          <radialGradient id="lens"><stop offset="0.82" stop-color="#000" stop-opacity="0" /><stop offset="1" stop-color="#000" stop-opacity="0.55" /></radialGradient>
+          <mask id="hole"><rect x="-1000" y="-1000" width="2000" height="2000" fill="#fff" /><circle r="96" fill="#000" /></mask>
+        </defs>
+        <rect x="-1000" y="-1000" width="2000" height="2000" fill="#050505" mask="url(#hole)" />
+        <circle r="96" fill="url(#lens)" />
+        <circle r="96" fill="none" stroke="#000" stroke-width="2.5" />
+        <g stroke="#111" stroke-linecap="butt">
+          <path d="M-96 0H-30M30 0H96M0 -96V-30M0 30V96" stroke-width="2.6" />
+          <path d="M-30 0H-2.5M2.5 0H30M0 -30V-2.5M0 2.5V30" stroke-width="0.45" />
+          <path d="M-20 -1.6V1.6M-10 -1.2V1.2M10 -1.2V1.2M20 -1.6V1.6M-1.6 10H1.6M-2.2 20H2.2M-1.2 -10H1.2M-1.6 -20H1.6" stroke-width="0.45" />
+        </g>
+        <circle r="0.9" fill="#ff3b30" />
+      </svg>
+    </div>
     <div id="vignette"></div>
     <div id="dmgDir"></div>
 
@@ -98,28 +153,68 @@
     </div>
   </div>
 
-  <!-- ============================== PAUSE / CLICK TO PLAY -->
+  <!-- ============================== PAUSE -->
   <div id="pause" class="screen hidden">
-    <div class="pause-card">
-      <h2 id="pauseTitle">En pause</h2>
-      <button id="resumeBtn" class="btn primary big">Cliquer pour jouer</button>
-      <div class="invite-row">
-        <input id="inviteLink" readonly />
-        <button id="copyBtn" class="btn">Copier le lien</button>
+    <div class="pause-card" role="dialog" aria-labelledby="pauseTitle">
+      <div class="pause-head">
+        <div class="pause-titles">
+          <h2 id="pauseTitle">En pause</h2>
+          <p id="pauseRoom" class="muted"></p>
+        </div>
+        <button id="resumeBtn" class="btn primary big">Reprendre</button>
       </div>
-      <label class="slider">
-        <span>Sensibilité <b id="sensVal"></b></span>
-        <input id="sensSlider" type="range" min="0.1" max="3" step="0.05" />
-      </label>
-      <label class="slider">
-        <span>Volume <b id="volVal"></b></span>
-        <input id="volSlider" type="range" min="0" max="1" step="0.05" />
-      </label>
-      <label class="slider">
-        <span>Champ de vision <b id="fovVal"></b></span>
-        <input id="fovSlider" type="range" min="70" max="110" step="1" />
-      </label>
-      <button id="quitBtn" class="btn danger">Quitter la partie</button>
+      <p id="pauseHint" class="pause-hint">Clique n'importe où ou appuie sur <kbd>Entrée</kbd> pour reprendre</p>
+
+      <nav class="tabs" role="tablist">
+        <button data-tab="players" class="on" role="tab">Joueurs</button>
+        <button data-tab="options" role="tab">Réglages</button>
+        <button data-tab="keys" role="tab">Commandes</button>
+      </nav>
+
+      <div class="tab-panel" data-panel="players">
+        <ul id="pausePlayers" class="pause-players"></ul>
+        <div class="invite-row">
+          <input id="inviteLink" readonly aria-label="Lien d'invitation" />
+          <button id="copyBtn" class="btn">Copier le lien</button>
+        </div>
+      </div>
+
+      <div class="tab-panel hidden" data-panel="options">
+        <label class="slider">
+          <span>Sensibilité <b id="sensVal"></b></span>
+          <input id="sensSlider" type="range" min="0.1" max="3" step="0.05" />
+        </label>
+        <label class="slider">
+          <span>Volume <b id="volVal"></b></span>
+          <input id="volSlider" type="range" min="0" max="1" step="0.05" />
+        </label>
+        <label class="slider">
+          <span>Champ de vision <b id="fovVal"></b></span>
+          <input id="fovSlider" type="range" min="70" max="110" step="1" />
+        </label>
+      </div>
+
+      <div class="tab-panel hidden" data-panel="keys">
+        <dl class="keylist">
+          <dt><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Se déplacer</dd>
+          <dt><kbd>Maj</kbd></dt><dd>Sprinter</dd>
+          <dt><kbd>C</kbd></dt><dd>S'accroupir (en sprint : glisser)</dd>
+          <dt><kbd>Espace</kbd></dt><dd>Sauter</dd>
+          <dt><kbd>Clic gauche</kbd></dt><dd>Tirer</dd>
+          <dt><kbd>Clic droit</kbd></dt><dd>Viser / lunette</dd>
+          <dt><kbd>R</kbd></dt><dd>Recharger</dd>
+          <dt><kbd>Tab</kbd></dt><dd>Tableau des scores</dd>
+          <dt><kbd>F1</kbd></dt><dd>Stats de debug</dd>
+          <dt><kbd>F2</kbd></dt><dd>Menu du créateur</dd>
+          <dt><kbd>Échap</kbd></dt><dd>Ce menu</dd>
+        </dl>
+      </div>
+
+      <div class="pause-foot">
+        <button id="ownerBtn" class="btn hidden">Menu du créateur <kbd>F2</kbd></button>
+        <span class="grow"></span>
+        <button id="quitBtn" class="btn danger">Quitter la partie</button>
+      </div>
     </div>
   </div>
 
