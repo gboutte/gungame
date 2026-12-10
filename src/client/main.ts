@@ -29,10 +29,11 @@ const inviteBox = $("inviteBox");
 // ------------------------------------------------------------------ settings
 
 const SETTINGS_KEY = "gungame.settings";
-const settings: Settings = { sens: 1, volume: 0.6, fov: 95, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+const settings: Settings = { sens: 1, volume: 0.6, fov: 95, postfx: true, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
 sfx.volume = settings.volume;
 
-function bindSlider(id: string, valId: string, key: keyof Settings, fmt: (v: number) => string) {
+type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+function bindSlider(id: string, valId: string, key: NumKey, fmt: (v: number) => string) {
   const s = $<HTMLInputElement>(id);
   const v = $(valId);
   s.value = String(settings[key]);
@@ -47,6 +48,13 @@ function bindSlider(id: string, valId: string, key: keyof Settings, fmt: (v: num
 bindSlider("sensSlider", "sensVal", "sens", (v) => v.toFixed(2));
 bindSlider("volSlider", "volVal", "volume", (v) => `${Math.round(v * 100)}%`);
 bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
+const postfxToggle = $<HTMLInputElement>("postfxToggle");
+postfxToggle.checked = settings.postfx;
+postfxToggle.addEventListener("change", () => {
+  settings.postfx = postfxToggle.checked;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  game?.applySettings(settings);
+});
 
 // --------------------------------------------------------------------- lobby
 
