@@ -26,7 +26,7 @@ export class Hud {
     ammoText: $("ammoText"), nadeText: $("nadeText"), protected: $("protected"), deathScreen: $("deathScreen"),
     deathBy: $("deathBy"), respawnIn: $("respawnIn"), scoreboard: $("scoreboard"), sbBody: $("sbBody"),
     endScreen: $("endScreen"), winnerName: $("winnerName"), podium: $("podium"), restartIn: $("restartIn"),
-    faaah: $("faaah"),
+    faaah: $("faaah"), cookGauge: $("cookGauge"),
   };
   private last: Record<string, unknown> = {};
   private hitTimer = 0;
@@ -115,10 +115,40 @@ export class Hud {
   }
 
   /** secondsLeft = 0: grenade ready. */
+  /** Seconds before the grenade is ready; negative = no grenade in this match (hidden). */
   setGrenade(secondsLeft: number) {
     if (!this.changed("nade", secondsLeft)) return;
+    this.el.nadeText.classList.toggle("hidden", secondsLeft < 0);
+    if (secondsLeft < 0) return;
     this.el.nadeText.textContent = secondsLeft <= 0 ? "Grenade prête (G)" : `Grenade : ${secondsLeft} s`;
     this.el.nadeText.classList.toggle("ready", secondsLeft <= 0);
+  }
+
+  /** Gauge under the crosshair while a grenade is pinned (fuse left / fuse), null hides it. */
+  setCookGauge(left: number | null, fuse = 1) {
+    const g = this.el.cookGauge;
+    if (left === null) {
+      if (this.changed("cookG", -1)) g.classList.add("hidden");
+      return;
+    }
+    const k = Math.max(0, Math.min(1, left / fuse));
+    const step = Math.round(k * 100); // write the DOM only on a 1 % change
+    if (!this.changed("cookG", step)) return;
+    g.classList.remove("hidden");
+    g.style.setProperty("--k", String(step / 100));
+    g.style.setProperty("--col", k > 0.5 ? "#7ddc6f" : k > 0.25 ? "#ffb347" : "#ff5a4e");
+    g.classList.toggle("danger", left <= 1);
+    const txt = (Math.ceil(left * 10) / 10).toFixed(1).replace(".", ",");
+    if (this.changed("cookT", txt)) (g.lastElementChild as HTMLElement).textContent = txt;
+  }
+
+  /** Pinned grenade: fuse left, in seconds. */
+  setGrenadeCook(left: number) {
+    const tenths = Math.max(0, Math.ceil(left * 10));
+    if (!this.changed("nade", `c${tenths}`)) return;
+    this.el.nadeText.classList.remove("hidden");
+    this.el.nadeText.textContent = `Dégoupillée ! ${(tenths / 10).toFixed(1).replace(".", ",")} s`;
+    this.el.nadeText.classList.add("ready");
   }
 
   setSpread(px: number) {
@@ -164,10 +194,12 @@ export class Hud {
     if (this.changed("vig", v)) this.el.vignette.style.opacity = String(v);
   }
 
-  killfeed(killer: string, victim: string, weapon: number, head: boolean, involvesMe: boolean) {
+  killfeed(killer: string, victim: string, weapon: number, head: boolean, involvesMe: boolean, suicide = false) {
     const row = document.createElement("div");
     row.className = "kf" + (involvesMe ? " me" : "");
-    row.innerHTML = `<span>${esc(killer)}</span><span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
+    row.innerHTML = suicide
+      ? `<span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span><span>${esc(victim)}</span><span class="hs">SUICIDE</span>`
+      : `<span>${esc(killer)}</span><span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
     this.el.killfeed.prepend(row);
     while (this.el.killfeed.children.length > 5) this.el.killfeed.lastChild?.remove();
     setTimeout(() => row.remove(), 6000);
@@ -214,7 +246,7 @@ export class Hud {
   death(show: boolean, by = "", respawnSec = 0) {
     this.el.deathScreen.classList.toggle("hidden", !show);
     if (!show) return;
-    if (this.changed("deathBy", by)) this.el.deathBy.textContent = by ? `par ${by}` : "";
+    if (this.changed("deathBy", by)) this.el.deathBy.textContent = by;
     const txt = respawnSec > 0 ? `Réapparition dans ${respawnSec}…` : "Réapparition…";
     if (this.changed("respawn", txt)) this.el.respawnIn.textContent = txt;
   }

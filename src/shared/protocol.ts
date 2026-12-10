@@ -46,6 +46,11 @@ export interface ShotFxMsg {
 export interface HitConfirmMsg { victim: string; dmg: number; head: boolean; kill: boolean; backstab?: boolean }
 
 /** client -> server: grenade throw */
+/** G pressed: the grenade is pinned, its fuse runs from now (server time of reception). */
+export interface CookMsg { life: number }
+/** Two kills in a row: the grenade is ready again. */
+export interface NadeBonusMsg { streak: number }
+
 export interface ThrowMsg {
   life: number;
   o: [number, number, number]; // release point (eyes)
@@ -116,7 +121,7 @@ export interface DevLogMsg { by: string; text: string }
 export interface ProgressMsg { progress: number; needed: number }
 
 /** Why a "faaah" plays (faaah mode). knife, demoted and lastWeapon are the humiliating, louder ones. */
-export type FaaahReason = "death" | "knife" | "demoted" | "lastWeapon" | "whiff" | "last";
+export type FaaahReason = "death" | "knife" | "demoted" | "lastWeapon" | "whiff" | "last" | "selfNade";
 
 /** server -> all (faaah mode): player `id` deserves a "faaah", heard from (x, y, z) */
 export interface FaaahMsg {

@@ -10,7 +10,7 @@ import {
 } from "../shared/weapons";
 import {
   sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
-  REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings,
+  REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings, grenadesEnabled,
 } from "../shared/settings";
 import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
@@ -22,7 +22,7 @@ import {
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
   EndStat, WinMsg, SpectateMsg,
-  SpawnMsg, CorrectMsg, MeleeMsg, ThrowMsg, NadeMsg, BoomMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg, FaaahMsg, FaaahReason,
+  SpawnMsg, CorrectMsg, MeleeMsg, CookMsg, NadeBonusMsg, ThrowMsg, NadeMsg, BoomMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg, FaaahMsg, FaaahReason,
 } from "../shared/protocol";
 
 interface Stats {
@@ -45,6 +45,7 @@ interface Runtime {
   lastMeleeAt?: number;
   deathStreak?: number; // deaths in a row without a kill (faaah pitch)
   missedShots?: number; // shots in a row that hit nobody (faaah: whole magazine missed)
+  cookAt?: number; // grenade pinned at (server ms), 0 = not cooking
 }
 
 interface SnapPos { x: number; y: number; z: number; yaw: number; crouch: boolean }
@@ -119,6 +120,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.onMessage("spectate", (client, msg: SpectateMsg) => this.handleSpectate(client, msg));
     this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
     this.onMessage("melee", (client, msg: MeleeMsg) => this.handleMelee(client, msg));
+    this.onMessage("cook", (client, msg: CookMsg) => this.handleCook(client, msg));
     this.onMessage("throw", (client, msg: ThrowMsg) => this.handleThrow(client, msg));
     this.onMessage("reload", (client) => this.handleReload(client));
     this.onMessage("dev", (client, msg: DevAction) => this.handleDev(client, msg));
@@ -190,6 +192,17 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, crouch: p.crouch }); });
     this.history.push({ t: now, pos });
     while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift();
+
+    // cooked too long: the grenade goes off in the hand
+    this.rt.forEach((r, id) => {
+      if (!r.cookAt || now < r.cookAt + this.moveParams().nadeFuse * 1000) return;
+      r.cookAt = 0;
+      const p = this.state.players.get(id);
+      if (!p) return;
+      const mp = this.moveParams();
+      p.nadeAt = now + (this.state.dev.infiniteAmmo ? 500 : mp.nadeRecharge * 1000);
+      this.explode({ owner: id, pos: [p.x, p.y + 1.1, p.z], radius: mp.nadeRadius, damage: mp.nadeDamage });
+    });
 
     if (this.nades.length) {
       const due = this.nades.filter((n) => n.at <= now);
@@ -279,7 +292,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.leaderId = "";
     this.state.players.forEach((p, id) => {
       const r = this.rt.get(id);
-      if (r) { r.stats = newStats(); r.deathStreak = 0; r.missedShots = 0; }
+      if (r) { r.stats = newStats(); r.deathStreak = 0; r.missedShots = 0; r.cookAt = 0; }
       this.setLevel(p, 0);
       p.kills = 0; p.deaths = 0;
       if (!p.spectator) this.spawn(id);
@@ -303,6 +316,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     p.life++;
     r.protectedUntil = p.protected ? now + this.cfg.spawnProtectionSec * 1000 : 0;
     r.respawnAt = 0;
+    r.cookAt = 0;
     r.lastInputAt = now;
     r.regenAcc = 0;
     r.ammo = this.weaponOf(p).magSize;
@@ -423,7 +437,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const snap = this.snapshotAt(target);
 
     const pellets = m.d.slice(0, w.pellets);
-    const damage = new Map<string, { dmg: number; head: boolean }>();
+    const damage = new Map<string, { dmg: number; head: boolean; back: boolean }>();
     const ends: [number, number, number][] = [];
     const hitPlayer: boolean[] = [];
 
@@ -454,8 +468,16 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         let d = w.damage * (head ? w.headshotMult : 1) * falloff;
         if (this.cfg.headshotOnly && !head && !w.melee) d = 0;
         else if (this.cfg.instagib) d = 999;
-        const cur = damage.get(victim) ?? { dmg: 0, head: false };
-        cur.dmg += d; cur.head ||= head;
+        // knife in the back: one-shot, like the quick knife (V)
+        let back = false;
+        if (w.melee) {
+          const v = this.state.players.get(victim)!;
+          const sp = snap?.get(victim) ?? { x: v.x, z: v.z, yaw: v.yaw };
+          back = isBackstab(sp.yaw, sp.x, sp.z, p.x, p.z);
+          if (back) d = Math.max(d, v.hp);
+        }
+        const cur = damage.get(victim) ?? { dmg: 0, head: false, back: false };
+        cur.dmg += d; cur.head ||= head; cur.back ||= back;
         damage.set(victim, cur);
       }
     }
@@ -477,8 +499,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       this.faaah(id, "whiff");
     }
 
-    for (const [vid, { dmg, head }] of damage) {
-      if (dmg > 0) this.applyDamage(id, vid, Math.round(dmg), head, ox, oz, !!w.melee);
+    for (const [vid, { dmg, head, back }] of damage) {
+      if (dmg > 0) this.applyDamage(id, vid, Math.round(dmg), head, ox, oz, !!w.melee, undefined, back);
       else this.clients.getById(id)?.send("hit", { victim: vid, dmg: 0, head, kill: false } satisfies HitConfirmMsg);
     }
   }
@@ -625,11 +647,43 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   }
 
   /** Grenade throw: validated, then simulated here; the explosion point is authoritative. */
+  /** G pressed: pin the grenade. One at a time, only when it is recharged. */
+  private handleCook(client: Client, m: CookMsg) {
+    const id = client.sessionId;
+    const p = this.state.players.get(id);
+    const r = this.rt.get(id);
+    if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    if (!grenadesEnabled(this.cfg) || r.cookAt) return;
+    const now = Date.now();
+    if (p.nadeAt && now < p.nadeAt - 300) return;
+    r.cookAt = now;
+  }
+
+  /** The player died with a pinned grenade: it drops where they stood and goes off with what is left of the fuse. */
+  private dropCooked(id: string) {
+    const r = this.rt.get(id);
+    const p = this.state.players.get(id);
+    if (!r?.cookAt || !p) return;
+    const now = Date.now();
+    const mp = this.moveParams();
+    const left = mp.nadeFuse - (now - r.cookAt) / 1000;
+    r.cookAt = 0;
+    p.nadeAt = now + (this.state.dev.infiniteAmmo ? 500 : mp.nadeRecharge * 1000);
+    if (left <= 0.05) return;
+    const o: [number, number, number] = [p.x, p.y + 1.1, p.z];
+    const v: [number, number, number] = [0, 0, 0];
+    const gravity = mp.gravity * mp.nadeGravity;
+    const path = simulateGrenade(o, v, left, gravity, mp.nadeBounce);
+    this.nades.push({ owner: id, at: now + left * 1000, pos: path.end, radius: mp.nadeRadius, damage: mp.nadeDamage });
+    this.broadcast("nade", { id, o, v, fuse: left, gravity, bounce: mp.nadeBounce } satisfies NadeMsg);
+  }
+
   private handleThrow(client: Client, m: ThrowMsg) {
     const id = client.sessionId;
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    if (!grenadesEnabled(this.cfg)) return;
     if (!Array.isArray(m.o) || !Array.isArray(m.v) || !m.o.every(isNum) || !m.v.every(isNum)) return;
     const now = Date.now();
     if (p.nadeAt && now < p.nadeAt - 300) return; // not recharged (small tolerance for clock jitter)
@@ -642,14 +696,18 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const vl = Math.hypot(...v);
     if (vl > maxV) v = v.map((c) => (c / vl) * maxV) as [number, number, number];
 
+    // fuse left: it started burning when the grenade was pinned (G pressed)
+    const fuse = r.cookAt ? mp.nadeFuse - (now - r.cookAt) / 1000 : mp.nadeFuse;
+    r.cookAt = 0;
+    if (fuse <= 0.05) return; // already gone off in the hand
     // infinite ammo (F2): the grenade comes back almost at once
     p.nadeAt = now + (this.state.dev.infiniteAmmo ? 500 : mp.nadeRecharge * 1000);
     if (p.protected) { p.protected = false; r.protectedUntil = 0; }
     const gravity = mp.gravity * mp.nadeGravity;
-    const path = simulateGrenade(o, v, mp.nadeFuse, gravity, mp.nadeBounce);
-    this.nades.push({ owner: id, at: now + mp.nadeFuse * 1000, pos: path.end, radius: mp.nadeRadius, damage: mp.nadeDamage });
+    const path = simulateGrenade(o, v, fuse, gravity, mp.nadeBounce);
+    this.nades.push({ owner: id, at: now + fuse * 1000, pos: path.end, radius: mp.nadeRadius, damage: mp.nadeDamage });
     this.broadcast("nade", {
-      id, o, v, fuse: mp.nadeFuse, gravity, bounce: mp.nadeBounce,
+      id, o, v, fuse, gravity, bounce: mp.nadeBounce,
     } satisfies NadeMsg, { except: client });
   }
 
@@ -754,18 +812,22 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     if (killerId === victimId) {
       // suicide (own grenade): a death, no kill, no weapon lost
+      this.dropCooked(victimId);
       victim.alive = false;
       victim.deaths++;
       const sr = this.rt.get(victimId);
+      if (sr) sr.stats.streak = 0;
       if (sr) sr.respawnAt = Date.now() + Math.max(500, this.cfg.respawnSec * 1000);
       this.broadcast("kill", {
         killer: killerId, victim: victimId, weapon: weaponOverride ?? killer.weapon, head: false,
         killerName: killer.name, victimName: victim.name, killerOnLast: false, demoted: false,
       } satisfies KillMsg);
+      this.faaah(victimId, "selfNade");
       return;
     }
 
     const weapon = weaponOverride ?? killer.weapon;
+    this.dropCooked(victimId);
     const wasLast = killer.level >= this.lastLevel;
     const victimWasLast = victim.level >= this.lastLevel;
     victim.alive = false;
@@ -782,6 +844,11 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       st.byWeapon[weapon] = (st.byWeapon[weapon] ?? 0) + 1;
       if (melee) st.knifeKills++;
       if (wasLeader) st.leaderKills++;
+      // two kills in a row without dying: the grenade is ready again
+      if (st.streak % 2 === 0 && grenadesEnabled(this.cfg) && killer.nadeAt > Date.now()) {
+        killer.nadeAt = 0;
+        this.clients.getById(killerId)?.send("nadeBonus", { streak: st.streak } satisfies NadeBonusMsg);
+      }
     }
     if (vr) vr.stats.streak = 0;
 
