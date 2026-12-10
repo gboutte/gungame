@@ -231,6 +231,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private applySettings(s: GameSettings) {
     if (!FEATURES.faaah) s = { ...s, faaah: false };
     this.cfg = s;
+    this.mpCache = null;
     this.state.settings = JSON.stringify(s);
     this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder));
     this.maxClients = s.maxPlayers;
@@ -348,12 +349,15 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   }
 
   /** Effective movement parameters: F2 tuning + match modifiers. */
+  /** Effective movement params (F2 values + match modifiers), cached: read on every input message. */
   private moveParams(): MoveParams {
+    if (this.mpCache) return this.mpCache;
     const m = this.state.move;
     const p = { ...DEFAULT_MOVE };
     for (const k of MOVE_KEYS) p[k] = m[k];
-    return applyModifiers(p, this.cfg);
+    return (this.mpCache = applyModifiers(p, this.cfg));
   }
+  private mpCache: MoveParams | null = null; // reset whenever state.move or the settings change
 
   private handleReload(client: Client) {
     const p = this.state.players.get(client.sessionId);
@@ -512,12 +516,14 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         if (value === this.state.move[key]) return;
         this.startMoveGrace();
         this.state.move[key] = value;
+        this.mpCache = null;
         log(`${MOVE_LIMITS[key].label} → ${+value.toFixed(2)}`);
         break;
       }
       case "moveReset":
         this.startMoveGrace();
         for (const k of MOVE_KEYS) this.state.move[k] = DEFAULT_MOVE[k];
+        this.mpCache = null;
         log("Déplacements remis par défaut");
         break;
       case "addDummy":

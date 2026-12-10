@@ -39,11 +39,19 @@ export function throwVelocity(
 /** Simulates the grenade for `fuse` seconds: bounces on the level, slides and stops on the ground. */
 export function simulateGrenade(
   o: [number, number, number], v: [number, number, number], fuse: number, gravity: number, bounce: number,
-  boxes: readonly MapBox[] = MAP_BOXES,
+  boxes: readonly MapBox[] = MAP_BOXES, into?: GrenadePath,
 ): GrenadePath {
   let [x, y, z] = o;
   let [vx, vy, vz] = v;
-  const points: [number, number, number][] = [[x, y, z]];
+  // `into`: reuse its arrays (trajectory preview, recomputed while aiming)
+  const points = into ? into.points : [];
+  let n = 0;
+  const push = () => {
+    const p = points[n];
+    if (p) { p[0] = x; p[1] = y; p[2] = z; } else points[n] = [x, y, z];
+    n++;
+  };
+  push();
   const steps = Math.max(1, Math.round(fuse / DT));
   for (let i = 1; i <= steps; i++) {
     vy -= gravity * DT;
@@ -74,9 +82,11 @@ export function simulateGrenade(
       }
     }
     if (y < -5) break;
-    if (i % SAMPLE_EVERY === 0) points.push([x, y, z]);
+    if (i % SAMPLE_EVERY === 0) push();
   }
-  points.push([x, y, z]);
+  push();
+  points.length = n;
+  if (into) { into.end[0] = x; into.end[1] = y; into.end[2] = z; return into; }
   return { points, end: [x, y, z] };
 }
 

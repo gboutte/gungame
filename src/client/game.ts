@@ -35,7 +35,7 @@ import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
 import { Grenades } from "./grenades";
-import { GRENADE_RADIUS, simulateGrenade, throwVelocity } from "../shared/grenade";
+import { GRENADE_RADIUS, simulateGrenade, throwVelocity, type GrenadePath } from "../shared/grenade";
 import { DevMenu } from "./devmenu";
 
 export interface Settings { sens: number; volume: number; fov: number; postfx: boolean }
@@ -69,6 +69,7 @@ export class Game {
 
   private body: MoveState = newMoveState();
   private baseMove: MoveParams = { ...DEFAULT_MOVE }; // as tuned in F2
+  private moveMods = -1; // modifiers the cached moveParams were built with
   private moveParams: MoveParams = { ...DEFAULT_MOVE }; // with the match modifiers (low gravity, fast)
   private eyeDrop = 0; // smoothed crouch camera offset
   private sprintFov = 0; // smoothed sprint FOV bonus
@@ -79,7 +80,11 @@ export class Game {
   private nades!: Grenades;
   private nadeHeld = false; // G held: aiming a throw (preview shown)
   private nadeRelease = false; // G released: throw this frame
-  private nadeLockUntil = 0; // local guard until the server confirms the recharge
+  private nadeLockUntil = 0;
+  private previewPath: GrenadePath = { points: [], end: [0, 0, 0] }; // reused by the throw preview
+  private previewIn = new Float64Array(9); // throw inputs of the preview on screen
+  private previewShown = false;
+  private previewAt = 0; // local guard until the server confirms the recharge
   private backstabAt = -1e9;
   private crouchPressed = false;
   private keyboardLocked = false;
@@ -577,8 +582,20 @@ export class Game {
     const mp = this.moveParams;
     if (this.nadeHeld) {
       const { o, v } = this.throwParams();
-      this.nades.setPreview(simulateGrenade(o, v, mp.nadeFuse, mp.gravity * mp.nadeGravity, mp.nadeBounce));
-    } else {
+      const k = this.previewIn, g = mp.gravity * mp.nadeGravity;
+      const same = Math.abs(k[0] - o[0]) + Math.abs(k[1] - o[1]) + Math.abs(k[2] - o[2]) +
+        Math.abs(k[3] - v[0]) + Math.abs(k[4] - v[1]) + Math.abs(k[5] - v[2]) < 0.005 &&
+        k[6] === mp.nadeFuse && k[7] === g && k[8] === mp.nadeBounce;
+      if ((!same || !this.previewShown) && now - this.previewAt >= 33) {
+        k[0] = o[0]; k[1] = o[1]; k[2] = o[2]; k[3] = v[0]; k[4] = v[1]; k[5] = v[2];
+        k[6] = mp.nadeFuse; k[7] = g; k[8] = mp.nadeBounce;
+        this.previewShown = true;
+        this.previewAt = now;
+        simulateGrenade(o, v, mp.nadeFuse, mp.gravity * mp.nadeGravity, mp.nadeBounce, undefined, this.previewPath);
+        this.nades.setPreview(this.previewPath);
+      }
+    } else if (this.previewShown) {
+      this.previewShown = false;
       this.nades.setPreview(null);
     }
     if (!this.nadeRelease) return;
@@ -606,15 +623,15 @@ export class Game {
       life: this.life, o: [eye.x, eye.y, eye.z], d: [d.x, d.y, d.z],
       t: this.serverNow() - INTERP_DELAY_MS - this.rtt / 2,
     } satisfies MeleeMsg);
-    this.vm.setWeapon(KNIFE_INDEX, true);
-    this.vm.fire(0);
+    this.vm.quickStrike();
     this.sfx.shot(knife);
     // local, cosmetic: blood if the stab looks like it connects
+    const wall = raycastMap(eye.x, eye.y, eye.z, d.x, d.y, d.z, knife.range);
+    const reach = wall ? wall.dist : knife.range;
     for (const a of this.avatars.values()) {
       if (!a.root.isEnabled()) continue;
       const p = a.root.position;
-      const wall = raycastMap(eye.x, eye.y, eye.z, d.x, d.y, d.z, knife.range);
-      const hit = rayPlayer(eye.x, eye.y, eye.z, d.x, d.y, d.z, p.x, p.y, p.z, wall ? wall.dist : knife.range, !!this.state.players.get(a.id)?.crouch);
+      const hit = rayPlayer(eye.x, eye.y, eye.z, d.x, d.y, d.z, p.x, p.y, p.z, reach, !!this.state.players.get(a.id)?.crouch);
       if (hit) { this.fx.impact(eye.add(d.scale(hit.dist)), null, true); break; }
     }
   }
@@ -735,8 +752,7 @@ export class Game {
       this.nextFireAt = now + 250;
     }
     if (me.color !== this.myColor) { this.myColor = me.color; this.vm.setColor(PLAYER_COLORS[me.color % PLAYER_COLORS.length]); }
-    const meleeing = now < this.meleeUntil;
-    this.vm.setWeapon(meleeing ? KNIFE_INDEX : this.weapon, meleeing);
+    this.vm.setWeapon(this.weapon);
     const cfg = this.cfg;
     const w = WEAPONS[this.weapon];
 
@@ -746,8 +762,12 @@ export class Game {
 
     // --- movement
     const mv = state.move;
-    if (mv) for (const k of MOVE_KEYS) this.baseMove[k] = mv[k];
-    this.moveParams = applyModifiers(this.baseMove, cfg);
+    let moveChanged = this.moveMods !== (cfg.lowGravity ? 1 : 0) + (cfg.fast ? 2 : 0);
+    if (mv) for (const k of MOVE_KEYS) if (this.baseMove[k] !== mv[k]) { this.baseMove[k] = mv[k]; moveChanged = true; }
+    if (moveChanged) {
+      this.moveMods = (cfg.lowGravity ? 1 : 0) + (cfg.fast ? 2 : 0);
+      this.moveParams = applyModifiers(this.baseMove, cfg);
+    }
     let fx = 0, fz = 0;
     if (control) {
       if (this.key("KeyW", "ArrowUp")) fz += 1;

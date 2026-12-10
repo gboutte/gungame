@@ -143,6 +143,11 @@ export class ViewModel {
     this.reloadT = 0;
   }
 
+  /** Quick knife attack (V): strike motion with the current weapon, no model rebuild. */
+  quickStrike() {
+    this.slashT = 0.001;
+  }
+
   fire(recoil: number) {
     if (WEAPONS[this.level]?.melee) { this.slashT = 0.001; return; }
     this.kick = Math.min(1.5, this.kick + 0.4 + recoil * 8);
