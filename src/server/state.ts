@@ -1,4 +1,4 @@
-import { Schema, MapSchema, type } from "@colyseus/schema";
+import { Schema, MapSchema, ArraySchema, type } from "@colyseus/schema";
 import { DEFAULT_MOVE } from "../shared/movement";
 
 export class Player extends Schema {
@@ -12,7 +12,9 @@ export class Player extends Schema {
   @type("boolean") moving = false;
   @type("boolean") crouch = false;
   @type("uint8") hp = 100;
-  @type("uint8") level = 0;
+  @type("uint8") level = 0; // position on the ladder
+  @type("uint8") weapon = 0; // weapon index (ladder[level])
+  @type("uint8") progress = 0; // kills with the current weapon
   @type("uint16") kills = 0;
   @type("uint16") deaths = 0;
   @type("boolean") alive = false;
@@ -41,6 +43,13 @@ export class MoveSettings extends Schema {
   @type("float32") slideBoost = DEFAULT_MOVE.slideBoost;
   @type("float32") slideTime = DEFAULT_MOVE.slideTime;
   @type("float32") slideCooldown = DEFAULT_MOVE.slideCooldown;
+  @type("float32") coyoteTime = DEFAULT_MOVE.coyoteTime;
+  @type("float32") jumpBuffer = DEFAULT_MOVE.jumpBuffer;
+  @type("float32") aimSlow = DEFAULT_MOVE.aimSlow;
+  @type("float32") sprintSpread = DEFAULT_MOVE.sprintSpread;
+  @type("float32") crouchSpread = DEFAULT_MOVE.crouchSpread;
+  @type("float32") airSpread = DEFAULT_MOVE.airSpread;
+  @type("float32") sprintFov = DEFAULT_MOVE.sprintFov;
 }
 
 export class GameState extends Schema {
@@ -48,6 +57,9 @@ export class GameState extends Schema {
   @type("string") winner = "";
   @type("float64") restartAt = 0;
   @type("string") ownerId = "";
+  @type("string") settings = "{}"; // JSON GameSettings
+  @type(["uint8"]) ladder = new ArraySchema<number>();
+  @type("float64") endsAt = 0; // 0 = no time limit
   @type(DevSettings) dev = new DevSettings();
   @type(MoveSettings) move = new MoveSettings();
   @type({ map: Player }) players = new MapSchema<Player>();

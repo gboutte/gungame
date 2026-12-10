@@ -37,6 +37,10 @@
             <input id="publicToggle" type="checkbox" checked />
             <span>Publique (visible sur l'accueil)</span>
           </label>
+          <details class="settings">
+            <summary>Paramètres de la partie</summary>
+            <div id="createSettings"></div>
+          </details>
           <button id="createBtn" class="btn primary">Créer et jouer</button>
         </section>
 
@@ -62,6 +66,7 @@
     <div id="toast"></div>
 
     <div id="ladder"></div>
+    <div id="timer" class="hidden"></div>
 
     <div id="hpBox">
       <div class="hp-label">PV</div>

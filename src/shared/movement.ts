@@ -1,9 +1,10 @@
 // Player movement: tunable parameters + the per-frame movement step (walk, sprint, crouch, slide, jump).
 // Shared so the client (prediction) and the server (validation thresholds) always agree on the numbers.
-import { PLAYER_HEIGHT, CROUCH_DROP, COYOTE_TIME, JUMP_BUFFER } from "./constants";
+import { PLAYER_HEIGHT, CROUCH_DROP } from "./constants";
 import { stepBody, collidesAt, type Body } from "./physics";
 import type { MapBox } from "./map";
 import { MAP_BOXES } from "./map";
+import { GRAVITY_MULT_LOW, SPEED_MULT_FAST } from "./settings";
 
 export interface MoveParams {
   walkSpeed: number;     // m/s
@@ -16,6 +17,13 @@ export interface MoveParams {
   slideBoost: number;    // slide start speed = sprint speed * slideBoost
   slideTime: number;     // s, speed decays to crouchSpeed over this time
   slideCooldown: number; // s, between two slide starts
+  coyoteTime: number;    // s: can still jump just after walking off a ledge
+  jumpBuffer: number;    // s: a jump pressed just before landing still happens
+  aimSlow: number;       // speed multiplier while aiming down sights
+  sprintSpread: number;  // spread multiplier while sprinting
+  crouchSpread: number;  // spread multiplier while crouched
+  airSpread: number;     // spread multiplier in the air
+  sprintFov: number;     // degrees added to the FOV while sprinting
 }
 
 export const DEFAULT_MOVE: MoveParams = {
@@ -29,20 +37,42 @@ export const DEFAULT_MOVE: MoveParams = {
   slideBoost: 1.3,
   slideTime: 0.7,
   slideCooldown: 1,
+  coyoteTime: 0.1,
+  jumpBuffer: 0.1,
+  aimSlow: 0.6,
+  sprintSpread: 2.5,
+  crouchSpread: 0.7,
+  airSpread: 2,
+  sprintFov: 8,
 };
 
+export type MoveGroup = "move" | "jump" | "slide" | "aim";
+export const MOVE_GROUPS: { id: MoveGroup; label: string }[] = [
+  { id: "move", label: "Déplacement" },
+  { id: "jump", label: "Saut et gravité" },
+  { id: "slide", label: "Glissade" },
+  { id: "aim", label: "Tir en mouvement et caméra" },
+];
+
 /** Editable range of each parameter (F2 menu), also enforced by the server. */
-export const MOVE_LIMITS: Record<keyof MoveParams, { min: number; max: number; step: number; label: string }> = {
-  walkSpeed: { min: 4, max: 12, step: 0.5, label: "Vitesse de marche (m/s)" },
-  sprintMult: { min: 1, max: 2, step: 0.05, label: "Sprint (× marche)" },
-  crouchSpeed: { min: 1.5, max: 6, step: 0.5, label: "Vitesse accroupi (m/s)" },
-  groundAccel: { min: 20, max: 150, step: 5, label: "Accélération au sol" },
-  airControl: { min: 0, max: 1, step: 0.05, label: "Contrôle en l'air" },
-  gravity: { min: 10, max: 50, step: 1, label: "Gravité" },
-  jumpHeight: { min: 0.6, max: 2.5, step: 0.1, label: "Hauteur de saut (m)" },
-  slideBoost: { min: 1, max: 1.8, step: 0.05, label: "Boost de glissade (× sprint)" },
-  slideTime: { min: 0.3, max: 1.5, step: 0.05, label: "Durée de glissade (s)" },
-  slideCooldown: { min: 0, max: 3, step: 0.1, label: "Attente entre glissades (s)" },
+export const MOVE_LIMITS: Record<keyof MoveParams, { min: number; max: number; step: number; label: string; group: MoveGroup }> = {
+  walkSpeed: { min: 4, max: 12, step: 0.5, label: "Vitesse de marche (m/s)", group: "move" },
+  sprintMult: { min: 1, max: 2, step: 0.05, label: "Sprint (× marche)", group: "move" },
+  crouchSpeed: { min: 1.5, max: 6, step: 0.5, label: "Vitesse accroupi (m/s)", group: "move" },
+  groundAccel: { min: 20, max: 150, step: 5, label: "Accélération au sol", group: "move" },
+  aimSlow: { min: 0.3, max: 1, step: 0.05, label: "Vitesse en visée (× marche)", group: "move" },
+  gravity: { min: 10, max: 50, step: 1, label: "Gravité", group: "jump" },
+  jumpHeight: { min: 0.6, max: 2.5, step: 0.1, label: "Hauteur de saut (m)", group: "jump" },
+  airControl: { min: 0, max: 1, step: 0.05, label: "Contrôle en l'air", group: "jump" },
+  coyoteTime: { min: 0, max: 0.3, step: 0.02, label: "Coyote time (s)", group: "jump" },
+  jumpBuffer: { min: 0, max: 0.3, step: 0.02, label: "Buffer de saut (s)", group: "jump" },
+  slideBoost: { min: 1, max: 1.8, step: 0.05, label: "Boost (× sprint)", group: "slide" },
+  slideTime: { min: 0.3, max: 1.5, step: 0.05, label: "Durée (s)", group: "slide" },
+  slideCooldown: { min: 0, max: 3, step: 0.1, label: "Attente entre deux (s)", group: "slide" },
+  sprintSpread: { min: 1, max: 5, step: 0.25, label: "Dispersion en sprint (×)", group: "aim" },
+  crouchSpread: { min: 0.3, max: 1, step: 0.05, label: "Dispersion accroupi (×)", group: "aim" },
+  airSpread: { min: 1, max: 4, step: 0.25, label: "Dispersion en l'air (×)", group: "aim" },
+  sprintFov: { min: 0, max: 20, step: 1, label: "FOV en plus au sprint (°)", group: "aim" },
 };
 
 export const MOVE_KEYS = Object.keys(DEFAULT_MOVE) as (keyof MoveParams)[];
@@ -55,6 +85,17 @@ export function clampMoveParam(key: keyof MoveParams, v: number): number {
 
 export function jumpVelocity(p: MoveParams): number {
   return Math.sqrt(2 * p.gravity * p.jumpHeight);
+}
+
+/**
+ * Match modifiers (shared/settings.ts) applied on top of the tuned parameters.
+ * Low gravity keeps the jump impulse, so players jump higher and float longer.
+ */
+export function applyModifiers(base: MoveParams, mods: { lowGravity: boolean; fast: boolean }): MoveParams {
+  const p = { ...base };
+  if (mods.lowGravity) { p.gravity *= GRAVITY_MULT_LOW; p.jumpHeight /= GRAVITY_MULT_LOW; }
+  if (mods.fast) { p.walkSpeed *= SPEED_MULT_FAST; p.crouchSpeed *= SPEED_MULT_FAST; }
+  return p;
 }
 
 /** Highest horizontal speed reachable with these parameters (slide start). */
@@ -117,7 +158,7 @@ export function stepMove(
 
   s.slideReadyIn = Math.max(0, s.slideReadyIn - dt);
   s.sinceGround = s.onGround ? 0 : s.sinceGround + dt;
-  if (inp.jumpPressed) s.jumpQueued = JUMP_BUFFER;
+  if (inp.jumpPressed) s.jumpQueued = p.jumpBuffer;
   else s.jumpQueued = Math.max(0, s.jumpQueued - dt);
 
   const sprintSpeed = p.walkSpeed * p.sprintMult;
@@ -148,13 +189,13 @@ export function stepMove(
   s.h = s.crouching ? CROUCH_HEIGHT : PLAYER_HEIGHT;
 
   // --- jump (buffered press + coyote time); ends a slide, keeping its momentum
-  if (s.jumpQueued > 0 && (s.onGround || s.sinceGround < COYOTE_TIME) && s.vy <= 0.01) {
+  if (s.jumpQueued > 0 && (s.onGround || s.sinceGround < p.coyoteTime) && s.vy <= 0.01) {
     if (s.crouching && !canStand(s, boxes)) {
       // no room to stand: no jump
     } else {
       s.vy = jumpVelocity(p);
       s.onGround = false;
-      s.sinceGround = COYOTE_TIME; // no second jump from coyote time
+      s.sinceGround = Infinity; // no second jump from coyote time
       s.jumpQueued = 0;
       s.slideT = 0;
       s.crouching = false;
@@ -180,7 +221,7 @@ export function stepMove(
     }
   } else {
     let speed = s.crouching ? p.crouchSpeed : s.sprinting ? sprintSpeed : p.walkSpeed;
-    if (inp.aiming && !s.crouching) speed *= 0.6;
+    if (inp.aiming && !s.crouching) speed *= p.aimSlow;
     const sin = Math.sin(inp.yaw), cos = Math.cos(inp.yaw);
     const wishX = (fz * sin + fx * cos) * speed;
     const wishZ = (fz * cos - fx * sin) * speed;

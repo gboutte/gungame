@@ -26,6 +26,7 @@ const server = defineServer({
             clients: r.clients,
             maxClients: r.maxClients,
             name: (r.metadata as { roomName?: string } | undefined)?.roomName ?? "Partie",
+            summary: (r.metadata as { summary?: string } | undefined)?.summary ?? "",
           })),
       );
     });

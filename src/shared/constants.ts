@@ -15,10 +15,7 @@ export const EYE_HEIGHT = 1.62;
 export const STEP_HEIGHT = 0.45;
 
 export const CROUCH_DROP = 0.6; // crouching lowers the body, eyes and hitboxes by this much
-
-// Movement (tunable values live in shared/movement.ts)
-export const COYOTE_TIME = 0.1; // s: can still jump just after walking off a ledge
-export const JUMP_BUFFER = 0.1; // s: a jump pressed just before landing still happens
+// Movement values are tunable: see shared/movement.ts
 
 // Hitboxes (relative to feet position)
 export const BODY_HALF_WIDTH = 0.38;

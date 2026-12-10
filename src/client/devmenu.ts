@@ -2,11 +2,13 @@
 import type { Room } from "@colyseus/sdk";
 import { WEAPONS } from "../shared/weapons";
 import type { DevAction } from "../shared/protocol";
-import { DEFAULT_MOVE, MOVE_KEYS, MOVE_LIMITS, type MoveParams } from "../shared/movement";
+import type { GameSettings } from "../shared/settings";
+import { renderSettingsForm, readSettingsForm } from "./settingsForm";
+import { DEFAULT_MOVE, MOVE_GROUPS, MOVE_KEYS, MOVE_LIMITS, type MoveParams } from "../shared/movement";
 
 export interface DevView {
   closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean;
-  god: boolean; level: number; dummies: number; alive: boolean;
+  god: boolean; level: number; ladder: number[]; dummies: number; alive: boolean; settings: GameSettings;
   move: MoveParams;
 }
 
@@ -24,12 +26,32 @@ const TOGGLES: { key: Toggle; label: string; hint: string }[] = [
 export class DevMenu {
   open = false;
   private el: HTMLDivElement;
+  private main: HTMLDivElement;
+  private settingsBox: HTMLDivElement;
+  private physicsBox: HTMLDivElement;
   private last = "";
+  private lastSettings = "";
+  private lastPhysics = "";
 
   constructor(private room: Room, private onClose: () => void) {
     this.el = document.createElement("div");
     this.el.id = "devmenu";
     this.el.className = "hidden";
+    this.main = document.createElement("div");
+    this.settingsBox = document.createElement("div");
+    this.physicsBox = document.createElement("div");
+    const head = document.createElement("header");
+    head.className = "dm-head";
+    head.innerHTML = `<div><h3>Menu du créateur</h3>
+      <p class="sub">Réservé au créateur de la partie. Tout le monde est prévenu des changements.</p></div>
+      <button class="btn" data-a="close">Fermer (F2)</button>`;
+    const body = document.createElement("div");
+    body.className = "dm-body";
+    this.settingsBox.className = "dm-block dm-settings";
+    this.main.className = "dm-block dm-dev";
+    this.physicsBox.className = "dm-block dm-physics";
+    body.append(this.settingsBox, this.physicsBox, this.main);
+    this.el.append(head, body);
     document.body.appendChild(this.el);
     this.el.addEventListener("click", (e) => this.onClick(e));
     // sliders: live label while dragging, sent on release
@@ -47,6 +69,8 @@ export class DevMenu {
     this.open = open;
     this.el.classList.toggle("hidden", !open);
     this.last = "";
+    this.lastSettings = "";
+    this.lastPhysics = "";
   }
 
   private send(m: DevAction) {
@@ -58,6 +82,11 @@ export class DevMenu {
     if (!b) return;
     const a = b.dataset.a!;
     if (a === "close") { this.onClose(); return; }
+    if (a === "applySettings") {
+      this.send({ action: "settings", value: readSettingsForm(this.settingsBox) });
+      this.lastSettings = "";
+      return;
+    }
     if (a === "toggle") this.send({ action: b.dataset.k as Toggle, value: b.dataset.on !== "1" });
     else if (a === "level") this.send({ action: "setLevel", value: Number(b.dataset.v) });
     else if (a === "moveReset") this.send({ action: "moveReset" });
@@ -66,12 +95,25 @@ export class DevMenu {
 
   update(v: DevView) {
     if (!this.open) return;
-    const key = JSON.stringify(v);
+    const sKey = JSON.stringify(v.settings);
+    if (sKey !== this.lastSettings) {
+      // only re-render the form when the applied settings change, so edits in progress are kept
+      this.lastSettings = sKey;
+      this.settingsBox.innerHTML = `<div class="dm-title"><h3>Paramètres de la partie</h3><small>Appliqués en relançant la partie</small></div>
+        <div class="dm-scroll">${renderSettingsForm(v.settings)}</div>
+        <button class="btn primary apply" data-a="applySettings">Appliquer et relancer la partie</button>`;
+    }
+    const pKey = JSON.stringify([v.move, v.settings.lowGravity, v.settings.fast]);
+    if (pKey !== this.lastPhysics) {
+      this.lastPhysics = pKey;
+      this.physicsBox.innerHTML = this.renderPhysics(v);
+    }
+    const key = JSON.stringify({ ...v, settings: undefined, move: undefined });
     if (key === this.last) return;
     this.last = key;
-    this.el.innerHTML = `
-      <header><h3>Menu dev</h3><button class="btn" data-a="close">Fermer (F2)</button></header>
-      <p class="sub">Réservé au créateur de la partie. Tout le monde est prévenu des changements.</p>
+    this.main.innerHTML = `
+      <div class="dm-title"><h3>Outils de test</h3><small>Effet immédiat</small></div>
+      <div class="dm-scroll">
       <h4>Options</h4>
       <div class="toggles">${TOGGLES.map((t) => `
         <button class="tog${v[t.key] ? " on" : ""}" data-a="toggle" data-k="${t.key}" data-on="${v[t.key] ? 1 : 0}">
@@ -79,21 +121,9 @@ export class DevMenu {
         </button>`).join("")}
       </div>
       <h4>Mon arme</h4>
-      <div class="levels">${WEAPONS.map((w, i) => `
-        <button class="btn${i === v.level ? " primary" : ""}" data-a="level" data-v="${i}">${i + 1}. ${w.name}</button>`).join("")}
+      <div class="levels">${v.ladder.map((wi, i) => `
+        <button class="btn${i === v.level ? " primary" : ""}" data-a="level" data-v="${i}">${i + 1}. ${WEAPONS[wi]?.name ?? "?"}</button>`).join("")}
       </div>
-      <h4>Déplacements <small>(appliqués à tous, en direct)</small></h4>
-      <div class="sliders">${MOVE_KEYS.map((k) => {
-        const l = MOVE_LIMITS[k];
-        const changed = Math.abs(v.move[k] - DEFAULT_MOVE[k]) > 1e-4;
-        return `<label class="slider${changed ? " changed" : ""}" title="Défaut : ${fmt(DEFAULT_MOVE[k])}">
-          <span>${l.label}</span>
-          <input type="range" data-move="${k}" min="${l.min}" max="${l.max}" step="${l.step}" value="${v.move[k]}">
-          <output>${fmt(v.move[k])}</output>
-        </label>`;
-      }).join("")}
-      </div>
-      <button class="btn" data-a="moveReset">Remettre les déplacements par défaut</button>
       <h4>Actions</h4>
       <div class="actions">
         <button class="btn" data-a="addDummy" ${v.dummies >= 6 ? "disabled" : ""}>Ajouter un mannequin <small>(devant moi, ${v.dummies}/6)</small></button>
@@ -101,7 +131,28 @@ export class DevMenu {
         <button class="btn" data-a="bringAll" ${v.alive ? "" : "disabled"}>Téléporter tout le monde vers moi</button>
         <button class="btn" data-a="respawnMe">Réapparaître</button>
         <button class="btn danger" data-a="restart">Relancer la partie</button>
+      </div>
       </div>`;
+  }
+
+  private renderPhysics(v: DevView) {
+    const mods = [v.settings.lowGravity && "gravité lunaire (×0,4, sauts plus hauts)", v.settings.fast && "vitesse ×1,5"].filter(Boolean);
+    const slider = (k: keyof MoveParams) => {
+      const l = MOVE_LIMITS[k];
+      const changed = Math.abs(v.move[k] - DEFAULT_MOVE[k]) > 1e-4;
+      return `<label class="slider${changed ? " changed" : ""}" title="Défaut : ${fmt(DEFAULT_MOVE[k])}">
+        <span>${l.label}</span>
+        <input type="range" data-move="${k}" min="${l.min}" max="${l.max}" step="${l.step}" value="${v.move[k]}">
+        <output>${fmt(v.move[k])}</output>
+      </label>`;
+    };
+    return `<div class="dm-title"><h3>Physique</h3><small>Effet immédiat, pour tous</small></div>
+      <div class="dm-scroll">
+      ${mods.length ? `<p class="mods">Modificateurs de la partie appliqués en plus : ${mods.join(", ")}.</p>` : ""}
+      ${MOVE_GROUPS.map((g) => `<h4>${g.label}</h4>
+        <div class="sliders">${MOVE_KEYS.filter((k) => MOVE_LIMITS[k].group === g.id).map(slider).join("")}</div>`).join("")}
+      </div>
+      <button class="btn apply" data-a="moveReset">Remettre la physique par défaut</button>`;
   }
 
   dispose() {
