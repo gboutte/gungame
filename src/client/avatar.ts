@@ -17,7 +17,7 @@ import type { Observer } from "@babylonjs/core/Misc/observable";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
 import { buildWeaponMesh, muzzlePos } from "./models";
 import { WEAPONS } from "../shared/weapons";
-import { PLAYER_COLORS, HEAD_TOP } from "../shared/constants";
+import { PLAYER_COLORS, HEAD_TOP, CROUCH_DROP } from "../shared/constants";
 import soldierUrl from "./assets/characters/soldier.glb?url";
 
 export interface Sample { t: number; x: number; y: number; z: number; yaw: number; pitch: number }
@@ -203,8 +203,15 @@ export class Avatar {
   fired() { this.shootT = 0.25; }
 
   /** Interpolated pose update. */
-  update(dt: number, s: Sample, moving: boolean, alive: boolean, prot: boolean) {
+  update(dt: number, s: Sample, moving: boolean, alive: boolean, prot: boolean, crouch = false) {
     this.root.position.set(s.x, s.y, s.z);
+    // Crouch: squash the model so the head matches the lowered hitbox (the kit has no crouch animation).
+    if (this.model && fit) {
+      const target = fit.scale * (crouch && alive ? (HEAD_TOP - CROUCH_DROP) / HEAD_TOP : 1);
+      const sy = this.model.scaling.y + (target - this.model.scaling.y) * Math.min(1, dt * 14);
+      this.model.scaling.y = sy;
+      this.model.position.y = -fit.minY * sy;
+    }
     this.root.rotation.y = s.yaw;
     this.pitch = s.pitch;
     this.shootT = Math.max(0, this.shootT - dt);
