@@ -54,14 +54,25 @@ export class DevMenu {
     this.el.append(head, body);
     document.body.appendChild(this.el);
     this.el.addEventListener("click", (e) => this.onClick(e));
-    // sliders: live label while dragging, sent on release
+    // physics: the slider updates the number while dragging; either one sends on release / Enter / blur
     this.el.addEventListener("input", (e) => {
       const i = e.target as HTMLInputElement;
-      if (i.dataset.move) i.closest(".slider")!.querySelector("output")!.textContent = fmt(Number(i.value));
+      if (i.dataset.move && i.type === "range") (i.closest(".slider")!.querySelector("input[type=number]") as HTMLInputElement).value = i.value;
     });
     this.el.addEventListener("change", (e) => {
       const i = e.target as HTMLInputElement;
-      if (i.dataset.move) this.send({ action: "move", key: i.dataset.move, value: Number(i.value) });
+      const key = i.dataset.move as keyof MoveParams | undefined;
+      if (!key) return;
+      const l = MOVE_LIMITS[key];
+      const raw = Number(i.value.replace(",", "."));
+      if (i.value.trim() === "" || !Number.isFinite(raw)) { this.lastPhysics = ""; return; } // re-render restores the value
+      const value = Math.max(l.min, Math.min(l.max, raw));
+      for (const f of i.closest(".slider")!.querySelectorAll("input")) f.value = String(value); // shows the clamped value
+      this.send({ action: "move", key, value });
+    });
+    this.el.addEventListener("keydown", (e) => {
+      const i = e.target as HTMLInputElement;
+      if (i.dataset?.move && i.type === "number" && e.key === "Enter") i.blur();
     });
   }
 
@@ -143,7 +154,7 @@ export class DevMenu {
       return `<label class="slider${changed ? " changed" : ""}" title="Défaut : ${fmt(DEFAULT_MOVE[k])}">
         <span>${l.label}</span>
         <input type="range" data-move="${k}" min="${l.min}" max="${l.max}" step="${l.step}" value="${v.move[k]}">
-        <output>${fmt(v.move[k])}</output>
+        <input type="number" data-move="${k}" min="${l.min}" max="${l.max}" step="any" value="${+v.move[k].toFixed(3)}" title="Entre ${fmt(l.min)} et ${fmt(l.max)}">
       </label>`;
     };
     return `<div class="dm-title"><h3>Physique</h3><small>Effet immédiat, pour tous</small></div>

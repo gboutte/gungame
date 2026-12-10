@@ -279,11 +279,17 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 #devmenu .actions .btn { text-align: left; }
 #devmenu h4 small { text-transform: none; letter-spacing: 0; }
 #devmenu .sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin-bottom: 8px; }
-#devmenu .slider { display: grid; grid-template-columns: 1fr 44px; align-items: center; gap: 2px 8px; font-size: 12px; }
+#devmenu .slider { display: grid; grid-template-columns: 1fr 52px; align-items: center; gap: 2px 8px; font-size: 12px; }
 #devmenu .slider span { grid-column: 1 / -1; color: var(--muted); }
 #devmenu .slider.changed span { color: var(--accent); }
 #devmenu .slider input { width: 100%; accent-color: var(--accent); }
-#devmenu .slider output { text-align: right; font-variant-numeric: tabular-nums; }
+#devmenu .slider input[type=number] {
+  box-sizing: border-box; padding: 2px 4px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+  color: var(--text); font: inherit; text-align: right; font-variant-numeric: tabular-nums; cursor: text; -moz-appearance: textfield;
+}
+#devmenu .slider input[type=number]::-webkit-inner-spin-button, #devmenu .slider input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#devmenu .slider input[type=number]:hover { border-color: var(--line); }
+#devmenu .slider input[type=number]:focus { outline: none; border-color: var(--accent); background: rgba(255, 255, 255, 0.06); }
 #devmenu .dm-physics .mods { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(255, 181, 71, 0.1); color: var(--accent); font-size: 12px; }
 #devmenu .actions small { color: var(--muted); font-weight: 500; }
 
