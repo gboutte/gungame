@@ -8,6 +8,8 @@ import { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator"
 import "@babylonjs/core/Lights/Shadows/shadowGeneratorSceneComponent";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import type { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPipeline/Pipelines/defaultRenderingPipeline";
+import { createPostFx } from "./postfx";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { Callbacks, type Room } from "@colyseus/sdk";
 
@@ -33,7 +35,7 @@ import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
 import { DevMenu } from "./devmenu";
 
-export interface Settings { sens: number; volume: number; fov: number }
+export interface Settings { sens: number; volume: number; fov: number; postfx: boolean }
 
 interface PlayerView {
   name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean;
@@ -153,6 +155,7 @@ export class Game {
     this.fx = new Fx(scene);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
 
+    this.setPostFx(settings.postfx);
     this.bindInput();
     this.bindNetwork();
 
@@ -172,6 +175,16 @@ export class Game {
   applySettings(s: Settings) {
     this.settings = s;
     this.sfx.volume = s.volume;
+    this.setPostFx(s.postfx);
+  }
+
+  // ------------------------------------------------------------- post-process
+
+  private pipeline: DefaultRenderingPipeline | null = null;
+
+  private setPostFx(on: boolean) {
+    if (!on) { this.pipeline?.dispose(); this.pipeline = null; return; }
+    this.pipeline ??= createPostFx(this.engine, this.scene, this.camera);
   }
 
   /** Resolves false when the browser refused (e.g. Chrome's ~1 s cooldown after leaving the lock). */

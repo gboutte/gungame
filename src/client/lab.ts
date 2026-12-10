@@ -18,6 +18,9 @@ import { buildWeaponMesh, modelStyle } from "./models";
 import { ViewModel } from "./viewmodel";
 import { Avatar } from "./avatar";
 import { Fx } from "./fx";
+import { buildWorld } from "./world";
+import { createPostFx } from "./postfx";
+import { SPAWN_POINTS } from "../shared/map";
 import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP } from "../shared/constants";
 
 const canvas = document.getElementById("c") as HTMLCanvasElement;
@@ -43,7 +46,38 @@ link("Toutes", "");
 for (const w of WEAPONS) link(w.name, "fps=" + w.id);
 
 const fps = params.get("fps");
-if (params.has("chars")) {
+if (params.has("scene")) {
+  // the real arena, as a player sees it, with or without the post-process (&nofx)
+  scene.lights.forEach((l) => l.dispose());
+  const h = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
+  h.intensity = 0.75; h.diffuse = new Color3(1, 0.97, 0.92); h.groundColor = new Color3(0.45, 0.42, 0.5);
+  const sn = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
+  sn.intensity = 0.85; sn.diffuse = new Color3(1, 0.93, 0.82);
+  buildWorld(scene);
+  const sp = SPAWN_POINTS[Number(params.get("spawn") ?? 0)];
+  const cam = new FreeCamera("cam", new Vector3(sp.x, sp.y + 1.62, sp.z), scene);
+  cam.rotation.set(0.05, sp.yaw + Number(params.get("yaw") ?? 0), 0);
+  cam.minZ = 0.03; cam.maxZ = 400;
+  cam.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED; cam.fov = (95 * Math.PI) / 180;
+  const vm = new ViewModel(scene, cam, weaponMat);
+  vm.setColor("#3aa0ff");
+  vm.setWeapon(WEAPONS.findIndex((w) => w.id === (params.get("w") ?? "ar")));
+  const fx = new Fx(scene);
+  for (let i = 0; i < 3; i++) {
+    const a = new Avatar(scene, "s" + i, "Joueur " + (i + 1), i + 1, weaponMat);
+    a.setWeapon(i * 3);
+    const d = 6 + i * 3;
+    const s0 = { t: 0, x: sp.x + Math.sin(sp.yaw + (i - 1) * 0.25) * d, y: sp.y, z: sp.z + Math.cos(sp.yaw + (i - 1) * 0.25) * d, yaw: sp.yaw + Math.PI, pitch: 0 };
+    scene.onBeforeRenderObservable.add(() => a.update(0.016, s0, false, true, false));
+  }
+  if (!params.has("nofx")) createPostFx(engine, scene, cam);
+  engine.runRenderLoop(() => {
+    if (params.has("flash")) fx.muzzleFlash(vm.muzzleWorld(), 0.12, 1, cam.getDirection(Vector3.Forward()));
+    vm.update(0.016, false, true, false, false);
+    fx.update(0.016);
+    scene.render();
+  });
+} else if (params.has("chars")) {
   // remote players: animations, tint, gun in hand, hitbox wireframes
   const cam = new ArcRotateCamera("cam", -Math.PI / 2 + 0.35, 1.3, 7.5, new Vector3(0, 1, 0), scene);
   cam.attachControl(canvas, true);
