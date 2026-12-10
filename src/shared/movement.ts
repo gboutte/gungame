@@ -52,7 +52,7 @@ export const DEFAULT_MOVE: MoveParams = {
   airSpread: 2,
   sprintFov: 8,
   nadeFuse: 2,
-  nadeRadius: 5,
+  nadeRadius: 6,
   nadeDamage: 120,
   nadeSpeed: 22,
   nadeGravity: 0.6,
