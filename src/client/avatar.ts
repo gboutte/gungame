@@ -38,6 +38,7 @@ export function preloadCharacters(scene: Scene): Promise<AssetContainer> {
 }
 
 // Model height (top of the head) is scaled to the head hitbox top.
+let fit: { scale: number; minY: number } | null = null;
 const MODEL_SCALE_TARGET = HEAD_TOP - 0.02;
 // Held gun: follows the right hand's position but points where the player aims (yaw + pitch),
 // so it reads well whatever the animation does with the wrist.
@@ -113,15 +114,20 @@ export class Avatar {
   private build(c: AssetContainer, color: string) {
     const inst = c.instantiateModelsToScene((n) => `${this.id}_${n}`, false, { doNotInstantiate: true });
     const model = new TransformNode("model", this.scene);
-    model.parent = this.root;
     for (const n of inst.rootNodes) n.parent = model;
     this.model = model;
 
-    // scale to the hitbox height, feet on the ground
-    const { min, max } = model.getHierarchyBoundingVectors(true);
-    const s = MODEL_SCALE_TARGET / (max.y - min.y);
-    model.scaling.setAll(s);
-    model.position.y = -min.y * s;
+    // Scale to the hitbox height, feet on the ground. Measured once, at the origin with fresh world
+    // matrices: measuring under the player's root gave a different size depending on where they stood.
+    if (!fit) {
+      model.computeWorldMatrix(true);
+      for (const n of model.getDescendants(false)) (n as TransformNode).computeWorldMatrix?.(true);
+      const { min, max } = model.getHierarchyBoundingVectors(true);
+      fit = { scale: MODEL_SCALE_TARGET / (max.y - min.y), minY: min.y };
+    }
+    model.scaling.setAll(fit.scale);
+    model.position.y = -fit.minY * fit.scale;
+    model.parent = this.root;
 
     for (const m of model.getChildMeshes(false)) {
       m.isPickable = false;

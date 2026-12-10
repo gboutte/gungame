@@ -60,12 +60,13 @@ if (params.has("chars")) {
     const a = new Avatar(scene, "lab" + i, st.label, i, weaponMat);
     a.setWeapon(levels[i]);
     const x = (i - 2) * 1.6;
+    const y0 = params.has("stairs") ? i * 0.9 : 0;
     const body = CreateBox("hb", { width: BODY_HALF_WIDTH * 2, height: BODY_TOP, depth: BODY_HALF_WIDTH * 2 }, scene);
-    body.position.set(x, BODY_TOP / 2, 0); body.material = wire;
+    body.position.set(x, y0 + BODY_TOP / 2, 0); body.material = wire;
     const head = CreateBox("hh", { width: HEAD_HALF_WIDTH * 2, height: HEAD_TOP - BODY_TOP, depth: HEAD_HALF_WIDTH * 2 }, scene);
-    head.position.set(x, (HEAD_TOP + BODY_TOP) / 2, 0); head.material = wire;
+    head.position.set(x, y0 + (HEAD_TOP + BODY_TOP) / 2, 0); head.material = wire;
     body.isVisible = head.isVisible = params.has("hitbox");
-    return { a, st, x };
+    return { a, st, x, y0 };
   });
   const pitch = Number(params.get("pitch") ?? 0);
   setTimeout(() => {
@@ -86,9 +87,9 @@ if (params.has("chars")) {
   }, 1500);
   engine.runRenderLoop(() => {
     const dt = engine.getDeltaTime() / 1000;
-    for (const { a, st, x } of avs) {
+    for (const { a, st, x, y0 } of avs) {
       if (st.label === "Tir" && Math.random() < dt * 4) a.fired();
-      a.update(dt, { t: 0, x, y: 0, z: 0, yaw: Math.PI + Number(params.get("yaw") ?? 0), pitch }, st.moving, st.alive, st.prot);
+      a.update(dt, { t: 0, x, y: y0, z: 0, yaw: Math.PI + Number(params.get("yaw") ?? 0), pitch }, st.moving, st.alive, st.prot);
     }
     scene.render();
   });
