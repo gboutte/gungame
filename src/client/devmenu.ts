@@ -2,10 +2,12 @@
 import type { Room } from "@colyseus/sdk";
 import { WEAPONS } from "../shared/weapons";
 import type { DevAction } from "../shared/protocol";
+import type { GameSettings } from "../shared/settings";
+import { renderSettingsForm, readSettingsForm } from "./settingsForm";
 
 export interface DevView {
   closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean;
-  god: boolean; level: number; dummies: number; alive: boolean;
+  god: boolean; level: number; ladder: number[]; dummies: number; alive: boolean; settings: GameSettings;
 }
 
 type Toggle = "closeSpawn" | "infiniteAmmo" | "fastRespawn" | "god";
@@ -20,12 +22,18 @@ const TOGGLES: { key: Toggle; label: string; hint: string }[] = [
 export class DevMenu {
   open = false;
   private el: HTMLDivElement;
+  private main: HTMLDivElement;
+  private settingsBox: HTMLDivElement;
   private last = "";
+  private lastSettings = "";
 
   constructor(private room: Room, private onClose: () => void) {
     this.el = document.createElement("div");
     this.el.id = "devmenu";
     this.el.className = "hidden";
+    this.main = document.createElement("div");
+    this.settingsBox = document.createElement("div");
+    this.el.append(this.main, this.settingsBox);
     document.body.appendChild(this.el);
     this.el.addEventListener("click", (e) => this.onClick(e));
   }
@@ -34,6 +42,7 @@ export class DevMenu {
     this.open = open;
     this.el.classList.toggle("hidden", !open);
     this.last = "";
+    this.lastSettings = "";
   }
 
   private send(m: DevAction) {
@@ -45,6 +54,11 @@ export class DevMenu {
     if (!b) return;
     const a = b.dataset.a!;
     if (a === "close") { this.onClose(); return; }
+    if (a === "applySettings") {
+      this.send({ action: "settings", value: readSettingsForm(this.settingsBox) });
+      this.lastSettings = "";
+      return;
+    }
     if (a === "toggle") this.send({ action: b.dataset.k as Toggle, value: b.dataset.on !== "1" });
     else if (a === "level") this.send({ action: "setLevel", value: Number(b.dataset.v) });
     else this.send({ action: a as "addDummy" | "removeDummies" | "bringAll" | "respawnMe" | "restart" });
@@ -52,10 +66,17 @@ export class DevMenu {
 
   update(v: DevView) {
     if (!this.open) return;
-    const key = JSON.stringify(v);
+    const sKey = JSON.stringify(v.settings);
+    if (sKey !== this.lastSettings) {
+      // only re-render the form when the applied settings change, so edits in progress are kept
+      this.lastSettings = sKey;
+      this.settingsBox.innerHTML = `<h4>Paramètres de la partie</h4>${renderSettingsForm(v.settings)}
+        <button class="btn primary apply" data-a="applySettings">Appliquer et relancer la partie</button>`;
+    }
+    const key = JSON.stringify({ ...v, settings: undefined });
     if (key === this.last) return;
     this.last = key;
-    this.el.innerHTML = `
+    this.main.innerHTML = `
       <header><h3>Menu dev</h3><button class="btn" data-a="close">Fermer (F2)</button></header>
       <p class="sub">Réservé au créateur de la partie. Tout le monde est prévenu des changements.</p>
       <h4>Options</h4>
@@ -65,8 +86,8 @@ export class DevMenu {
         </button>`).join("")}
       </div>
       <h4>Mon arme</h4>
-      <div class="levels">${WEAPONS.map((w, i) => `
-        <button class="btn${i === v.level ? " primary" : ""}" data-a="level" data-v="${i}">${i + 1}. ${w.name}</button>`).join("")}
+      <div class="levels">${v.ladder.map((wi, i) => `
+        <button class="btn${i === v.level ? " primary" : ""}" data-a="level" data-v="${i}">${i + 1}. ${WEAPONS[wi]?.name ?? "?"}</button>`).join("")}
       </div>
       <h4>Actions</h4>
       <div class="actions">

@@ -5,12 +5,16 @@ import {
   MAX_HP, RESPAWN_DELAY_MS, SPAWN_PROTECTION_MS, END_SCREEN_MS, MAX_LAG_COMPENSATION_MS,
   PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS,
 } from "../shared/constants";
-import { LAST_LEVEL, minShotGapMs, weaponForLevel } from "../shared/weapons";
+import { WEAPONS, minShotGapMs, type WeaponDef } from "../shared/weapons";
+import {
+  sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS, GRAVITY_MULT_LOW, SPEED_MULT_FAST,
+  REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings,
+} from "../shared/settings";
 import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
-  SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg,
+  SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg,
 } from "../shared/protocol";
 
 interface Runtime {
@@ -21,6 +25,8 @@ interface Runtime {
   respawnAt: number;
   protectedUntil: number;
   home?: SpawnPoint; // dummies respawn where they were placed
+  lastDamageAt: number;
+  regenAcc: number;
 }
 
 interface Snapshot {
@@ -30,8 +36,8 @@ interface Snapshot {
 
 const HISTORY_MS = 1000;
 
-function sanitizeName(raw: unknown, fallback: string): string {
-  const s = typeof raw === "string" ? raw.replace(/[^\p{L}\p{N} _\-.!?]/gu, "").trim().slice(0, 16) : "";
+function sanitizeName(raw: unknown, fallback: string, max = 16): string {
+  const s = typeof raw === "string" ? raw.replace(/[^\p{L}\p{N} _\-.!?']/gu, "").trim().slice(0, max) : "";
   return s || fallback;
 }
 
@@ -67,15 +73,23 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private history: Snapshot[] = [];
   private tickMs = 0;
   private dummyCount = 0;
+  private cfg: GameSettings = DEFAULT_SETTINGS;
+  private lastTickAt = Date.now();
+
+  private listingName = "";
+  private listingPublic = true;
 
   onCreate(options: JoinOptions) {
     this.patchRate = PATCH_RATE_MS;
     this.maxMessagesPerSecond = 120;
 
     const isPublic = options?.isPublic !== false;
-    const roomName = sanitizeName(options?.roomName, `Partie de ${sanitizeName(options?.name, "quelqu'un")}`).slice(0, 28);
-    this.setMetadata({ roomName, isPublic });
+    const roomName = sanitizeName(options?.roomName, `Partie de ${sanitizeName(options?.name, "quelqu'un")}`, 28);
+    this.listingName = roomName;
+    this.listingPublic = isPublic;
     if (!isPublic) this.setPrivate(true);
+    this.applySettings(sanitizeSettings(options?.settings));
+    this.startClock();
 
     this.onMessage("input", (client, msg: InputMsg) => this.handleInput(client, msg));
     this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
@@ -104,12 +118,12 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     let minLevel = Infinity;
     this.state.players.forEach((o) => { if (!o.dummy) minLevel = Math.min(minLevel, o.level); });
     if (!this.state.ownerId) this.state.ownerId = client.sessionId;
-    p.level = this.state.phase === "playing" && Number.isFinite(minLevel) ? minLevel : 0;
+    this.setLevel(p, this.state.phase === "playing" && Number.isFinite(minLevel) ? minLevel : 0);
 
     this.state.players.set(client.sessionId, p);
     this.rt.set(client.sessionId, {
-      lastInputAt: Date.now(), lastShotAt: 0, ammo: weaponForLevel(p.level).magSize,
-      reloadUntil: 0, respawnAt: 0, protectedUntil: 0,
+      lastInputAt: Date.now(), lastShotAt: 0, ammo: this.weaponOf(p).magSize,
+      reloadUntil: 0, respawnAt: 0, protectedUntil: 0, lastDamageAt: 0, regenAcc: 0,
     });
     this.spawn(client.sessionId);
   }
@@ -139,6 +153,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
   private tick() {
     const now = Date.now();
+    const dt = Math.min(0.2, (now - this.lastTickAt) / 1000);
+    this.lastTickAt = now;
 
     // lag compensation history
     const pos = new Map<string, { x: number; y: number; z: number }>();
@@ -151,20 +167,78 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       return;
     }
 
+    if (this.state.endsAt && now >= this.state.endsAt) {
+      this.endByTime();
+      return;
+    }
+
     this.state.players.forEach((p, id) => {
       const r = this.rt.get(id);
       if (!r) return;
       if (!p.alive && r.respawnAt && now >= r.respawnAt) this.spawn(id);
       if (p.protected && now >= r.protectedUntil) p.protected = false;
       if (r.reloadUntil && now >= r.reloadUntil) r.reloadUntil = 0;
+      if (this.cfg.regen && p.alive && p.hp < this.cfg.maxHp && now - r.lastDamageAt > REGEN_DELAY_MS) {
+        r.regenAcc += REGEN_PER_SEC * dt;
+        const add = Math.floor(r.regenAcc);
+        if (add > 0) { r.regenAcc -= add; p.hp = Math.min(this.cfg.maxHp, p.hp + add); }
+      }
     });
+  }
+
+  // -------------------------------------------------------------- settings
+
+  private weaponOf(p: Player): WeaponDef {
+    return WEAPONS[p.weapon] ?? WEAPONS[0];
+  }
+
+  private get lastLevel() {
+    return this.state.ladder.length - 1;
+  }
+
+  private setLevel(p: Player, level: number) {
+    p.level = Math.max(0, Math.min(this.lastLevel, level));
+    p.weapon = this.state.ladder[p.level] ?? 0;
+    p.progress = 0;
+  }
+
+  private applySettings(s: GameSettings) {
+    this.cfg = s;
+    this.state.settings = JSON.stringify(s);
+    this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder));
+    this.maxClients = s.maxPlayers;
+    void this.setMatchmaking({
+      maxClients: s.maxPlayers,
+      metadata: { roomName: this.listingName, isPublic: this.listingPublic, summary: settingsSummary(s) },
+    });
+  }
+
+  private startClock() {
+    this.state.endsAt = this.cfg.timeLimitMin ? Date.now() + this.cfg.timeLimitMin * 60_000 : 0;
+  }
+
+  /** Time is up: the most advanced player wins. */
+  private endByTime() {
+    let best: [string, Player] | null = null;
+    this.state.players.forEach((p, id) => {
+      if (p.dummy) return;
+      if (!best) { best = [id, p]; return; }
+      const b: Player = best[1];
+      const better = p.level - b.level || p.progress - b.progress || p.kills - b.kills || b.deaths - p.deaths;
+      if (better > 0) best = [id, p];
+    });
+    if (best) this.endMatch((best as [string, Player])[0]);
+    else this.restartMatch();
   }
 
   private restartMatch() {
     this.state.phase = "playing";
     this.state.winner = "";
+    if (this.cfg.ladder === "random") this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder("random"));
+    this.startClock();
     this.state.players.forEach((p, id) => {
-      p.level = 0; p.kills = 0; p.deaths = 0;
+      this.setLevel(p, 0);
+      p.kills = 0; p.deaths = 0;
       this.spawn(id);
     });
     this.broadcast("restart", {});
@@ -178,14 +252,15 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const pick = at ?? r.home ?? this.pickSpawn(id);
 
     p.x = pick.x; p.y = pick.y; p.z = pick.z; p.yaw = pick.yaw; p.pitch = 0;
-    p.hp = MAX_HP;
+    p.hp = this.cfg.maxHp;
     p.alive = true;
-    p.protected = !p.dummy;
+    p.protected = !p.dummy && this.cfg.spawnProtectionSec > 0;
     p.life++;
-    r.protectedUntil = p.dummy ? 0 : now + SPAWN_PROTECTION_MS;
+    r.protectedUntil = p.protected ? now + this.cfg.spawnProtectionSec * 1000 : 0;
     r.respawnAt = 0;
     r.lastInputAt = now;
-    r.ammo = weaponForLevel(p.level).magSize;
+    r.regenAcc = 0;
+    r.ammo = this.weaponOf(p).magSize;
     r.reloadUntil = 0;
 
     this.clients.getById(id)?.send("spawn", { life: p.life, x: p.x, y: p.y, z: p.z, yaw: p.yaw } satisfies SpawnMsg);
@@ -223,7 +298,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     r.lastInputAt = now;
     const horiz = Math.hypot(m.x - p.x, m.z - p.z);
     const up = m.y - p.y;
-    const okHoriz = horiz <= MOVE_SPEED * dt * 1.5 + 0.6;
+    const speed = MOVE_SPEED * (this.cfg.fast ? SPEED_MULT_FAST : 1);
+    const okHoriz = horiz <= speed * dt * 1.5 + 0.6;
     const okUp = up <= JUMP_VELOCITY * dt * 1.3 + STEP_HEIGHT + 0.3;
     const inBounds = Math.abs(m.x) < 32 && Math.abs(m.z) < 32 && m.y > -1 && m.y < 12;
 
@@ -238,7 +314,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const p = this.state.players.get(client.sessionId);
     const r = this.rt.get(client.sessionId);
     if (!p || !r || !p.alive) return;
-    const w = weaponForLevel(p.level);
+    const w = this.weaponOf(p);
     if (!w.magSize || r.reloadUntil || r.ammo === w.magSize) return;
     this.startReload(r, w.magSize, w.reloadMs);
   }
@@ -257,7 +333,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum)) return;
 
     const now = Date.now();
-    const w = weaponForLevel(p.level);
+    const w = this.weaponOf(p);
 
     // Rate limiting & ammo
     if (now - r.lastShotAt < minShotGapMs(w) * 0.7) return;
@@ -311,7 +387,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       if (victim) {
         // damage falloff for shotgun-type weapons beyond half range
         const falloff = w.pellets > 1 && best > w.range * 0.5 ? 0.6 : 1;
-        const d = w.damage * (head ? w.headshotMult : 1) * falloff;
+        let d = w.damage * (head ? w.headshotMult : 1) * falloff;
+        if (this.cfg.headshotOnly && !head && !w.melee) d = 0;
+        else if (this.cfg.instagib) d = 999;
         const cur = damage.get(victim) ?? { dmg: 0, head: false };
         cur.dmg += d; cur.head ||= head;
         damage.set(victim, cur);
@@ -319,12 +397,15 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     }
 
     if (!w.melee || hitPlayer.some(Boolean)) {
-      this.broadcast("shot", { id, w: p.level, o: [ox, oy, oz], e: ends, hitPlayer } satisfies ShotFxMsg, { except: client });
+      this.broadcast("shot", { id, w: p.weapon, o: [ox, oy, oz], e: ends, hitPlayer } satisfies ShotFxMsg, { except: client });
     } else {
-      this.broadcast("shot", { id, w: p.level, o: [ox, oy, oz], e: [], hitPlayer: [] } satisfies ShotFxMsg, { except: client });
+      this.broadcast("shot", { id, w: p.weapon, o: [ox, oy, oz], e: [], hitPlayer: [] } satisfies ShotFxMsg, { except: client });
     }
 
-    for (const [vid, { dmg, head }] of damage) this.applyDamage(id, vid, Math.round(dmg), head, ox, oz);
+    for (const [vid, { dmg, head }] of damage) {
+      if (dmg > 0) this.applyDamage(id, vid, Math.round(dmg), head, ox, oz, !!w.melee);
+      else this.clients.getById(id)?.send("hit", { victim: vid, dmg: 0, head, kill: false } satisfies HitConfirmMsg);
+    }
   }
 
   // ------------------------------------------------------------ dev menu
@@ -355,11 +436,17 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         log(`Invincibilité ${onOff(me.god)}`);
         break;
       case "setLevel": {
-        const lvl = Math.max(0, Math.min(LAST_LEVEL, Math.floor(Number(m.value) || 0)));
-        me.level = lvl;
+        this.setLevel(me, Math.floor(Number(m.value) || 0));
         const r = this.rt.get(client.sessionId);
-        if (r) { r.ammo = weaponForLevel(lvl).magSize; r.reloadUntil = 0; r.lastShotAt = 0; }
-        log(`Arme → ${weaponForLevel(lvl).name}`);
+        if (r) { r.ammo = this.weaponOf(me).magSize; r.reloadUntil = 0; r.lastShotAt = 0; }
+        log(`Arme → ${this.weaponOf(me).name}`);
+        break;
+      }
+      case "settings": {
+        const s = sanitizeSettings({ ...this.cfg, ...(m.value ?? {}) });
+        this.applySettings(s);
+        this.restartMatch();
+        log(`Paramètres appliqués, partie relancée : ${settingsSummary(s)}`);
         break;
       }
       case "addDummy":
@@ -419,7 +506,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.set(id, p);
     this.rt.set(id, {
       lastInputAt: Date.now(), lastShotAt: 0, ammo: 0, reloadUntil: 0, respawnAt: 0, protectedUntil: 0, home: spot,
+      lastDamageAt: 0, regenAcc: 0,
     });
+    this.setLevel(p, 0);
     this.spawn(id);
     return true;
   }
@@ -432,7 +521,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     return best?.pos;
   }
 
-  private applyDamage(killerId: string, victimId: string, dmg: number, head: boolean, fromX: number, fromZ: number) {
+  private applyDamage(killerId: string, victimId: string, dmg: number, head: boolean, fromX: number, fromZ: number, melee: boolean) {
     const killer = this.state.players.get(killerId);
     const victim = this.state.players.get(victimId);
     if (!killer || !victim || !victim.alive || this.state.phase !== "playing") return;
@@ -443,33 +532,52 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     const kill = dmg >= victim.hp;
     victim.hp = kill ? 0 : victim.hp - dmg;
+    const vrt = this.rt.get(victimId);
+    if (vrt) { vrt.lastDamageAt = Date.now(); vrt.regenAcc = 0; }
 
     this.clients.getById(killerId)?.send("hit", { victim: victimId, dmg, head, kill } satisfies HitConfirmMsg);
     this.clients.getById(victimId)?.send("damaged", { by: killerId, dmg, fromX, fromZ } satisfies DamagedMsg);
 
     if (!kill) return;
 
-    const weaponLevel = killer.level;
+    const weapon = killer.weapon;
+    const wasLast = killer.level >= this.lastLevel;
     victim.alive = false;
     victim.deaths++;
     const vr = this.rt.get(victimId);
-    if (vr) vr.respawnAt = Date.now() + (this.state.dev.fastRespawn || victim.dummy ? 800 : RESPAWN_DELAY_MS);
+    const respawnMs = this.state.dev.fastRespawn || victim.dummy ? 800 : Math.max(500, this.cfg.respawnSec * 1000);
+    if (vr) vr.respawnAt = Date.now() + respawnMs;
     killer.kills++;
 
+    // Knife kill: the victim goes down one weapon.
+    const demoted = melee && this.cfg.knifeDemote && victim.level > 0 && !wasLast;
+    if (demoted) this.setLevel(victim, victim.level - 1);
+
+    let levelUp = false;
+    if (!wasLast) {
+      killer.progress++;
+      if (killer.progress >= this.cfg.killsPerWeapon) {
+        this.setLevel(killer, killer.level + 1);
+        levelUp = true;
+      }
+    }
+
     this.broadcast("kill", {
-      killer: killerId, victim: victimId, weapon: weaponLevel, head,
-      killerName: killer.name, victimName: victim.name,
+      killer: killerId, victim: victimId, weapon, head, killerName: killer.name, victimName: victim.name,
+      killerOnLast: levelUp && killer.level === this.lastLevel, demoted,
     } satisfies KillMsg);
 
-    if (weaponLevel >= LAST_LEVEL) {
+    if (wasLast) {
       this.endMatch(killerId);
       return;
     }
-
-    killer.level++;
+    if (!levelUp) {
+      this.clients.getById(killerId)?.send("progress", { progress: killer.progress, needed: this.cfg.killsPerWeapon } satisfies ProgressMsg);
+      return;
+    }
     const kr = this.rt.get(killerId);
     if (kr) {
-      kr.ammo = weaponForLevel(killer.level).magSize;
+      kr.ammo = this.weaponOf(killer).magSize;
       kr.reloadUntil = 0;
       kr.lastShotAt = 0;
     }

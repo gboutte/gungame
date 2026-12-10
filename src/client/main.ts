@@ -3,6 +3,8 @@ import { ROOM_NAME } from "../shared/constants";
 import type { JoinOptions } from "../shared/protocol";
 import { Game, type Settings } from "./game";
 import { Sfx } from "./audio";
+import { renderSettingsForm, readSettingsForm } from "./settingsForm";
+import { sanitizeSettings } from "../shared/settings";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -45,6 +47,11 @@ bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
 
 // --------------------------------------------------------------------- lobby
 
+const createSettings = $("createSettings");
+const MATCH_KEY = "gungame.match";
+createSettings.innerHTML = renderSettingsForm(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+createSettings.addEventListener("change", () => localStorage.setItem(MATCH_KEY, JSON.stringify(readSettingsForm(createSettings))));
+
 nameInput.value = localStorage.getItem("gungame.name") || "";
 nameInput.addEventListener("input", () => localStorage.setItem("gungame.name", nameInput.value.trim()));
 
@@ -65,16 +72,22 @@ let roomsTimer = 0;
 async function refreshRooms() {
   try {
     const res = await fetch("/api/rooms");
-    const rooms: { roomId: string; clients: number; maxClients: number; name: string }[] = await res.json();
+    const rooms: { roomId: string; clients: number; maxClients: number; name: string; summary?: string }[] = await res.json();
     if (!rooms.length) {
       roomList.innerHTML = `<li class="empty">Aucune partie publique. Crée la tienne !</li>`;
       return;
     }
     roomList.replaceChildren(...rooms.map((r) => {
       const li = document.createElement("li");
+      const info = document.createElement("span");
+      info.className = "rinfo";
       const name = document.createElement("span");
       name.className = "rname";
       name.textContent = r.name;
+      const sum = document.createElement("span");
+      sum.className = "rsum";
+      sum.textContent = r.summary ?? "";
+      info.append(name, sum);
       const count = document.createElement("span");
       count.className = "rcount";
       count.textContent = `${r.clients}/${r.maxClients}`;
@@ -83,7 +96,7 @@ async function refreshRooms() {
       btn.textContent = "Rejoindre";
       btn.disabled = r.clients >= r.maxClients;
       btn.onclick = () => join(() => client.joinById(r.roomId, { name: playerName()! } satisfies JoinOptions));
-      li.append(name, count, btn);
+      li.append(info, count, btn);
       return li;
     }));
   } catch {
@@ -108,6 +121,7 @@ $("createBtn").addEventListener("click", () => {
     name,
     roomName: roomNameInput.value.trim() || `La partie de ${name}`,
     isPublic: publicToggle.checked,
+    settings: readSettingsForm(createSettings),
   } satisfies JoinOptions));
 });
 

@@ -263,3 +263,29 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 #devmenu .actions { display: flex; flex-direction: column; gap: 6px; }
 #devmenu .actions .btn { text-align: left; }
 #devmenu .actions small { color: var(--muted); font-weight: 500; }
+
+/* ---------------------------------------------------------------- match settings */
+#timer {
+  position: absolute; right: 18px; top: auto; bottom: 90px; font-size: 26px; font-variant-numeric: tabular-nums;
+  background: rgba(0, 0, 0, 0.4); padding: 4px 12px; border-radius: 8px;
+}
+#timer.low { color: var(--accent2); }
+#sbTitle small { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-top: 4px; }
+.room-list .rsum { display: block; font-size: 12px; color: var(--muted); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.room-list .rinfo { flex: 1; min-width: 0; }
+
+.settings-form { display: flex; flex-direction: column; gap: 10px; }
+.settings-form .grp { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-top: 6px; }
+.settings-form .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.settings-form .row > span { display: flex; flex-direction: column; }
+.settings-form .row small { color: var(--muted); font-size: 11px; }
+.settings-form select {
+  background: rgba(255, 255, 255, 0.06); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 8px; font-size: 14px; min-height: 36px; min-width: 130px;
+}
+.settings-form select option { background: #1b1f2d; }
+.settings-form input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
+details.settings { margin: 0 0 16px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+details.settings summary { cursor: pointer; font-weight: 700; color: var(--muted); }
+details.settings[open] summary { margin-bottom: 10px; }
+#devmenu .apply { width: 100%; margin-top: 12px; }
