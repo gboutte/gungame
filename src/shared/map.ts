@@ -14,7 +14,7 @@ export interface SpawnPoint {
   yaw: number;
 }
 
-const C = {
+export const MAP_COLORS = {
   floor: "#e9d9b4",
   outer: "#d0754f",
   platform: "#8c9db3",
@@ -27,6 +27,7 @@ const C = {
   containers: ["#3d8b7d", "#d9534f", "#4a6fa5", "#f0ad4e"],
 };
 
+const C = MAP_COLORS;
 const boxes: MapBox[] = [];
 
 /** Box centered on (cx, cz) horizontally, from y0 up to y0 + h. */
