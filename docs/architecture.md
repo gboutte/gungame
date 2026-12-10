@@ -81,5 +81,10 @@ partagé). Voir `docs/perf-guidelines.md`.
   au niveau d'un module (modèles, matériaux, textures) est indexé par scène ou vidé quand elle change.
 - **Babylon s'importe par chemin profond** (`@babylonjs/core/Meshes/mesh`) pour que le bundle ne prenne
   que le nécessaire ; ce qui est lourd et optionnel passe par `import()`.
+- **Reconnexion** : une connexion perdue sans « Quitter » passe par `onDrop`. Le `Player` et son `Runtime`
+  restent en place pendant `RECONNECT_GRACE_S` (même identifiant de session au retour), le corps reste dans le
+  monde `RECONNECT_BODY_S` puis le joueur est parqué (`away = true`, `alive = false`). Toute boucle qui fait
+  réapparaître, cible ou classe « les joueurs présents » tient compte de `away`. Côté client, le jeton de
+  reconnexion est gardé par `main.ts` (`gungame.seat`, `gungame.seats`). Tests : `scripts/test-reconnect*.mjs`.
 - **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
   envoie un message ou classe les joueurs en tient compte.

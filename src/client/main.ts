@@ -387,13 +387,13 @@ let room: Room | null = null;
 
 // ------------------------------------------------------------ reconnection
 // The server holds a dropped player's seat for RECONNECT_GRACE_S (GunGameRoom.onDrop). Taking it back needs
-// the room's reconnection token. It lives in sessionStorage for this tab (page reload) and is handed to
-// localStorage when the tab goes away, so the same browser can take the seat back from the room list or an
-// invite link. A token in use by a live tab is never tried: the server would close that tab's connection.
+// the room's reconnection token. It lives in sessionStorage for this tab (page reload) and in localStorage, so
+// the same browser can take the seat back from another tab, through the room list or an invite link.
+// A token in use by a live tab is never tried (seatInUse): the server would close that tab's connection.
 
 interface Seat { roomId: string; token: string; t: number }
 const SEAT_KEY = "gungame.seat"; // sessionStorage: this tab's seat
-const SEATS_KEY = "gungame.seats"; // localStorage: seats left by closed tabs, `t` = when the tab went away
+const SEATS_KEY = "gungame.seats"; // localStorage: seats of all tabs, `t` = last time the tab was seen in the room
 const SEAT_GONE = "seat-gone";
 const seatChannel = "BroadcastChannel" in window ? new BroadcastChannel("gungame.seat") : null;
 
@@ -404,26 +404,31 @@ function writeStore(store: () => Storage, key: string, value: unknown) {
   try { if (value == null) store().removeItem(key); else store().setItem(key, JSON.stringify(value)); } catch { /* storage blocked: no resume */ }
 }
 const tabSeat = () => readStore<Seat>(() => sessionStorage, SEAT_KEY);
-const closedSeats = () => (readStore<Seat[]>(() => localStorage, SEATS_KEY) ?? [])
+const storedSeats = () => (readStore<Seat[]>(() => localStorage, SEATS_KEY) ?? [])
   .filter((s) => s && typeof s.token === "string" && Date.now() - s.t < RECONNECT_GRACE_S * 1000);
+const storeSeats = (seats: Seat[]) => writeStore(() => localStorage, SEATS_KEY, seats.slice(0, 8));
 function seatFor(roomId: string | null): Seat | null {
   const mine = tabSeat();
   if (mine && mine.roomId === roomId) return mine;
-  return closedSeats().find((s) => s.roomId === roomId) ?? null;
+  return storedSeats().find((s) => s.roomId === roomId) ?? null;
 }
 function saveSeat(r: Room) {
-  writeStore(() => sessionStorage, SEAT_KEY, { roomId: r.roomId, token: r.reconnectionToken, t: Date.now() } satisfies Seat);
+  const old = tabSeat()?.token;
+  const seat: Seat = { roomId: r.roomId, token: r.reconnectionToken, t: Date.now() };
+  writeStore(() => sessionStorage, SEAT_KEY, seat);
+  storeSeats([seat, ...storedSeats().filter((s) => s.token !== old && s.token !== seat.token)]);
+}
+/** Still in the room: keeps the stored seat from looking expired. A closed tab cannot be relied on to say goodbye. */
+function touchSeat() {
+  const mine = tabSeat();
+  if (room && mine) storeSeats([{ ...mine, t: Date.now() }, ...storedSeats().filter((s) => s.token !== mine.token)]);
 }
 function forgetSeat(token = tabSeat()?.token) {
   if (!token) return;
   if (tabSeat()?.token === token) writeStore(() => sessionStorage, SEAT_KEY, null);
-  writeStore(() => localStorage, SEATS_KEY, closedSeats().filter((s) => s.token !== token));
+  storeSeats(storedSeats().filter((s) => s.token !== token));
 }
-// The tab goes away while in a room (closed, reloaded): leave the seat where another tab can find it.
-window.addEventListener("pagehide", () => {
-  const mine = tabSeat();
-  if (room && mine) writeStore(() => localStorage, SEATS_KEY, [{ ...mine, t: Date.now() }, ...closedSeats().filter((s) => s.token !== mine.token)].slice(0, 8));
-});
+window.addEventListener("pagehide", touchSeat);
 seatChannel?.addEventListener("message", (e) => {
   const ask = (e.data as { ask?: string } | null)?.ask;
   if (ask && room && tabSeat()?.token === ask) seatChannel.postMessage({ used: ask });
@@ -434,7 +439,7 @@ function seatInUse(token: string): Promise<boolean> {
   return new Promise((resolve) => {
     const done = (used: boolean) => { seatChannel.removeEventListener("message", on); clearTimeout(timer); resolve(used); };
     const on = (e: MessageEvent) => { if ((e.data as { used?: string } | null)?.used === token) done(true); };
-    const timer = window.setTimeout(() => done(false), 150);
+    const timer = window.setTimeout(() => done(false), 500); // a busy or background tab answers late
     seatChannel.addEventListener("message", on);
     seatChannel.postMessage({ ask: token });
   });
@@ -449,7 +454,7 @@ async function takeSeat(roomId: string): Promise<Room | null> {
   }
   try {
     const r = await client.reconnect(seat.token);
-    writeStore(() => localStorage, SEATS_KEY, closedSeats().filter((s) => s.token !== seat.token)); // taken: this tab's again
+    storeSeats(storedSeats().filter((s) => s.token !== seat.token)); // used up: join() stores the new token
     return r;
   } catch (e) {
     if (typeof (e as { code?: unknown }).code !== "number") throw e; // server unreachable: the seat may still be there
@@ -514,10 +519,14 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
   const heard = () => { lastRx = performance.now(); };
   r.onStateChange(heard);
   r.onMessage("pong", heard);
-  document.addEventListener("visibilitychange", heard); // a hidden tab stops pinging: no false alarm when it comes back
+  document.addEventListener("visibilitychange", heard); // timers are throttled in a hidden tab: no false alarm when it comes back
+  let beat = 0;
   const watch = window.setInterval(() => {
     if (room !== r) { clearInterval(watch); document.removeEventListener("visibilitychange", heard); return; }
+    if (++beat % 10 === 0) touchSeat();
     if (document.visibilityState !== "visible") return;
+    // own ping: the game's stops with the render loop (window covered, tab in the background)
+    if (beat % 2 === 0 && !r.reconnection.isReconnecting) r.send("ping", Date.now());
     showReconnecting(r.reconnection.isReconnecting || performance.now() - lastRx > STALE_MS);
   }, 1000);
   r.onDrop(() => { if (room === r) showReconnecting(true); });
