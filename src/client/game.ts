@@ -21,7 +21,7 @@ import type {
   InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
-import { Avatar, type Sample } from "./avatar";
+import { Avatar, preloadCharacters, type Sample } from "./avatar";
 import { Fx } from "./fx";
 import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
@@ -123,6 +123,7 @@ export class Game {
     this.weaponMat = new StandardMaterial("weaponMat", scene);
     this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
 
+    preloadCharacters(scene);
     this.fx = new Fx(scene);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
 
@@ -411,6 +412,7 @@ export class Game {
     let from = new Vector3(m.o[0], m.o[1], m.o[2]);
     if (a && a.root.isEnabled()) {
       a.setWeapon(m.w);
+      a.fired();
       from = a.muzzle.getAbsolutePosition().clone();
       if (!w.melee) this.fx.muzzleFlash(from, 0.25);
     }

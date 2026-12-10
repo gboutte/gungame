@@ -2,3 +2,6 @@
 
 - `weapons.json`: "Ultimate Gun Pack" by Quaternius, CC0 1.0 (public domain).
   https://opengameart.org/content/low-poly-guns-pack — converted with `scripts/obj2weapons.mjs`.
+- `characters/*.glb`: characters from "Toon Shooter Game Kit" by Quaternius, CC0 1.0 (public domain).
+  https://quaternius.com/packs/toonshootergamekit.html — guns removed and animations trimmed with
+  `scripts/prep-characters.mjs`. Only `soldier.glb` is used for now (tinted with the player colour).

@@ -16,6 +16,8 @@ import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { WEAPONS } from "../shared/weapons";
 import { buildWeaponMesh, modelStyle } from "./models";
 import { ViewModel } from "./viewmodel";
+import { Avatar } from "./avatar";
+import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP } from "../shared/constants";
 
 const canvas = document.getElementById("c") as HTMLCanvasElement;
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: true });
@@ -40,7 +42,56 @@ link("Toutes", "");
 for (const w of WEAPONS) link(w.name, "fps=" + w.id);
 
 const fps = params.get("fps");
-if (params.has("hud")) {
+if (params.has("chars")) {
+  // remote players: animations, tint, gun in hand, hitbox wireframes
+  const cam = new ArcRotateCamera("cam", -Math.PI / 2 + 0.35, 1.3, 7.5, new Vector3(0, 1, 0), scene);
+  cam.attachControl(canvas, true);
+  const ground = CreateGround("g", { width: 40, height: 40 }, scene);
+  const gm = new StandardMaterial("gm", scene); gm.diffuseColor = new Color3(0.55, 0.55, 0.5); ground.material = gm;
+  const wire = new StandardMaterial("wire", scene); wire.wireframe = true; wire.emissiveColor = new Color3(1, 0.2, 0.2); wire.disableLighting = true;
+  const states: { moving: boolean; alive: boolean; prot: boolean; label: string }[] = [
+    { moving: false, alive: true, prot: false, label: "Idle" }, { moving: true, alive: true, prot: false, label: "Course" },
+    { moving: false, alive: true, prot: false, label: "Tir" }, { moving: false, alive: true, prot: true, label: "Protégé" },
+    { moving: false, alive: false, prot: false, label: "Mort" },
+  ];
+  const levels = [0, 4, 3, 7, 6];
+  const avs = states.map((st, i) => {
+    const a = new Avatar(scene, "lab" + i, st.label, i, weaponMat);
+    a.setWeapon(levels[i]);
+    const x = (i - 2) * 1.6;
+    const body = CreateBox("hb", { width: BODY_HALF_WIDTH * 2, height: BODY_TOP, depth: BODY_HALF_WIDTH * 2 }, scene);
+    body.position.set(x, BODY_TOP / 2, 0); body.material = wire;
+    const head = CreateBox("hh", { width: HEAD_HALF_WIDTH * 2, height: HEAD_TOP - BODY_TOP, depth: HEAD_HALF_WIDTH * 2 }, scene);
+    head.position.set(x, (HEAD_TOP + BODY_TOP) / 2, 0); head.material = wire;
+    body.isVisible = head.isVisible = params.has("hitbox");
+    return { a, st, x };
+  });
+  const pitch = Number(params.get("pitch") ?? 0);
+  setTimeout(() => {
+    const out: Record<string, unknown> = {};
+    for (const m of scene.meshes) if (m.name.startsWith("weapon_")) {
+      m.computeWorldMatrix(true);
+      const b = m.getBoundingInfo().boundingBox;
+      out[m.name] = { size: b.extendSizeWorld.scale(2).asArray().map((v) => +v.toFixed(3)), c: b.centerWorld.asArray().map((v) => +v.toFixed(2)), abs: m.absoluteScaling.asArray().map((v) => +v.toFixed(4)), en: m.isEnabled(), vis: m.isVisible };
+    }
+    for (const n of scene.transformNodes) if (n.name.endsWith("Index1.R") || n.name.endsWith("Head") && n.name.startsWith("lab0")) {
+      const r = scene.getTransformNodeByName("p_lab0")!;
+      const inv = r.computeWorldMatrix(true).clone().invert();
+      const av = avs[0].a;
+      out.muzzleLocal = Vector3.TransformCoordinates(av.muzzle.getAbsolutePosition(), inv).asArray().map((v) => +v.toFixed(2));
+      if (n.name.startsWith("lab0")) out[n.name] = Vector3.TransformCoordinates(n.getAbsolutePosition(), inv).asArray().map((v) => +v.toFixed(2));
+    }
+    const pre = document.createElement("pre"); pre.id = "dbg"; pre.textContent = JSON.stringify(out); document.body.append(pre);
+  }, 1500);
+  engine.runRenderLoop(() => {
+    const dt = engine.getDeltaTime() / 1000;
+    for (const { a, st, x } of avs) {
+      if (st.label === "Tir" && Math.random() < dt * 4) a.fired();
+      a.update(dt, { t: 0, x, y: 0, z: 0, yaw: Math.PI + Number(params.get("yaw") ?? 0), pitch }, st.moving, st.alive, st.prot);
+    }
+    scene.render();
+  });
+} else if (params.has("hud")) {
   // crosshair & scope gallery, using the game's real stylesheet
   import("./style.css");
   scene.clearColor = new Color4(0.62, 0.68, 0.6, 1);

@@ -1,84 +1,90 @@
-// Remote player: low-poly body, name tag, weapon, simple walk & death animation.
+// Remote player: animated low-poly soldier (Quaternius "Toon Shooter Game Kit", CC0) tinted with the
+// player's colour, holding the current gun model, with a name tag.
 import type { Scene } from "@babylonjs/core/scene";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
+import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Material } from "@babylonjs/core/Materials/material";
+import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
+import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
-import { buildWeaponMesh } from "./models";
-import { PLAYER_COLORS } from "../shared/constants";
+import type { Observer } from "@babylonjs/core/Misc/observable";
+import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
+import "@babylonjs/loaders/glTF/2.0";
+import { buildWeaponMesh, muzzlePos } from "./models";
+import { WEAPONS } from "../shared/weapons";
+import { PLAYER_COLORS, HEAD_TOP } from "../shared/constants";
+import soldierUrl from "./assets/characters/soldier.glb?url";
 
 export interface Sample { t: number; x: number; y: number; z: number; yaw: number; pitch: number }
 
-const matCache = new Map<string, StandardMaterial>();
-function mat(scene: Scene, hex: string): StandardMaterial {
-  let m = matCache.get(hex);
+// ----------------------------------------------------------------- shared character asset
+let containerP: Promise<AssetContainer> | null = null;
+/** Starts loading the character model (once per scene). */
+export function preloadCharacters(scene: Scene): Promise<AssetContainer> {
+  containerP ??= LoadAssetContainerAsync(soldierUrl, scene, { pluginExtension: ".glb" }).then((c) => {
+    // glTF PBR → cheap flat-ish Standard look, consistent with the rest of the game
+    for (const m of c.materials) if (m instanceof PBRMaterial) { m.metallic = 0; m.roughness = 0.9; }
+    return c;
+  });
+  return containerP;
+}
+
+// Model height (top of the head) is scaled to the head hitbox top.
+const MODEL_SCALE_TARGET = HEAD_TOP - 0.02;
+// Held gun: follows the right hand's position but points where the player aims (yaw + pitch),
+// so it reads well whatever the animation does with the wrist.
+const GUN_SIZE = 1.3; // a bit chunkier than real size, to match the toon proportions
+const GUN_OFFSET = new Vector3(-0.02, 0.03, 0.04); // grip relative to the hand bone, in the player's frame
+
+const tintCache = new Map<string, Material>();
+function tinted(base: Material, hex: string): Material {
+  const key = base.uniqueId + hex;
+  let m = tintCache.get(key);
   if (!m) {
-    m = new StandardMaterial("pm" + hex, scene);
-    m.diffuseColor = Color3.FromHexString(hex);
-    m.specularColor = new Color3(0.05, 0.05, 0.05);
-    matCache.set(hex, m);
+    m = base.clone(base.name + hex)!;
+    const c = Color3.FromHexString(hex).toLinearSpace();
+    if (m instanceof PBRMaterial) m.albedoColor = c.scale(0.8);
+    else if (m instanceof StandardMaterial) m.diffuseColor = c;
+    tintCache.set(key, m);
   }
   return m;
 }
 
+type Anim = "Idle" | "Idle_Shoot" | "Run_Gun" | "Run_Shoot" | "Jump_Idle" | "Death" | "HitReact";
+
 export class Avatar {
   root: TransformNode;
-  private body: TransformNode;
-  private head: Mesh;
-  private legL: TransformNode;
-  private legR: TransformNode;
-  private armPivot: TransformNode;
+  private model: TransformNode | null = null;
+  private meshes: AbstractMesh[] = [];
+  private anims = new Map<string, AnimationGroup>();
+  private current: AnimationGroup | null = null;
+  private hand: TransformNode | null = null;
+  private torso: TransformNode | null = null;
+  private afterAnim: Observer<Scene> | null = null;
   private weapon: Mesh | null = null;
   private weaponLevel = -1;
   private tag: Mesh;
   private tagTex: DynamicTexture;
-  private walkPhase = 0;
   private deathT = -1;
+  private shootT = 0;
+  private pitch = 0;
+  private disposed = false;
   samples: Sample[] = [];
   muzzle: TransformNode;
-  private meshes: Mesh[] = [];
 
   constructor(private scene: Scene, public id: string, name: string, colorIdx: number, private weaponMat: Material, private shadows?: ShadowGenerator) {
     const color = PLAYER_COLORS[colorIdx % PLAYER_COLORS.length];
-    const main = mat(scene, color);
-    const dark = mat(scene, "#2a2d36");
-    const skin = mat(scene, "#f1c27d");
-
     this.root = new TransformNode("p_" + id, scene);
-    this.body = new TransformNode("body", scene);
-    this.body.parent = this.root;
-
-    const box = (n: string, w: number, h: number, d: number, m: StandardMaterial, parent: TransformNode, x: number, y: number, z: number) => {
-      const b = CreateBox(n, { width: w, height: h, depth: d }, scene);
-      b.material = m; b.parent = parent; b.position.set(x, y, z); b.isPickable = false;
-      this.meshes.push(b);
-      return b;
-    };
-
-    // legs pivot at the hip
-    this.legL = new TransformNode("legL", scene); this.legL.parent = this.body; this.legL.position.set(-0.14, 0.8, 0);
-    this.legR = new TransformNode("legR", scene); this.legR.parent = this.body; this.legR.position.set(0.14, 0.8, 0);
-    box("ll", 0.22, 0.8, 0.24, dark, this.legL, 0, -0.4, 0);
-    box("lr", 0.22, 0.8, 0.24, dark, this.legR, 0, -0.4, 0);
-    box("torso", 0.6, 0.66, 0.34, main, this.body, 0, 1.13, 0);
-    box("belt", 0.62, 0.08, 0.36, dark, this.body, 0, 0.82, 0);
-    this.head = box("head", 0.4, 0.4, 0.4, skin, this.body, 0, 1.65, 0);
-    box("hair", 0.42, 0.12, 0.42, main, this.head, 0, 0.18, -0.02);
-    box("visor", 0.3, 0.08, 0.05, dark, this.head, 0, 0.04, 0.2);
-
-    this.armPivot = new TransformNode("arms", scene);
-    this.armPivot.parent = this.body;
-    this.armPivot.position.set(0, 1.38, 0);
-    box("armR", 0.16, 0.16, 0.5, main, this.armPivot, 0.22, -0.08, 0.22);
-    box("armL", 0.16, 0.16, 0.5, main, this.armPivot, -0.12, -0.1, 0.3);
     this.muzzle = new TransformNode("muzzle", scene);
-    this.muzzle.parent = this.armPivot;
-    this.muzzle.position.set(0.1, -0.05, 1.1);
+    this.muzzle.parent = this.root;
+    this.muzzle.position.set(0.2, 1.3, 0.8);
 
     // name tag
     this.tagTex = new DynamicTexture("tag", { width: 512, height: 96 }, scene, false);
@@ -97,7 +103,62 @@ export class Avatar {
     this.tag.isPickable = false;
     this.setName(name, color);
 
-    for (const m of this.meshes) shadows?.addShadowCaster(m, false);
+    preloadCharacters(scene).then((c) => { if (!this.disposed) this.build(c, color); });
+  }
+
+  private build(c: AssetContainer, color: string) {
+    const inst = c.instantiateModelsToScene((n) => `${this.id}_${n}`, false, { doNotInstantiate: true });
+    const model = new TransformNode("model", this.scene);
+    model.parent = this.root;
+    for (const n of inst.rootNodes) n.parent = model;
+    this.model = model;
+
+    // scale to the hitbox height, feet on the ground
+    const { min, max } = model.getHierarchyBoundingVectors(true);
+    const s = MODEL_SCALE_TARGET / (max.y - min.y);
+    model.scaling.setAll(s);
+    model.position.y = -min.y * s;
+
+    for (const m of model.getChildMeshes(false)) {
+      m.isPickable = false;
+      if (m.material?.name === "Character_Main") m.material = tinted(m.material, color);
+      this.shadows?.addShadowCaster(m, false);
+      this.meshes.push(m);
+    }
+    for (const g of inst.animationGroups) { g.stop(); this.anims.set(g.name.replace(`${this.id}_`, ""), g); }
+    const nodes = model.getChildTransformNodes(false);
+    this.hand = nodes.find((n) => n.name.endsWith("Index1.R")) ?? null;
+    this.torso = nodes.find((n) => n.name.endsWith("Torso")) ?? null;
+    // aim pitch: bend the torso after the animation pose is applied
+    this.afterAnim = this.scene.onAfterAnimationsObservable.add(() => this.applyPitch());
+    this.play("Idle");
+    if (this.weaponLevel >= 0) { const l = this.weaponLevel; this.weaponLevel = -1; this.setWeapon(l); }
+  }
+
+  private inv = new Matrix();
+  private tmp = new Vector3();
+
+  private applyPitch() {
+    const t = this.torso;
+    if (!t || this.deathT >= 0) return;
+    t.rotationQuaternion ??= Quaternion.FromEulerVector(t.rotation);
+    t.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxis(Vector3.Right(), this.pitch * 0.6));
+    // gun at the hand, aimed along the view
+    if (this.weapon && this.hand) {
+      this.hand.computeWorldMatrix(true);
+      this.root.computeWorldMatrix(true).invertToRef(this.inv);
+      Vector3.TransformCoordinatesToRef(this.hand.getAbsolutePosition(), this.inv, this.tmp);
+      this.weapon.position.copyFrom(this.tmp).addInPlace(GUN_OFFSET);
+      this.weapon.rotation.x = this.pitch;
+    }
+  }
+
+  private play(name: Anim, loop = true) {
+    const g = this.anims.get(name);
+    if (!g || g === this.current) return;
+    this.current?.stop();
+    g.start(loop, 1, g.from, g.to, false);
+    this.current = g;
   }
 
   setName(name: string, color: string) {
@@ -117,46 +178,35 @@ export class Avatar {
   setWeapon(level: number) {
     if (level === this.weaponLevel) return;
     this.weaponLevel = level;
+    if (!this.hand) return; // applied once the model is loaded
     if (this.weapon) { this.shadows?.removeShadowCaster(this.weapon); this.weapon.dispose(); }
-    this.weapon = buildWeaponMesh(this.scene, level, this.weaponMat, 1.4);
-    this.weapon.parent = this.armPivot;
-    this.weapon.position.set(0.18, -0.12, 0.45);
-    this.shadows?.addShadowCaster(this.weapon, false);
+    const w = buildWeaponMesh(this.scene, level, this.weaponMat, GUN_SIZE);
+    w.parent = this.root;
+    this.weapon = w;
+    this.shadows?.addShadowCaster(w, false);
+    const [mx, my, mz] = muzzlePos(WEAPONS[level].id);
+    this.muzzle.parent = w;
+    this.muzzle.position.set(mx * GUN_SIZE, my * GUN_SIZE, mz * GUN_SIZE);
   }
+
+  /** Remote player fired: short shooting pose. */
+  fired() { this.shootT = 0.25; }
 
   /** Interpolated pose update. */
   update(dt: number, s: Sample, moving: boolean, alive: boolean, prot: boolean) {
     this.root.position.set(s.x, s.y, s.z);
     this.root.rotation.y = s.yaw;
-    this.armPivot.rotation.x = s.pitch;
-    this.head.rotation.x = s.pitch * 0.6;
-
-    if (moving && alive) {
-      this.walkPhase += dt * 11;
-      const a = Math.sin(this.walkPhase) * 0.7;
-      this.legL.rotation.x = a;
-      this.legR.rotation.x = -a;
-    } else {
-      this.legL.rotation.x *= 0.8;
-      this.legR.rotation.x *= 0.8;
-    }
+    this.pitch = s.pitch;
+    this.shootT = Math.max(0, this.shootT - dt);
 
     if (!alive) {
-      if (this.deathT < 0) this.deathT = 0;
+      if (this.deathT < 0) { this.deathT = 0; this.play("Death", false); this.tag.isVisible = false; }
       this.deathT += dt;
-      const k = Math.min(1, this.deathT / 0.35);
-      this.body.rotation.x = -k * Math.PI / 2;
-      this.body.position.y = -k * 0.15;
-      this.tag.isVisible = false;
       this.root.setEnabled(this.deathT < 2.5);
     } else {
-      if (this.deathT >= 0) {
-        this.deathT = -1;
-        this.body.rotation.x = 0;
-        this.body.position.y = 0;
-        this.tag.isVisible = true;
-        this.root.setEnabled(true);
-      }
+      if (this.deathT >= 0) { this.deathT = -1; this.tag.isVisible = true; this.root.setEnabled(true); }
+      const shooting = this.shootT > 0;
+      this.play(moving ? (shooting ? "Run_Shoot" : "Run_Gun") : "Idle_Shoot");
     }
 
     const shieldOn = prot && alive;
@@ -167,6 +217,9 @@ export class Avatar {
   }
 
   dispose() {
+    this.disposed = true;
+    if (this.afterAnim) this.scene.onAfterAnimationsObservable.remove(this.afterAnim);
+    for (const g of this.anims.values()) g.dispose();
     this.weapon?.dispose();
     this.tag.material?.dispose();
     this.tagTex.dispose();

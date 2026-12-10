@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@babylonjs/core": "^9.39.0",
+    "@babylonjs/loaders": "^9.39.0",
     "@colyseus/schema": "^5.0.53",
     "@colyseus/sdk": "^0.18.10",
     "colyseus": "^0.18.12",
