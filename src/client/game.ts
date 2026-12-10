@@ -943,8 +943,14 @@ export class Game {
     this.hud.setLadder([...state.ladder], this.level, me.progress, cfg.killsPerWeapon);
     this.hud.setTimer(state.endsAt && state.phase === "playing" ? Math.max(0, state.endsAt - this.serverNow()) : -1);
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
-    if (this.cookStart) this.hud.setGrenadeCook(this.moveParams.nadeFuse - (now - this.cookStart) / 1000);
-    else this.hud.setGrenade(grenadesEnabled(this.cfg) ? Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000) : -1);
+    if (this.cookStart) {
+      const left = this.moveParams.nadeFuse - (now - this.cookStart) / 1000;
+      this.hud.setGrenadeCook(left);
+      this.hud.setCookGauge(left, this.moveParams.nadeFuse);
+    } else {
+      this.hud.setCookGauge(null);
+      this.hud.setGrenade(grenadesEnabled(this.cfg) ? Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000) : -1);
+    }
     this.hud.setScope(scoped);
     this.hud.setAds(this.vm.aim > 0.5);
     this.hud.setProtected(alive && me.protected);
