@@ -565,3 +565,4 @@ table.stats .dot { display: inline-block; width: 10px; height: 10px; border-radi
 #crosshair[data-style="dot"] .dot, #chPreview[data-style="dot"] .dot { display: block; width: 4px; height: 4px; left: -2px; top: -2px; }
 #crosshair { scale: var(--ch-scale, 1); }
 #hud.spectating #crosshair, #hud.killcam #crosshair { display: none; }
+.tab-panel[data-panel="options"] { scrollbar-color: rgba(255, 255, 255, 0.2) transparent; scrollbar-width: thin; }
