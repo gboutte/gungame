@@ -35,13 +35,14 @@
           <b id="inviteName">Partie privée</b>
           <span id="inviteMeta" class="muted"></span>
         </div>
+        <button id="watchInviteBtn" class="btn">Regarder</button>
         <button id="joinInviteBtn" class="btn primary big">Rejoindre</button>
       </div>
 
       <p id="lobbyError" class="error" role="alert"></p>
 
       <div class="cols">
-        <section class="card">
+        <section class="card" id="createCard">
           <h2>Créer une partie</h2>
           <label class="field">
             <span>Nom</span>
@@ -56,8 +57,7 @@
           </div>
           <div class="field">
             <span>Mode</span>
-            <div id="presets" class="chips"></div>
-            <p id="presetDesc" class="muted small"></p>
+            <div id="presets"></div>
           </div>
           <details class="settings" id="settingsDetails">
             <summary>Tous les paramètres</summary>
@@ -79,10 +79,20 @@
         </section>
       </div>
 
+      <section id="historyCard" class="card hidden">
+        <div class="card-head">
+          <h2>Mes dernières parties</h2>
+          <button id="clearHistory" class="btn link">Effacer</button>
+        </div>
+        <ul id="historyList" class="room-list history"></ul>
+      </section>
+
       <footer class="keys">
         <span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> bouger</span>
         <span><kbd>Maj</kbd> sprinter</span>
         <span><kbd>C</kbd> s'accroupir / glisser</span>
+        <span><kbd>V</kbd> couteau</span>
+        <span><kbd>G</kbd> grenade (maintenir pour viser)</span>
         <span><kbd>Espace</kbd> sauter</span>
         <span><kbd>Clic G</kbd> tirer</span>
         <span><kbd>Clic D</kbd> viser</span>
@@ -96,6 +106,8 @@
   <!-- ============================== HUD -->
   <div id="hud" class="hidden">
     <div id="crosshair" data-style="rifle"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b class="dot"></b><b class="ring"></b></div>
+    <div id="specBar" class="hidden"></div>
+    <div id="killcam" class="hidden"><div class="kc-bar top"></div><div class="kc-bar bottom"></div><div class="kc-label"><b>KILLCAM</b> · Tué par <span id="killcamName"></span></div></div>
     <div id="hitmarker"></div>
     <div id="scope" class="hidden">
       <svg viewBox="-100 -100 200 200" aria-hidden="true">
@@ -119,6 +131,7 @@
 
     <div id="killfeed"></div>
     <div id="toast"></div>
+    <div id="faaah"></div>
 
     <div id="ladder"></div>
     <div id="timer" class="hidden"></div>
@@ -131,6 +144,7 @@
     <div id="ammoBox">
       <div id="weaponName">Pistolet</div>
       <div id="ammoText">12 / 12</div>
+      <div id="nadeText">Grenade prête (G)</div>
     </div>
     <div id="protected" class="hidden">Protection d'apparition</div>
 
@@ -148,6 +162,7 @@
     <div id="endScreen" class="hidden">
       <div class="end-title"><span id="winnerName"></span> remporte la partie !</div>
       <div id="podium"></div>
+      <div id="endStats"></div>
       <div id="restartIn"></div>
     </div>
   </div>
@@ -167,7 +182,7 @@
       <nav class="tabs" role="tablist">
         <button data-tab="players" class="on" role="tab">Joueurs</button>
         <button data-tab="options" role="tab">Réglages</button>
-        <button data-tab="keys" role="tab">Commandes</button>
+        <button data-tab="keys" role="tab">Touches</button>
       </nav>
 
       <div class="tab-panel" data-panel="players">
@@ -184,6 +199,10 @@
           <input id="sensSlider" type="range" min="0.1" max="3" step="0.05" />
         </label>
         <label class="slider">
+          <span>Sensibilité en visée <b id="aimSensVal"></b></span>
+          <input id="aimSensSlider" type="range" min="0.3" max="1.5" step="0.05" />
+        </label>
+        <label class="slider">
           <span>Volume <b id="volVal"></b></span>
           <input id="volSlider" type="range" min="0" max="1" step="0.05" />
         </label>
@@ -191,6 +210,25 @@
           <span>Champ de vision <b id="fovVal"></b></span>
           <input id="fovSlider" type="range" min="70" max="110" step="1" />
         </label>
+        <div class="ch-setting">
+          <div id="chPreviewBox"><div id="chPreview" data-style="rifle"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b class="dot"></b><b class="ring"></b></div></div>
+          <div class="ch-controls">
+            <span class="lbl">Réticule</span>
+            <div class="chips">
+              <button type="button" data-ch="auto">Selon l'arme</button>
+              <button type="button" data-ch="cross">Croix</button>
+              <button type="button" data-ch="crossdot">Croix + point</button>
+              <button type="button" data-ch="dot">Point</button>
+              <button type="button" data-ch="circle">Cercle</button>
+            </div>
+            <div id="chColors" class="swatches"></div>
+            <label class="slider">
+              <span>Taille <b id="chSizeVal"></b></span>
+              <input id="chSizeSlider" type="range" min="0.5" max="2" step="0.1" />
+            </label>
+          </div>
+        </div>
+        <label class="row-toggle"><span>Killcam<small>Revoir ta mort depuis le tueur</small></span><input id="killcamToggle" type="checkbox" /></label>
         <label class="toggle">
           <input id="postfxToggle" type="checkbox" />
           <span>Effets visuels <small>(couleurs, bloom, vignette — à couper sur un PC modeste)</small></span>
@@ -198,23 +236,16 @@
       </div>
 
       <div class="tab-panel hidden" data-panel="keys">
-        <dl class="keylist">
-          <dt><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Se déplacer</dd>
-          <dt><kbd>Maj</kbd></dt><dd>Sprinter</dd>
-          <dt><kbd>C</kbd></dt><dd>S'accroupir (en sprint : glisser)</dd>
-          <dt><kbd>Espace</kbd></dt><dd>Sauter</dd>
-          <dt><kbd>Clic gauche</kbd></dt><dd>Tirer</dd>
-          <dt><kbd>Clic droit</kbd></dt><dd>Viser / lunette</dd>
-          <dt><kbd>R</kbd></dt><dd>Recharger</dd>
-          <dt><kbd>Tab</kbd></dt><dd>Tableau des scores</dd>
-          <dt><kbd>F1</kbd></dt><dd>Stats de debug</dd>
-          <dt><kbd>F2</kbd></dt><dd>Menu du créateur</dd>
-          <dt><kbd>Échap</kbd></dt><dd>Ce menu</dd>
-        </dl>
+        <div id="bindList" class="bind-list"></div>
+        <div class="bind-foot">
+          <span class="muted small">Clic gauche tirer · Clic droit viser · Tab scores · F1 debug · F2 créateur · Échap menu</span>
+          <button id="resetBinds" type="button" class="btn link">Réinitialiser</button>
+        </div>
       </div>
 
       <div class="pause-foot">
         <button id="ownerBtn" class="btn hidden">Menu du créateur <kbd>F2</kbd></button>
+        <button id="specBtn" class="btn">Spectateur</button>
         <span class="grow"></span>
         <button id="quitBtn" class="btn danger">Quitter la partie</button>
       </div>

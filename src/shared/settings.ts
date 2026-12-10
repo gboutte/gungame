@@ -2,7 +2,7 @@
 import { WEAPONS } from "./weapons";
 import { MAX_PLAYERS } from "./constants";
 
-export type LadderMode = "normal" | "short" | "random";
+export type LadderMode = "normal" | "short" | "random" | "reverse";
 
 export interface GameSettings {
   ladder: LadderMode;
@@ -18,6 +18,8 @@ export interface GameSettings {
   instagib: boolean;
   lowGravity: boolean;
   fast: boolean;
+  leaderHunt: boolean;
+  faaah: boolean;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -34,6 +36,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   instagib: false,
   lowGravity: false,
   fast: false,
+  leaderHunt: false,
+  faaah: false, // behind the FEATURE_FAAAH flag
 };
 
 export const GRAVITY_MULT_LOW = 0.4;
@@ -52,7 +56,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
   const bool = (k: keyof GameSettings) => (typeof r[k] === "boolean" ? (r[k] as boolean) : (d[k] as boolean));
   const mp = Math.round(Number(r.maxPlayers));
   return {
-    ladder: pick(r.ladder, ["normal", "short", "random"] as const, d.ladder),
+    ladder: pick(r.ladder, ["normal", "short", "random", "reverse"] as const, d.ladder),
     killsPerWeapon: pick(r.killsPerWeapon, [1, 2] as const, d.killsPerWeapon),
     knifeDemote: bool("knifeDemote"),
     timeLimitMin: pick(r.timeLimitMin, [0, 5, 10, 15] as const, d.timeLimitMin),
@@ -65,16 +69,19 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     instagib: bool("instagib"),
     lowGravity: bool("lowGravity"),
     fast: bool("fast"),
+    leaderHunt: bool("leaderHunt"),
+    faaah: bool("faaah"),
   };
 }
 
 const KNIFE = WEAPONS.findIndex((w) => w.melee);
 const SHORT = ["pistol", "shotgun", "ar", "sniper"].map((id) => WEAPONS.findIndex((w) => w.id === id));
 
-/** Weapon indices, in order. Always ends with the knife. */
+/** Weapon indices, in order. Ends with the knife, except "reverse" (strongest gun first, ends with the pistol). */
 export function buildLadder(mode: LadderMode, rand: () => number = Math.random): number[] {
   if (mode === "short") return [...SHORT, KNIFE];
   const guns = WEAPONS.map((_, i) => i).filter((i) => i !== KNIFE);
+  if (mode === "reverse") return guns.reverse();
   if (mode === "random") {
     for (let i = guns.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
@@ -87,7 +94,8 @@ export function buildLadder(mode: LadderMode, rand: () => number = Math.random):
 /** Short human summary, e.g. for the room list and the scoreboard. */
 export function settingsSummary(s: GameSettings): string {
   const parts: string[] = [];
-  parts.push(s.ladder === "short" ? "Parcours court" : s.ladder === "random" ? "Armes aléatoires" : "Parcours normal");
+  parts.push(({ normal: "Parcours normal", short: "Parcours court", random: "Armes aléatoires", reverse: "Parcours inversé" } as const)[s.ladder]);
+  if (s.leaderHunt) parts.push("Chasse au leader");
   if (s.killsPerWeapon > 1) parts.push(`${s.killsPerWeapon} kills/arme`);
   if (s.knifeDemote) parts.push("Rétrogradation au couteau");
   if (s.timeLimitMin) parts.push(`${s.timeLimitMin} min`);
@@ -97,5 +105,6 @@ export function settingsSummary(s: GameSettings): string {
   if (s.headshotOnly) parts.push("Headshots uniquement");
   if (s.lowGravity) parts.push("Gravité lunaire");
   if (s.fast) parts.push("Vitesse x1.5");
+  if (s.faaah) parts.push("Mode faaah");
   return parts.join(" · ");
 }

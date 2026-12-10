@@ -4,6 +4,7 @@ import { DEFAULT_MOVE } from "../shared/movement";
 export class Player extends Schema {
   @type("string") name = "";
   @type("uint8") color = 0;
+  @type("boolean") spectator = false;
   @type("float32") x = 0;
   @type("float32") y = 0;
   @type("float32") z = 0;
@@ -11,6 +12,7 @@ export class Player extends Schema {
   @type("float32") pitch = 0;
   @type("boolean") moving = false;
   @type("boolean") crouch = false;
+  @type("float64") nadeAt = 0; // server time when the next grenade is available (0 = now)
   @type("uint8") hp = 100;
   @type("uint8") level = 0; // position on the ladder
   @type("uint8") weapon = 0; // weapon index (ladder[level])
@@ -50,6 +52,13 @@ export class MoveSettings extends Schema {
   @type("float32") crouchSpread = DEFAULT_MOVE.crouchSpread;
   @type("float32") airSpread = DEFAULT_MOVE.airSpread;
   @type("float32") sprintFov = DEFAULT_MOVE.sprintFov;
+  @type("float32") nadeFuse = DEFAULT_MOVE.nadeFuse;
+  @type("float32") nadeRadius = DEFAULT_MOVE.nadeRadius;
+  @type("float32") nadeDamage = DEFAULT_MOVE.nadeDamage;
+  @type("float32") nadeSpeed = DEFAULT_MOVE.nadeSpeed;
+  @type("float32") nadeGravity = DEFAULT_MOVE.nadeGravity;
+  @type("float32") nadeBounce = DEFAULT_MOVE.nadeBounce;
+  @type("float32") nadeRecharge = DEFAULT_MOVE.nadeRecharge;
 }
 
 export class GameState extends Schema {
@@ -58,6 +67,7 @@ export class GameState extends Schema {
   @type("float64") restartAt = 0;
   @type("string") name = "";
   @type("string") ownerId = "";
+  @type("string") leaderId = "";
   @type("string") settings = "{}"; // JSON GameSettings
   @type(["uint8"]) ladder = new ArraySchema<number>();
   @type("float64") endsAt = 0; // 0 = no time limit

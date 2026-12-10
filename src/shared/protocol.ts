@@ -6,6 +6,7 @@ export interface JoinOptions {
   roomName?: string;
   isPublic?: boolean;
   settings?: Partial<GameSettings>;
+  spectator?: boolean; // join as a spectator (free camera)
 }
 
 export interface RoomMetadata {
@@ -42,17 +43,56 @@ export interface ShotFxMsg {
 }
 
 /** server -> shooter */
-export interface HitConfirmMsg { victim: string; dmg: number; head: boolean; kill: boolean }
+export interface HitConfirmMsg { victim: string; dmg: number; head: boolean; kill: boolean; backstab?: boolean }
+
+/** client -> server: grenade throw */
+export interface ThrowMsg {
+  life: number;
+  o: [number, number, number]; // release point (eyes)
+  v: [number, number, number]; // initial velocity
+}
+
+/** server -> others: a grenade was thrown (clients replay the same deterministic trajectory) */
+export interface NadeMsg {
+  id: string; // thrower
+  o: [number, number, number];
+  v: [number, number, number];
+  fuse: number; gravity: number; bounce: number;
+}
+
+/** server -> all: a grenade exploded */
+export interface BoomMsg { id: string; x: number; y: number; z: number; r: number }
+
+/** client -> server: quick knife attack (V), whatever the current weapon */
+export interface MeleeMsg {
+  life: number;
+  o: [number, number, number]; // eye position
+  d: [number, number, number]; // look direction
+  t: number; // server time of the world the client was looking at (lag compensation)
+}
 
 /** server -> victim */
 export interface DamagedMsg { by: string; dmg: number; fromX: number; fromZ: number }
 
 /** server -> all */
+/** client -> server: become a spectator (free camera) or come back in the game.
+ *  `at` (room owner only): appear at this spot when coming back (debug). */
+export interface SpectateMsg { on: boolean; at?: [number, number, number, number] }
+
 export interface KillMsg {
   killer: string; victim: string; weapon: number; head: boolean; killerName: string; victimName: string;
   killerOnLast: boolean; // the killer just reached the last weapon
   demoted: boolean; // knife kill made the victim go down one weapon
+  leaderKill?: boolean; // "leader hunt": the victim was the leader (bonus weapon)
 }
+
+/** Per-player match stats, sent with the "win" message. */
+export interface EndStat {
+  id: string; name: string; color: number; level: number; kills: number; deaths: number;
+  shots: number; hits: number; heads: number; bestStreak: number; dmg: number;
+  knifeKills: number; leaderKills: number; favWeapon: number; // -1 = none
+}
+export interface WinMsg { id: string; name: string; stats: EndStat[] }
 
 /** server -> one client: teleport (spawn / correction) */
 export interface SpawnMsg { life: number; x: number; y: number; z: number; yaw: number }
@@ -74,3 +114,12 @@ export interface DevLogMsg { by: string; text: string }
 
 /** server -> killer when a kill did not change weapon yet (kills per weapon > 1) */
 export interface ProgressMsg { progress: number; needed: number }
+
+/** Why a "faaah" plays (faaah mode). knife, demoted and lastWeapon are the humiliating, louder ones. */
+export type FaaahReason = "death" | "knife" | "demoted" | "lastWeapon" | "whiff" | "last";
+
+/** server -> all (faaah mode): player `id` deserves a "faaah", heard from (x, y, z) */
+export interface FaaahMsg {
+  id: string; reason: FaaahReason; x: number; y: number; z: number;
+  streak: number; // deaths in a row without a kill (death reasons only, else 0)
+}

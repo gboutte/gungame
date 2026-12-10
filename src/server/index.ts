@@ -5,6 +5,7 @@ import express from "express";
 import { defineServer, defineRoom, matchMaker } from "colyseus";
 import { GunGameRoom } from "./GunGameRoom";
 import { ROOM_NAME } from "../shared/constants";
+import { FEATURES } from "./features";
 
 const port = Number(process.env.PORT) || 2567;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -30,6 +31,7 @@ const server = defineServer({
           })),
       );
     });
+    app.get("/api/features", (_req, res) => { res.json(FEATURES); });
     // Info about one room (public or private), for invite links.
     app.get("/api/rooms/:id", async (req, res) => {
       const [r] = await matchMaker.query({ name: ROOM_NAME, roomId: req.params.id });
@@ -43,6 +45,8 @@ const server = defineServer({
     app.get("/healthz", (_req, res) => { res.send("ok"); });
 
     if (fs.existsSync(path.join(clientDir, "index.html"))) {
+      // Vite puts a content hash in every file name under /assets: they can be cached for good.
+      app.use("/assets", express.static(path.join(clientDir, "assets"), { maxAge: "1y", immutable: true, index: false }));
       app.use(express.static(clientDir, { maxAge: "1h", index: false }));
       app.get(/^\/(?!api|matchmake).*/, (_req, res) => {
         res.sendFile(path.join(clientDir, "index.html"));
@@ -53,4 +57,6 @@ const server = defineServer({
 
 server.listen(port).then(() => {
   console.log(`Gun game server listening on :${port}`);
+  const on = Object.entries(FEATURES).filter(([, v]) => v).map(([k]) => k);
+  if (on.length) console.log(`Features: ${on.join(", ")}`);
 });

@@ -1,0 +1,85 @@
+# Architecture : où brancher quoi
+
+Ce document dit ce que le code ne dit pas tout seul : les invariants à tenir et les endroits à modifier
+ensemble. Pour le détail, lire les fichiers cités.
+
+## Les trois dossiers
+
+- `src/shared` : tout ce qui doit donner **le même résultat** des deux côtés (constantes, armes, carte,
+  physique, mouvement, trajectoire de grenade, paramètres, protocole). Code pur : ni Babylon, ni Colyseus,
+  ni DOM, ni `Math.random()` dans une simulation partagée.
+- `src/server` : la room `arena` (`GunGameRoom.ts`), l'état synchronisé (`state.ts`), le serveur HTTP.
+- `src/client` : rendu, entrées, prédiction, interpolation, HUD, sons.
+
+## Qui décide de quoi
+
+| Sujet | Client | Serveur |
+|---|---|---|
+| Déplacement | simule (`stepMove`) et envoie sa position à 30 Hz | vérifie vitesse, montée, murs ; sinon renvoie `correct` |
+| Tir | envoie origine, directions et l'instant vu | refait les rayons sur les positions passées (compensation de lag), applique les dégâts |
+| Effets du tir | affiche tout de suite ses propres impacts, à titre cosmétique | diffuse `shot` aux autres |
+| Munitions, cadence | compte pour l'affichage | recompte et refuse ce qui dépasse |
+| Vie, kills, arme, fin de partie | lit l'état | seul à écrire |
+
+Conséquence : une règle de mouvement ou une trajectoire vit dans `src/shared` et sert aux deux. Quand une
+vitesse, un saut ou une glissade change, les seuils de `handleInput` suivent (`maxHorizSpeed`,
+`jumpVelocity`), sinon les joueurs sont corrigés en boucle (effet élastique, visible dans F1 → corrections).
+
+## État ou message
+
+- **État** (`state.ts`, schéma Colyseus) : ce qui dure et qu'un joueur arrivant en cours de partie doit
+  connaître. Types les plus petits possibles. Pour une durée, un horodatage de fin (`endsAt`, `nadeAt`,
+  `restartAt`), que le client compare à `serverNow()`.
+- **Message** (`protocol.ts`) : ce qui arrive une fois (tir, kill, explosion, toast). Chaque charge utile a
+  son interface dans `protocol.ts`, utilisée des deux côtés avec `satisfies`.
+- Données propres au serveur et jamais affichées (munitions réelles, dernier tir, statistiques) : dans
+  `Runtime`, hors du schéma.
+
+## Recettes
+
+**Nouveau message client → serveur**
+1. Interface dans `protocol.ts`.
+2. Handler dans `GunGameRoom.onCreate`, qui commence par : joueur vivant, `life` identique, types vérifiés
+   (`isNum`), fréquence limitée, valeurs bornées. Modèle : `handleThrow`.
+3. Origine d'un tir ou d'un lancer : recalée sur la position serveur si elle s'en écarte de plus de 1,6 m.
+
+**Nouvelle arme ou réglage d'arme** : `shared/weapons.ts` (statistiques), `client/models.ts` (modèle),
+`client/hud.ts` (`CROSSHAIR`), `client/viewmodel.ts` (`SUPPORT`). L'ordre du tableau `WEAPONS` est
+référencé par index dans l'état : ajouter à la fin.
+
+**Nouveau paramètre de partie** (choisi à la création ou dans F2) : `shared/settings.ts`
+(`GameSettings`, `DEFAULT_SETTINGS`, `sanitizeSettings`, `settingsSummary`) puis `client/settingsForm.ts`.
+Le serveur le lit dans `this.cfg`, le client dans `this.cfg` de `Game`.
+
+**Nouveau paramètre de déplacement réglable en direct** : `shared/movement.ts` (`MoveParams`,
+`DEFAULT_MOVE`, `MOVE_LIMITS`) et `MoveSettings` dans `state.ts`. Le menu F2 se construit à partir de
+`MOVE_LIMITS`.
+
+**Nouveau réglage joueur** (sensibilité, FOV, viseur…) : interface `Settings` de `client/game.ts`, valeur
+par défaut et contrôle dans `client/main.ts`, stockage dans `localStorage` sous `gungame.settings`.
+Il s'applique à chaud par `Game.applySettings`.
+
+**Fonction expérimentale** : derrière un drapeau, `shared/features.ts` + `server/features.ts`
+(`FEATURE_<NOM>=1`), éteint par défaut, et documenté dans le tableau du `README.md`.
+
+**Nouvel effet visuel** : dans `client/fx.ts` ou sur son modèle (pool créé au démarrage, plafond, matériau
+partagé). Voir `docs/perf-guidelines.md`.
+
+**Élément de HUD** : nœud dans `index.html`, style dans `style.css`, méthode dans `Hud` qui passe par
+`changed()` pour n'écrire dans le DOM que si la valeur a changé. Tout texte venant d'un joueur passe par `esc()`.
+
+## Invariants qui cassent en silence
+
+- **La carte** (`shared/map.ts`) sert à la fois au rendu, aux collisions et aux rayons du serveur. Changer
+  une boîte change le gameplay : à valider avec Greg.
+- **Les hitboxes** (`BODY_*`, `HEAD_*`, `CROUCH_DROP`) sont fixes ; un modèle de personnage s'y ajuste.
+- **`life`** : compteur de réapparitions. Tout message du client le porte, et le serveur ignore ceux d'une
+  vie précédente.
+- **Temps** : `Date.now()` côté serveur, `serverNow()` côté client (décalage estimé par ping/pong).
+  `performance.now()` sert uniquement aux durées locales.
+- **Une partie = une scène et un moteur.** « Quitter » détruit la scène sans recharger la page : tout cache
+  au niveau d'un module (modèles, matériaux, textures) est indexé par scène ou vidé quand elle change.
+- **Babylon s'importe par chemin profond** (`@babylonjs/core/Meshes/mesh`) pour que le bundle ne prenne
+  que le nécessaire ; ce qui est lourd et optionnel passe par `import()`.
+- **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
+  envoie un message ou classe les joueurs en tient compte.

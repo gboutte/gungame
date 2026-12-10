@@ -24,8 +24,11 @@ export interface Sample { t: number; x: number; y: number; z: number; yaw: numbe
 
 // ----------------------------------------------------------------- shared character asset
 let containerP: Promise<AssetContainer> | null = null;
+let containerScene: Scene | null = null;
 /** Starts loading the character model (once per scene). */
 export function preloadCharacters(scene: Scene): Promise<AssetContainer> {
+  // A new game is a new scene (and engine): what was loaded for the previous one died with it.
+  if (containerScene !== scene) { containerScene = scene; containerP = null; tintCache.clear(); }
   // The glTF loader (and the PBR material it brings) is a separate chunk, fetched in the background.
   containerP ??= import("@babylonjs/loaders/glTF/2.0")
     .then(() => LoadAssetContainerAsync(soldierUrl, scene, { pluginExtension: ".glb" }))
@@ -42,11 +45,14 @@ let fit: { scale: number; minY: number } | null = null;
 const MODEL_SCALE_TARGET = HEAD_TOP - 0.02;
 // Held gun: follows the right hand's position but points where the player aims (yaw + pitch),
 // so it reads well whatever the animation does with the wrist.
-const GUN_SIZE = 1.3; // a bit chunkier than real size, to match the toon proportions
+export const GUN_SIZE = 1.3; // a bit chunkier than real size, to match the toon proportions
 const GUN_OFFSET = new Vector3(-0.02, 0.03, 0.04); // grip relative to the hand bone, in the player's frame
 
 interface PbrLike extends Material { metallic: number; roughness: number; albedoColor: Color3 }
 const isPbr = (m: Material): m is PbrLike => "albedoColor" in m;
+
+const AXIS_X = Vector3.Right();
+const TMP_Q = new Quaternion();
 
 const tintCache = new Map<string, Material>();
 function tinted(base: Material, hex: string): Material {
@@ -107,6 +113,7 @@ export class Avatar {
     this.tag.billboardMode = Mesh.BILLBOARDMODE_ALL;
     this.tag.isPickable = false;
     this.setName(name, color);
+    this.buildCrown(); // hidden; shown when this player leads ("leader hunt")
 
     preloadCharacters(scene).then((c) => { if (!this.disposed) this.build(c, color); });
   }
@@ -152,7 +159,7 @@ export class Avatar {
     const t = this.torso;
     if (!t || this.deathT >= 0) return;
     t.rotationQuaternion ??= Quaternion.FromEulerVector(t.rotation);
-    t.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxis(Vector3.Right(), this.pitch * 0.6));
+    t.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxisToRef(AXIS_X, this.pitch * 0.6, TMP_Q));
     // gun at the hand, aimed along the view
     if (this.weapon && this.hand) {
       this.hand.computeWorldMatrix(true);
@@ -169,6 +176,52 @@ export class Avatar {
     this.current?.stop();
     g.start(loop, 1, g.from, g.to, false);
     this.current = g;
+  }
+
+  private leader = false;
+  private crown?: Mesh;
+
+  private buildCrown() {
+    {
+      const tex = new DynamicTexture("crown", { width: 256, height: 128 }, this.scene, false);
+      tex.hasAlpha = true;
+      const ctx = tex.getContext() as CanvasRenderingContext2D;
+      ctx.font = "bold 70px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("👑", 128, 54);
+      ctx.font = "bold 30px system-ui, sans-serif";
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = "rgba(0,0,0,0.8)";
+      ctx.strokeText("LEADER", 128, 108);
+      ctx.fillStyle = "#ffb547";
+      ctx.fillText("LEADER", 128, 108);
+      tex.update();
+      const mat = new StandardMaterial("crownm", this.scene);
+      mat.diffuseTexture = tex;
+      mat.emissiveColor = new Color3(1, 1, 1);
+      mat.disableLighting = true;
+      mat.useAlphaFromDiffuseTexture = true;
+      mat.backFaceCulling = false;
+      mat.fogEnabled = false;
+      this.crown = CreatePlane("crownp", { width: 0.9, height: 0.45 }, this.scene);
+      this.crown.material = mat;
+      this.crown.parent = this.root;
+      this.crown.position.y = 2.7;
+      this.crown.billboardMode = Mesh.BILLBOARDMODE_ALL;
+      this.crown.isPickable = false;
+      this.crown.renderingGroupId = 2;
+      this.crown.setEnabled(false);
+    }
+  }
+
+  /** "Leader hunt": crown + name tag drawn on top of everything (seen through walls). */
+  setLeader(on: boolean) {
+    if (on === this.leader) return;
+    this.leader = on;
+    if (this.crown) this.crown.setEnabled(on);
+    this.tag.renderingGroupId = on ? 2 : 0;
+    (this.tag.material as StandardMaterial).fogEnabled = !on;
   }
 
   setName(name: string, color: string) {
@@ -199,6 +252,13 @@ export class Avatar {
     this.muzzle.position.set(mx * GUN_SIZE, my * GUN_SIZE, mz * GUN_SIZE);
   }
 
+  setTagVisible(on: boolean) { this.tag.isVisible = on; }
+
+  /** Hidden until the next update with alive = true (spectators, killcam). */
+  hide() {
+    this.deathT = 99;
+    this.root.setEnabled(false);
+  }
   /** Remote player fired: short shooting pose. */
   fired() { this.shootT = 0.25; }
 
@@ -226,6 +286,17 @@ export class Avatar {
       this.play(moving ? (shooting ? "Run_Shoot" : "Run_Gun") : "Idle_Shoot");
     }
 
+    if (this.crown) {
+      this.crown.isVisible = alive;
+      // keep it readable from far away: grows with the distance to the camera
+      const cam = this.scene.activeCamera;
+      if (cam && this.leader) {
+        const d = Math.hypot(cam.globalPosition.x - s.x, cam.globalPosition.z - s.z);
+        const k = Math.max(1, d / 7);
+        this.crown.scaling.setAll(k);
+        this.crown.position.y = 2.5 + 0.25 * k;
+      }
+    }
     const shieldOn = prot && alive;
     for (const m of this.meshes) {
       if (shieldOn) m.visibility = 0.55 + Math.sin(performance.now() / 80) * 0.2;
@@ -239,6 +310,7 @@ export class Avatar {
     for (const g of this.anims.values()) g.dispose();
     this.weapon?.dispose();
     this.tag.material?.dispose();
+    if (this.crown) { (this.crown.material as StandardMaterial | null)?.diffuseTexture?.dispose(); this.crown.material?.dispose(); this.crown.dispose(); }
     this.tagTex.dispose();
     this.root.dispose();
   }

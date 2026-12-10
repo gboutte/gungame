@@ -56,6 +56,7 @@ export class ViewModel {
   private holder: TransformNode;
   private gun: Mesh | null = null;
   private arms: Mesh | null = null;
+  private armsCache = new Map<string, Mesh>(); // per weapon and cuff colour, built once
   private cuff = Color3.FromHexString("#4a6b3a");
   level = -1;
   private kick = 0;
@@ -87,7 +88,10 @@ export class ViewModel {
 
   /** Gloved hands and sleeves holding the current gun (gun frame: +Z forward, origin at the grip). */
   private buildArms(id: string) {
-    this.arms?.dispose();
+    this.arms?.setEnabled(false);
+    const key = `${id}|${this.cuff.toHexString()}`;
+    const cached = this.armsCache.get(key);
+    if (cached) { cached.setEnabled(true); this.arms = cached; return; }
     const sc = this.scene;
     const parts: Mesh[] = [];
     // right hand wrapped around the grip
@@ -121,10 +125,12 @@ export class ViewModel {
     m.parent = this.holder;
     m.renderingGroupId = 1;
     m.isPickable = false;
+    this.armsCache.set(key, m);
     this.arms = m;
   }
 
-  setWeapon(level: number) {
+  /** instant: skip the draw animation (quick knife attack). */
+  setWeapon(level: number, instant = false) {
     if (level === this.level) return;
     this.level = level;
     this.gun?.dispose();
@@ -138,8 +144,13 @@ export class ViewModel {
     // aim down sights: sight line on the camera axis, stock just in front of the eye
     const sight = sightInfo(WEAPONS[level].id);
     this.ads.set(0, -sight.y, Math.max(0.3, -sight.zMin + 0.14));
-    this.switchT = 0;
+    this.switchT = instant ? 1 : 0;
     this.reloadT = 0;
+  }
+
+  /** Quick knife attack (V): strike motion with the current weapon, no model rebuild. */
+  quickStrike() {
+    this.slashT = 0.001;
   }
 
   fire(recoil: number) {
