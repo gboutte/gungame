@@ -52,9 +52,25 @@
 
   <!-- ============================== HUD -->
   <div id="hud" class="hidden">
-    <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+    <div id="crosshair" data-style="rifle"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b class="dot"></b><b class="ring"></b></div>
     <div id="hitmarker"></div>
-    <div id="scope" class="hidden"></div>
+    <div id="scope" class="hidden">
+      <svg viewBox="-100 -100 200 200" aria-hidden="true">
+        <defs>
+          <radialGradient id="lens"><stop offset="0.82" stop-color="#000" stop-opacity="0" /><stop offset="1" stop-color="#000" stop-opacity="0.55" /></radialGradient>
+          <mask id="hole"><rect x="-1000" y="-1000" width="2000" height="2000" fill="#fff" /><circle r="96" fill="#000" /></mask>
+        </defs>
+        <rect x="-1000" y="-1000" width="2000" height="2000" fill="#050505" mask="url(#hole)" />
+        <circle r="96" fill="url(#lens)" />
+        <circle r="96" fill="none" stroke="#000" stroke-width="2.5" />
+        <g stroke="#111" stroke-linecap="butt">
+          <path d="M-96 0H-30M30 0H96M0 -96V-30M0 30V96" stroke-width="2.6" />
+          <path d="M-30 0H-2.5M2.5 0H30M0 -30V-2.5M0 2.5V30" stroke-width="0.45" />
+          <path d="M-20 -1.6V1.6M-10 -1.2V1.2M10 -1.2V1.2M20 -1.6V1.6M-1.6 10H1.6M-2.2 20H2.2M-1.2 -10H1.2M-1.6 -20H1.6" stroke-width="0.45" />
+        </g>
+        <circle r="0.9" fill="#ff3b30" />
+      </svg>
+    </div>
     <div id="vignette"></div>
     <div id="dmgDir"></div>
 

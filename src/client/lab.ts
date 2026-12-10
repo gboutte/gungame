@@ -40,7 +40,32 @@ link("Toutes", "");
 for (const w of WEAPONS) link(w.name, "fps=" + w.id);
 
 const fps = params.get("fps");
-if (fps) {
+if (params.has("hud")) {
+  // crosshair & scope gallery, using the game's real stylesheet
+  import("./style.css");
+  scene.clearColor = new Color4(0.62, 0.68, 0.6, 1);
+  engine.runRenderLoop(() => scene.render());
+  const styles: [string, string, number][] = [
+    ["pistol", "Pistolet / Revolver / Magnum", 8], ["rifle", "Mitraillette / Fusil d'assaut", 12], ["burst", "Fusil rafale", 9],
+    ["lmg", "Mitrailleuse", 14], ["shotgun", "Fusil à pompe", 34], ["sniper", "Sniper (hanche)", 6], ["knife", "Couteau", 6],
+  ];
+  const wrap = document.createElement("div");
+  wrap.style.cssText = "position:fixed;inset:0 0 50% 0;display:grid;grid-template-columns:repeat(7,1fr);align-items:center;text-align:center";
+  for (const [st, label, gap] of styles) {
+    const cell = document.createElement("div");
+    cell.style.cssText = "position:relative;height:100%";
+    cell.innerHTML = `<div id="crosshair" data-style="${st}" style="--gap:${gap}px"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><b class="dot"></b><b class="ring"></b></div><div style="position:absolute;bottom:20%;width:100%;font-size:12px">${label}</div>`;
+    wrap.append(cell);
+  }
+  document.body.append(wrap);
+  const scope = document.createElement("div");
+  scope.style.cssText = "position:fixed;left:0;right:0;top:50%;bottom:0;overflow:hidden";
+  fetch("/index.html").then((r) => r.text()).then((html) => {
+    const m = html.match(/<div id="scope"[\s\S]*?<\/svg>\s*<\/div>/);
+    if (m) scope.innerHTML = m[0].replace(' class="hidden"', ' style="position:absolute;inset:0"');
+  });
+  document.body.append(scope);
+} else if (fps) {
   // first-person framing, with a bit of floor and a wall for context
   const cam = new FreeCamera("cam", new Vector3(0, 1.62, 0), scene);
   cam.minZ = 0.03;

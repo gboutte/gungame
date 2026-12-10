@@ -570,6 +570,7 @@ export class Game {
     this.hud.setWeapon(this.level);
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
     this.hud.setScope(scoped);
+    this.hud.setAds(this.vm.aim > 0.5);
     this.hud.setProtected(alive && me.protected);
     const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
     let spread = this.vm.aim > 0.6 ? w.aimSpread : w.spread;
