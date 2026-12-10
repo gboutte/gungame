@@ -81,5 +81,8 @@ partagé). Voir `docs/perf-guidelines.md`.
   au niveau d'un module (modèles, matériaux, textures) est indexé par scène ou vidé quand elle change.
 - **Babylon s'importe par chemin profond** (`@babylonjs/core/Meshes/mesh`) pour que le bundle ne prenne
   que le nécessaire ; ce qui est lourd et optionnel passe par `import()`.
+- **Mode « Une seule arme »** (`ladder: "only"`, `isOnlyWeapon(cfg)`) : le parcours ne contient qu'une arme et
+  tout le monde reste au niveau 0 ; on gagne à `killTarget` kills. Tout code qui lit « dernière arme » par
+  `level === ladder.length - 1` (victoire, arme dorée, effets, toasts) exclut ce mode.
 - **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
   envoie un message ou classe les joueurs en tient compte.

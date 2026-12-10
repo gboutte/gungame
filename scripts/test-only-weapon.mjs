@@ -142,9 +142,12 @@ if (!process.env.SKIP_LONG) {
   const first = st.ladder[0];
   check(st.ladder.length === 1 && first >= 0 && first <= 9, "one weapon drawn", `weapon=${first}`);
   const rooms = await (await fetch(`${http}/api/rooms`)).json();
-  check(rooms.find((r) => r.roomId === c.room.roomId)?.summary.startsWith("Une seule arme : aléatoire · 15 kills"), "summary", rooms.find((r) => r.roomId === c.room.roomId)?.summary);
+  const sum = async () => (await (await fetch(`${http}/api/rooms`)).json()).find((r) => r.roomId === c.room.roomId)?.summary ?? "";
+  check(/^Une seule arme : (?!aléatoire).+ · 15 kills pour gagner/.test(rooms.find((r) => r.roomId === c.room.roomId)?.summary), "summary names the drawn weapon", rooms.find((r) => r.roomId === c.room.roomId)?.summary);
+  const before = await sum();
   c.room.send("dev", { action: "restart" });
   await sleep(400);
+  check((await sum()) !== before && !(await sum()).includes("aléatoire"), "room list follows the redraw", `${before} -> ${await sum()}`);
   check(st.ladder.length === 1 && st.ladder[0] !== first && c.me().weapon === st.ladder[0], "restart draws another weapon", `${first} -> ${st.ladder[0]}`);
   // back to a normal ladder from F2, then to "only shotgun"
   c.room.send("dev", { action: "settings", value: { ladder: "normal" } });

@@ -261,7 +261,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.maxClients = s.maxPlayers;
     void this.setMatchmaking({
       maxClients: s.maxPlayers,
-      metadata: { roomName: this.listingName, isPublic: this.listingPublic, summary: settingsSummary(s) },
+      metadata: { roomName: this.listingName, isPublic: this.listingPublic, summary: settingsSummary(s, this.state.ladder[0]) },
     });
   }
 
@@ -294,6 +294,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       let next = prev;
       for (let i = 0; i < 8 && next === prev; i++) next = buildLadder("only")[0];
       this.state.ladder.splice(0, this.state.ladder.length, next);
+      // the room list names the weapon in play
+      void this.setMetadata({ roomName: this.listingName, isPublic: this.listingPublic, summary: settingsSummary(this.cfg, next) });
     }
     this.startClock();
     this.state.leaderId = "";
