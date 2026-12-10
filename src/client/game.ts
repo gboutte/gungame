@@ -218,6 +218,7 @@ export class Game {
   // ------------------------------------------------------- spectator / killcam
 
   private spec = { x: 0, y: 12, z: -30, init: false };
+  private blurAt = -1e9;
   private specFollow: string | null = null;
   private kcFrames: { t: number; p: Map<string, Pose> }[] = [];
   private killcam: { killer: string; name: string; start: number; from: number; to: number } | null = null;
@@ -269,6 +270,7 @@ export class Game {
         this.shoulderCam(s.x, s.y + EYE_HEIGHT - (p.crouch ? CROUCH_DROP : 0), s.z, s.yaw, s.pitch, 2.4);
         sp.x = this.camera.position.x; sp.y = this.camera.position.y; sp.z = this.camera.position.z;
         this.yaw = s.yaw; this.pitch = s.pitch;
+        if (!this.locked) { this.hud.setSpectator(`Tu suis <b>${escHtml(p.name)}</b> · <b>Clique pour reprendre le contrôle</b>`); return; }
         this.hud.setSpectator(`Tu suis <b>${escHtml(p.name)}</b> · Clic : joueur suivant · Clic droit : caméra libre · ${keyLabel(this.settings.binds.spectate)} : revenir en jeu`);
         return;
       }
@@ -292,6 +294,7 @@ export class Game {
     this.camera.position.set(sp.x, sp.y, sp.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
     const back = this.isOwner ? "apparaître ici" : "revenir en jeu";
+    if (!this.locked) { this.hud.setSpectator("<b>Clique pour reprendre le contrôle</b> · Échap : menu"); return; }
     this.hud.setSpectator(`Caméra libre · ${keyLabel(this.settings.binds.forward)}${keyLabel(this.settings.binds.left)}${keyLabel(this.settings.binds.back)}${keyLabel(this.settings.binds.right)} · ${keyLabel(this.settings.binds.jump)} / ${keyLabel(this.settings.binds.crouch)} monter / descendre · ${keyLabel(this.settings.binds.sprint)} rapide · Clic : suivre un joueur · <b>${keyLabel(this.settings.binds.spectate)} : ${back}</b>`);
   }
 
@@ -366,8 +369,15 @@ export class Game {
       if (!this.locked) { this.keys.clear(); this.mouseDown = false; this.aimDown = false; }
       if (this.locked) this.lockKeyboard();
       if (this.locked && this.devMenu.open) this.devMenu.setOpen(false);
+      // Spectator: losing the mouse because the tab/window lost focus is not a pause request.
+      const leftPage = document.hidden || !document.hasFocus() || performance.now() - this.blurAt < 400;
+      if (!this.locked && this.isSpectator && leftPage) { this.onPause(false); return; }
       this.onPause(!this.locked && !this.devMenu.open);
     });
+    const markBlur = () => { this.blurAt = performance.now(); };
+    window.addEventListener("blur", markBlur);
+    document.addEventListener("visibilitychange", markBlur);
+    this.disposers.push(() => { window.removeEventListener("blur", markBlur); document.removeEventListener("visibilitychange", markBlur); });
     this.on(document, "mousemove", (e) => {
       if (!this.locked) return;
       const fovScale = Math.tan(this.camera.fov / 2) / Math.tan((this.settings.fov * Math.PI) / 360);
