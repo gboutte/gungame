@@ -5,6 +5,7 @@ import express from "express";
 import { defineServer, defineRoom, matchMaker } from "colyseus";
 import { GunGameRoom } from "./GunGameRoom";
 import { ROOM_NAME } from "../shared/constants";
+import { FEATURES } from "./features";
 
 const port = Number(process.env.PORT) || 2567;
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -30,6 +31,7 @@ const server = defineServer({
           })),
       );
     });
+    app.get("/api/features", (_req, res) => { res.json(FEATURES); });
     app.get("/healthz", (_req, res) => { res.send("ok"); });
 
     if (fs.existsSync(path.join(clientDir, "index.html"))) {
@@ -43,4 +45,6 @@ const server = defineServer({
 
 server.listen(port).then(() => {
   console.log(`Gun game server listening on :${port}`);
+  const on = Object.entries(FEATURES).filter(([, v]) => v).map(([k]) => k);
+  if (on.length) console.log(`Features: ${on.join(", ")}`);
 });

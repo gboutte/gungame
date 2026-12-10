@@ -3,7 +3,8 @@ import { ROOM_NAME } from "../shared/constants";
 import type { JoinOptions } from "../shared/protocol";
 import { Game, type Settings } from "./game";
 import { Sfx } from "./audio";
-import { renderSettingsForm, readSettingsForm } from "./settingsForm";
+import { renderSettingsForm, readSettingsForm, setFeatures } from "./settingsForm";
+import { NO_FEATURES, type Features } from "../shared/features";
 import { sanitizeSettings } from "../shared/settings";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -49,7 +50,18 @@ bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
 
 const createSettings = $("createSettings");
 const MATCH_KEY = "gungame.match";
-createSettings.innerHTML = renderSettingsForm(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+const renderCreateSettings = () =>
+  createSettings.innerHTML = renderSettingsForm(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+renderCreateSettings();
+// Feature flags: re-render once known, to show the options they unlock.
+fetch("/api/features")
+  .then((r) => r.json())
+  .then((f: Partial<Features>) => {
+    const next = { ...NO_FEATURES, ...f };
+    setFeatures(next);
+    if (Object.values(next).some(Boolean)) renderCreateSettings();
+  })
+  .catch(() => { /* no flags */ });
 createSettings.addEventListener("change", () => localStorage.setItem(MATCH_KEY, JSON.stringify(readSettingsForm(createSettings))));
 
 nameInput.value = localStorage.getItem("gungame.name") || "";

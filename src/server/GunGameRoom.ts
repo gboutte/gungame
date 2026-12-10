@@ -12,6 +12,7 @@ import {
 } from "../shared/settings";
 import { MAP_BOXES, SPAWN_POINTS, CLOSE_SPAWN_POINTS, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
+import { FEATURES } from "./features";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
   SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg, FaaahMsg, FaaahReason,
@@ -205,6 +206,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   }
 
   private applySettings(s: GameSettings) {
+    if (!FEATURES.faaah) s = { ...s, faaah: false };
     this.cfg = s;
     this.state.settings = JSON.stringify(s);
     this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder));

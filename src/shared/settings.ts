@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   instagib: false,
   lowGravity: false,
   fast: false,
-  faaah: true,
+  faaah: false, // behind the FEATURE_FAAAH flag
 };
 
 export const GRAVITY_MULT_LOW = 0.4;
