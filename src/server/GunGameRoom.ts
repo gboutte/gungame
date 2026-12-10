@@ -19,6 +19,9 @@ import { FEATURES } from "./features";
 import {
   DEFAULT_MOVE, MOVE_KEYS, MOVE_LIMITS, applyModifiers, clampMoveParam, jumpVelocity, maxHorizSpeed, type MoveParams,
 } from "../shared/movement";
+import {
+  movesIntoPlayer, playerCollisionOn, SERVER_GHOST_MS, SERVER_STILL_MS, type Solid,
+} from "../shared/playerCollision";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
   EndStat, WinMsg, SpectateMsg,
@@ -46,6 +49,8 @@ interface Runtime {
   deathStreak?: number; // deaths in a row without a kill (faaah pitch)
   missedShots?: number; // shots in a row that hit nobody (faaah: whole magazine missed)
   cookAt?: number; // grenade pinned at (server ms), 0 = not cooking
+  movedAt?: number; // player collision: last time the position changed
+  ghostUntil?: number; // player collision: not enforced before this (spawn, end of the spawn protection)
 }
 
 interface SnapPos { x: number; y: number; z: number; yaw: number; crouch: boolean }
@@ -226,6 +231,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       const r = this.rt.get(id);
       if (!r) return;
       if (!p.alive && !p.spectator && r.respawnAt && now >= r.respawnAt) this.spawn(id);
+      if (p.protected) r.ghostUntil = now + SERVER_GHOST_MS;
       if (p.protected && now >= r.protectedUntil) p.protected = false;
       if (r.reloadUntil && now >= r.reloadUntil) r.reloadUntil = 0;
       if (this.cfg.regen && p.alive && p.hp < this.cfg.maxHp && now - r.lastDamageAt > REGEN_DELAY_MS) {
@@ -317,6 +323,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     r.protectedUntil = p.protected ? now + this.cfg.spawnProtectionSec * 1000 : 0;
     r.respawnAt = 0;
     r.cookAt = 0;
+    r.movedAt = now;
+    r.ghostUntil = now + SERVER_GHOST_MS;
     r.lastInputAt = now;
     r.regenAcc = 0;
     r.ammo = this.weaponOf(p).magSize;
@@ -367,12 +375,37 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const inBounds = Math.abs(m.x) < 32 && Math.abs(m.z) < 32 && m.y > -1 && m.y < 12;
     const h = p.crouch ? PLAYER_HEIGHT - CROUCH_DROP : PLAYER_HEIGHT;
 
-    if (okHoriz && okUp && inBounds && !insideGeometry(m.x, m.y, m.z, h)) {
+    if (okHoriz && okUp && inBounds && !insideGeometry(m.x, m.y, m.z, h) &&
+        !(playerCollisionOn(mp) && this.entersPlayer(client.sessionId, p, r, m, h, mp.pcRadius, now))) {
+      if (Math.abs(m.x - p.x) + Math.abs(m.z - p.z) > 0.02) r.movedAt = now;
       p.x = m.x; p.y = m.y; p.z = m.z;
     } else {
       client.send("correct", { life: p.life, x: p.x, y: p.y, z: p.z } satisfies CorrectMsg);
     }
   }
+
+  /**
+   * Collision between players is predicted by each client (shared/playerCollision.ts). The server only
+   * refuses what an honest client never does: going deeper into a player who has been standing still.
+   */
+  private entersPlayer(id: string, p: Player, r: Runtime, m: InputMsg, h: number, radius: number, now: number): boolean {
+    if (p.protected || now < (r.ghostUntil ?? 0)) return false;
+    const c = this.pc;
+    c.id = id; c.p = p; c.m = m; c.h = h; c.radius = radius; c.now = now; c.hit = false;
+    this.state.players.forEach(this.pcEach);
+    return c.hit;
+  }
+  private pc = { id: "", p: null as Player | null, m: null as InputMsg | null, h: 0, radius: 0, now: 0, hit: false,
+    solid: { x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0 } as Solid };
+  private pcEach = (o: Player, oid: string) => { // a field: no closure allocated per input message
+    const c = this.pc;
+    if (c.hit || oid === c.id || !o.alive || o.protected || o.spectator) return;
+    const or = this.rt.get(oid);
+    if (!or || c.now < (or.ghostUntil ?? 0) || c.now - (or.movedAt ?? 0) < SERVER_STILL_MS) return;
+    const t = c.solid, p = c.p!, m = c.m!;
+    t.x = o.x; t.y = o.y; t.z = o.z; t.h = o.crouch ? PLAYER_HEIGHT - CROUCH_DROP : PLAYER_HEIGHT;
+    c.hit = movesIntoPlayer(p.x, p.y, p.z, m.x, m.y, m.z, c.h, t, c.radius);
+  };
 
   /** Effective movement parameters: F2 tuning + match modifiers. */
   /** Effective movement params (F2 values + match modifiers), cached: read on every input message. */

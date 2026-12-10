@@ -59,6 +59,10 @@ export class MoveSettings extends Schema {
   @type("float32") nadeGravity = DEFAULT_MOVE.nadeGravity;
   @type("float32") nadeBounce = DEFAULT_MOVE.nadeBounce;
   @type("float32") nadeRecharge = DEFAULT_MOVE.nadeRecharge;
+  @type("float32") pcOn = DEFAULT_MOVE.pcOn;
+  @type("float32") pcRadius = DEFAULT_MOVE.pcRadius;
+  @type("float32") pcStiff = DEFAULT_MOVE.pcStiff;
+  @type("float32") pcLead = DEFAULT_MOVE.pcLead;
 }
 
 export class GameState extends Schema {

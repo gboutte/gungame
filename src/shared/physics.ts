@@ -76,6 +76,15 @@ function moveAxis(body: Body, axis: 0 | 2, delta: number, canStep: boolean, boxe
   }
 }
 
+/** Moves a body horizontally, stopping at walls (no step-up), without touching its velocity: a push from another player. */
+export function nudgeBody(body: Body, dx: number, dz: number, boxes: readonly MapBox[] = MAP_BOXES): void {
+  const vx = body.vx, vz = body.vz;
+  const h = body.h ?? PLAYER_HEIGHT;
+  moveAxis(body, 0, dx, false, boxes, h);
+  moveAxis(body, 2, dz, false, boxes, h);
+  body.vx = vx; body.vz = vz;
+}
+
 // ---------------------------------------------------------------- raycasts
 
 /** Ray vs AABB (slab method). Returns distance along the (normalized) ray or -1. */

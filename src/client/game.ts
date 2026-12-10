@@ -37,6 +37,9 @@ import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
 import { addHistory } from "./history";
+import { collidePlayers, leadPosition, playerCollisionOn, Trail, LEAD_BASE_MS, type Solid } from "../shared/playerCollision";
+import { PLAYER_HEIGHT } from "../shared/constants";
+import { maxHorizSpeed } from "../shared/movement";
 import { Grenades } from "./grenades";
 import { GRENADE_RADIUS, simulateGrenade, throwVelocity, type GrenadePath } from "../shared/grenade";
 import { DevMenu } from "./devmenu";
@@ -98,6 +101,23 @@ export class Game {
   private baseMove: MoveParams = { ...DEFAULT_MOVE }; // as tuned in F2
   private moveMods = -1; // modifiers the cached moveParams were built with
   private moveParams: MoveParams = { ...DEFAULT_MOVE }; // with the match modifiers (low gravity, fast)
+  // collision between players (shared/playerCollision.ts): the others as obstacles, rebuilt each frame
+  private pcSolids: Solid[] = [];
+  private pcCount = 0;
+  private pcNow = 0;
+  private pcTrail = new Trail(); // our own recent positions
+  private eachSolid = (p: PlayerView, id: string) => {
+    if (id === this.room.sessionId || !p.alive || p.protected || p.spectator) return;
+    const a = this.avatars.get(id);
+    if (!a) return;
+    if (this.pcCount >= this.pcSolids.length) this.pcSolids.push({ x: 0, y: 0, z: 0, h: 0, vx: 0, vz: 0 }); // grows once per player
+    const o = this.pcSolids[this.pcCount];
+    const mp = this.moveParams;
+    if (!leadPosition(a.samples, this.pcNow, INTERP_DELAY_MS, mp.pcLead * (this.rtt + LEAD_BASE_MS), p.moving,
+      maxHorizSpeed(mp) * 1.2, this.body.x, this.body.z, this.pcTrail, p.dummy ? 0 : 1, mp.pcRadius * 2, o)) return;
+    o.h = p.crouch ? PLAYER_HEIGHT - CROUCH_DROP : PLAYER_HEIGHT;
+    this.pcCount++;
+  };
   private eyeDrop = 0; // smoothed crouch camera offset
   private sprintFov = 0; // smoothed sprint FOV bonus
   private sprintPhase = 0; // camera sway phase while sprinting (DA)
@@ -642,6 +662,7 @@ export class Game {
       this.debug.onCorrection();
       this.body.x = m.x; this.body.y = m.y; this.body.z = m.z;
       this.body.vx = this.body.vy = this.body.vz = 0;
+      this.pcTrail.clear();
     });
     room.onMessage("pong", (m: PongMsg) => {
       const now = Date.now();
@@ -747,6 +768,7 @@ export class Game {
     if (life > this.life) { this.hud.spawnIn(); this.fx.spawnIn(x, y, z); } // DA: spawn-in effect
     this.life = life;
     resetMoveState(this.body, x, y, z);
+    this.pcTrail.clear();
     this.eyeDrop = 0;
     this.yaw = yaw;
     this.pitch = 0;
@@ -1104,6 +1126,8 @@ export class Game {
     }
 
     if (alive) {
+      const px = this.body.x, pz = this.body.z;
+      this.pcTrail.push(now, px, pz);
       const ev = stepMove(this.body, {
         fx, fz, yaw: this.yaw,
         sprint: control && this.held("sprint"),
@@ -1112,6 +1136,12 @@ export class Game {
         jumpPressed: control && this.jumpPressed,
         aiming: control && this.aimDown && !w.melee,
       }, this.moveParams, dt);
+      if (playerCollisionOn(this.moveParams) && !me.protected) {
+        this.pcCount = 0;
+        this.pcNow = now;
+        state.players.forEach(this.eachSolid);
+        collidePlayers(this.body, px, pz, this.pcSolids, this.pcCount, this.moveParams, dt);
+      }
       if (ev.landed > 6) this.sfx.jumpLand();
 
       const speed = Math.hypot(this.body.vx, this.body.vz);
