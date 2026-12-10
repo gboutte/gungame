@@ -2,17 +2,18 @@
 // the trajectory preview while G is held, and the explosion. Visuals are functional placeholders.
 import type { Scene } from "@babylonjs/core/scene";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
-import type { LinesMesh } from "@babylonjs/core/Meshes/linesMesh";
+import type { InstancedMesh } from "@babylonjs/core/Meshes/instancedMesh";
+import "@babylonjs/core/Meshes/instancedMesh";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreateTorus } from "@babylonjs/core/Meshes/Builders/torusBuilder";
-import { CreateDashedLines } from "@babylonjs/core/Meshes/Builders/linesBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { simulateGrenade, type GrenadePath } from "../shared/grenade";
 import type { Fx } from "./fx";
 
-const PREVIEW_POINTS = 48;
+const DOT_SPACING = 0.45; // m between two preview dots
+const MAX_DOTS = 120;
 
 interface Flying { id: string; mesh: Mesh; path: GrenadePath; t: number; fuse: number }
 interface Blast { mesh: Mesh; t: number; r: number }
@@ -22,7 +23,8 @@ export class Grenades {
   private blasts: Blast[] = [];
   private bodyMat: StandardMaterial;
   private blastMat: StandardMaterial;
-  private preview: LinesMesh | null = null;
+  private dotBase: Mesh;
+  private dots: InstancedMesh[] = [];
   private marker: Mesh;
 
   constructor(private scene: Scene, private fx: Fx) {
@@ -35,6 +37,10 @@ export class Grenades {
     const markerMat = new StandardMaterial("nadeMarkerMat", scene);
     markerMat.diffuseColor = markerMat.emissiveColor = new Color3(1, 0.85, 0.3);
     markerMat.disableLighting = true;
+    this.dotBase = CreateSphere("nadeDot", { diameter: 0.08, segments: 4 }, scene);
+    this.dotBase.material = markerMat;
+    this.dotBase.isPickable = false;
+    this.dotBase.isVisible = false;
     this.marker = CreateTorus("nadeMarker", { diameter: 0.6, thickness: 0.05, tessellation: 24 }, scene);
     this.marker.material = markerMat;
     this.marker.isPickable = false;
@@ -69,27 +75,39 @@ export class Grenades {
     for (let i = 0; i < 4; i++) this.fx.impact(p, [0, 1, 0], false);
   }
 
-  /** Trajectory preview while aiming a throw (null hides it). */
+  /** Trajectory preview while aiming a throw (null hides it): a string of dots along the arc. */
   setPreview(path: GrenadePath | null) {
-    if (!path) {
-      if (this.preview) this.preview.isVisible = false;
+    let used = 0;
+    if (path) {
+      const pts = path.points;
+      let carry = DOT_SPACING - 1.2; // first dot ~1.2 m from the hand (closer ones fill the screen)
+      for (let i = 1; i < pts.length && used < MAX_DOTS; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const seg = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+        let t = DOT_SPACING - carry;
+        while (t <= seg && used < MAX_DOTS) {
+          const k = t / seg;
+          const d = this.dot(used++);
+          d.position.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
+          t += DOT_SPACING;
+        }
+        carry = seg - (t - DOT_SPACING);
+      }
+      this.marker.isVisible = true;
+      this.marker.position.set(path.end[0], path.end[1] + 0.03, path.end[2]);
+    } else {
       this.marker.isVisible = false;
-      return;
     }
-    const pts: Vector3[] = [];
-    const n = path.points.length;
-    for (let i = 0; i < PREVIEW_POINTS; i++) {
-      const p = path.points[Math.min(n - 1, Math.round((i / (PREVIEW_POINTS - 1)) * (n - 1)))];
-      pts.push(new Vector3(p[0], p[1], p[2]));
+    for (let i = 0; i < this.dots.length; i++) this.dots[i].isVisible = i < used;
+  }
+
+  private dot(i: number): InstancedMesh {
+    while (this.dots.length <= i) {
+      const d = this.dotBase.createInstance("nadeDot" + this.dots.length);
+      d.isPickable = false;
+      this.dots.push(d);
     }
-    this.preview = CreateDashedLines("nadePreview", {
-      points: pts, dashNb: 60, dashSize: 2, gapSize: 1, updatable: true, instance: this.preview ?? undefined,
-    }, this.scene);
-    this.preview.color = new Color3(1, 0.85, 0.3);
-    this.preview.isPickable = false;
-    this.preview.isVisible = true;
-    this.marker.isVisible = true;
-    this.marker.position.set(path.end[0], path.end[1] + 0.03, path.end[2]);
+    return this.dots[i];
   }
 
   update(dt: number) {
@@ -123,7 +141,8 @@ export class Grenades {
 
   dispose() {
     this.clear();
-    this.preview?.dispose();
+    for (const d of this.dots) d.dispose();
+    this.dotBase.dispose();
     this.marker.dispose();
   }
 }

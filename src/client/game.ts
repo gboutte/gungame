@@ -34,7 +34,7 @@ import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
 import { Grenades } from "./grenades";
-import { simulateGrenade, throwVelocity } from "../shared/grenade";
+import { GRENADE_RADIUS, simulateGrenade, throwVelocity } from "../shared/grenade";
 import { DevMenu } from "./devmenu";
 
 export interface Settings { sens: number; volume: number; fov: number }
@@ -517,7 +517,13 @@ export class Game {
   /** Grenade release point and velocity for the current view. */
   private throwParams(): { o: [number, number, number]; v: [number, number, number] } {
     const d = this.viewDir(this.pitch, this.yaw);
-    const o: [number, number, number] = [this.body.x, this.body.y + this.eyeHeight(), this.body.z];
+    const ex = this.body.x, ey = this.body.y + this.eyeHeight(), ez = this.body.z;
+    // released from the right hand (below and to the right of the eyes) so the arc is seen from the side
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    let o: [number, number, number] = [ex + rx * 0.3 + d.x * 0.3, ey - 0.25 + d.y * 0.3, ez + rz * 0.3 + d.z * 0.3];
+    const hx = o[0] - ex, hy = o[1] - ey, hz = o[2] - ez, hl = Math.hypot(hx, hy, hz);
+    if (raycastMap(ex, ey, ez, hx / hl, hy / hl, hz / hl, hl + GRENADE_RADIUS)) o = [ex, ey, ez]; // hand in a wall
+
     const v = throwVelocity([d.x, d.y, d.z], [this.body.vx, this.body.vy, this.body.vz], this.moveParams.nadeSpeed);
     return { o, v };
   }
