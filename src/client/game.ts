@@ -869,6 +869,7 @@ export class Game {
    * the fuse left. G released: throw. Held too long, it goes off in the hand (decided by the server).
    */
   private handleGrenade(now: number, control: boolean, nadeAt: number) {
+    this.vm.nadeHeld = this.nadeHeld; // grenade in hand in the viewmodel (state from the key events)
     const mp = this.moveParams;
     if (this.nadePress) {
       this.nadePress = false;
@@ -921,7 +922,7 @@ export class Game {
     this.room.send("throw", { life: this.life, o, v } satisfies ThrowMsg);
     this.nades.spawn(this.room.sessionId, o, v, left, mp.gravity * mp.nadeGravity, mp.nadeBounce);
     this.nadeLockUntil = now + 450; // until the server's recharge time arrives
-    this.vm.fire(0);
+    this.vm.throwNade();
   }
 
 
@@ -1067,6 +1068,7 @@ export class Game {
     if (me.alive && me.life > this.life) this.applySpawn(me.life, me.x, me.y, me.z, me.yaw);
 
     if (me.level !== this.level || me.weapon !== this.weapon) {
+      if (me.level > this.level) this.vm.present();
       this.level = me.level;
       this.weapon = me.weapon;
       const w = WEAPONS[this.weapon];
@@ -1076,7 +1078,7 @@ export class Game {
       this.nextFireAt = now + 250;
     }
     if (me.color !== this.myColor) { this.myColor = me.color; this.vm.setColor(PLAYER_COLORS[me.color % PLAYER_COLORS.length]); }
-    this.vm.setWeapon(this.weapon);
+    this.vm.setWeapon(this.weapon, false, this.level === state.ladder.length - 1);
     const cfg = this.cfg;
     const w = WEAPONS[this.weapon];
 

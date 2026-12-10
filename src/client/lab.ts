@@ -1,6 +1,10 @@
 // Dev-only art direction lab (not built for production): http://localhost:5173/lab.html
 //   ?           : all weapons, old box models vs asset models, side view
-//   ?fps=<id>   : first-person framing of one weapon (hold right click to aim)
+//   ?fps=<id>   : first-person framing of one weapon (hold right click to aim, R reload, V quick knife,
+//                 G hold / release to throw, B explosion, U level up). Options:
+//                 &aim &auto &still, &gold (golden variant), &nade (grenade held + trajectory preview),
+//                 &throw, &strike (quick knife), &slash (knife swing), &reload, &levelup, &blast (explosion
+//                 in front), &t=<s>: fixed 60 Hz steps, frozen <s> seconds after the action (screenshots)
 //   ?chars      : remote players (see the options below)
 //   ?anims      : every clip of the character pack, frozen at &t=; &clip=<name> shows one clip over time
 import { Engine } from "@babylonjs/core/Engines/engine";
@@ -17,17 +21,21 @@ import { CreateGround } from "@babylonjs/core/Meshes/Builders/groundBuilder";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { WEAPONS } from "../shared/weapons";
-import { buildWeaponMesh, modelStyle } from "./models";
+import { buildWeaponMesh, modelStyle, weaponAssetsReady } from "./models";
 import { ViewModel } from "./viewmodel";
 import { Avatar, preloadCharacters } from "./avatar";
 import { Fx } from "./fx";
 import { Hud } from "./hud";
+import { Grenades } from "./grenades";
+import { simulateGrenade, throwVelocity, type GrenadePath } from "../shared/grenade";
+import type { MapBox } from "../shared/map";
 import { buildWorld } from "./world";
 import { pickAmbiance, applyAmbiance } from "./ambiance";
 import { createPostFx } from "./postfx";
 import { SPAWN_POINTS } from "../shared/map";
 import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP, CROUCH_DROP } from "../shared/constants";
 
+await weaponAssetsReady;
 const canvas = document.getElementById("c") as HTMLCanvasElement;
 const engine = new Engine(canvas, true, { preserveDrawingBuffer: true });
 const scene = new Scene(engine);
@@ -283,13 +291,39 @@ if (params.has("scene")) {
   const wm = new StandardMaterial("wm", scene); wm.diffuseColor = Color3.FromHexString("#c9a37a"); wall.material = wm;
   const vm = new ViewModel(scene, cam, weaponMat);
   vm.setColor("#3aa0ff");
-  vm.setWeapon(Math.max(0, WEAPONS.findIndex((w) => w.id === fps)));
+  const lvl = Math.max(0, WEAPONS.findIndex((w) => w.id === fps));
+  vm.setWeapon(lvl, true, params.has("gold"));
+  const fx = new Fx(scene);
+  const labBoxes = [{ min: [-20, -1, -20], max: [20, 0, 20], color: "#000" }, { min: [-3, 0, 7.75], max: [3, 3, 8.25], color: "#000" }] as unknown as MapBox[];
+  const nades = new Grenades(scene, fx, labBoxes);
+  const nadePath: GrenadePath = { points: [], end: [0, 0, 0] };
+  const throwFrom = (): [[number, number, number], [number, number, number]] => {
+    const d = cam.getDirection(Vector3.Forward());
+    return [[0.3 + d.x * 0.3, 1.37 + d.y * 0.3, d.z * 0.3], throwVelocity([d.x, d.y, d.z], [0, 0, 0], 22)];
+  };
+  let gHeld = params.has("nade");
+  const doThrow = () => { const [o, v] = throwFrom(); vm.throwNade(); nades.spawn("me", o, v, 2.5, 18, 0.35); };
+  const blast = () => nades.explode("x", -1.3, 0.12, 5, 6);
+  const actions = () => {
+    if (params.has("throw")) doThrow();
+    if (params.has("strike")) vm.quickStrike();
+    if (params.has("slash")) vm.fire(0);
+    if (params.has("reload")) vm.startReload(WEAPONS[vm.level].reloadMs);
+    if (params.has("blast")) blast();
+    if (params.has("levelup")) { vm.present(); vm.setWeapon(lvl, true, !params.has("gold")); }
+  };
+  addEventListener("keydown", (e) => {
+    if (e.key === "v") vm.quickStrike();
+    if (e.key === "b") blast();
+    if (e.key === "g") gHeld = true;
+    if (e.key === "u") { vm.present(); vm.setWeapon((vm.level + 1) % WEAPONS.length); }
+  });
+  addEventListener("keyup", (e) => { if (e.key === "g" && gHeld) { gHeld = false; doThrow(); } });
   let aim = params.has("aim");
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   canvas.addEventListener("pointerdown", (e) => { if (e.button === 2) aim = true; });
   canvas.addEventListener("pointerup", (e) => { if (e.button === 2) aim = false; });
   addEventListener("keydown", (e) => { if (e.key === "r") vm.startReload(WEAPONS[vm.level].reloadMs); });
-  const fx = new Fx(scene);
   const auto = params.has("auto");
   let t = 0;
   const shoot = () => {
@@ -307,15 +341,33 @@ if (params.has("scene")) {
   setTimeout(() => {
     const out = scene.meshes.filter((m) => m.name === "pi" && m.isVisible && (m as unknown as { sourceMesh: { name: string } }).sourceMesh.name === "casing")
       .map((m) => [m.position.asArray().map((v) => +v.toFixed(2)), m.scaling.x.toFixed(2)]);
-    const pre = document.createElement("pre"); pre.id = "dbg"; pre.textContent = JSON.stringify({ muzzle: vm.muzzleWorld().asArray().map((v) => +v.toFixed(2)), out }); document.body.append(pre);
-  }, 1500);
-  engine.runRenderLoop(() => {
-    const dt = engine.getDeltaTime() / 1000;
+    const pre = document.createElement("pre"); pre.id = "dbg"; pre.textContent = JSON.stringify({ muzzle: vm.muzzleWorld().asArray().map((v) => +v.toFixed(2)), out,
+      vm: scene.meshes.filter((m) => m.name.startsWith("vm") || m.name === "merged" || m.parent?.name?.startsWith("vm")).map((m) => [m.name, m.parent?.name, m.isEnabled(), m.isVisible, m.getAbsolutePosition().asArray().map((v) => +v.toFixed(2))]) }); document.body.append(pre);
+  }, params.has("t") ? 6000 : 1500);
+  const freezeAt = params.has("t") ? Number(params.get("t")) : Infinity;
+  let frame = 0;
+  const step = (dt: number) => {
     t += dt;
     if (auto && t > 0.09) { t = 0; shoot(); }
-    if (params.has("still")) { shoot(); fx.update(0.012); vm.update(0.012, false, true, aim, false); scene.render(); return; }
+    vm.nadeHeld = gHeld;
+    if (gHeld) {
+      const [o, v] = throwFrom();
+      simulateGrenade(o, v, 2.5, 18, 0.35, labBoxes, nadePath);
+      nades.setPreview(nadePath);
+    } else nades.setPreview(null);
     vm.update(dt, false, true, aim, false);
     fx.update(dt);
+    nades.update(dt);
+  };
+  engine.runRenderLoop(() => {
+    frame++;
+    if (frame === 3) actions(); // after the warm-up frame
+    if (params.has("still")) { shoot(); fx.update(0.012); vm.update(0.012, false, true, aim, false); scene.render(); return; }
+    if (freezeAt < Infinity) {
+      // screenshots: the whole <t> seconds simulated at once in 60 Hz steps, then frozen
+      if (frame === 3) for (let c = 0; c < freezeAt - 1e-6; c += 1 / 60) step(Math.min(1 / 60, freezeAt - c));
+      else step(0);
+    } else step(engine.getDeltaTime() / 1000);
     scene.render();
   });
 } else {

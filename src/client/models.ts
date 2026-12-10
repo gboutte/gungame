@@ -3,11 +3,12 @@ import type { Scene } from "@babylonjs/core/scene";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
+import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { VertexData } from "@babylonjs/core/Meshes/mesh.vertexData";
 import { WEAPONS, type WeaponDef } from "../shared/weapons";
-import weaponsRaw from "./assets/weapons.json?raw";
+import { CreateIcoSphere } from "@babylonjs/core/Meshes/Builders/icoSphereBuilder";
 
 type Part = [x: number, y: number, z: number, sx: number, sy: number, sz: number, c: "m" | "a" | "k"];
 
@@ -79,10 +80,20 @@ const SHAPES: Record<string, Part[]> = {
 // ----------------------------------------------------------------- asset models
 // Low-poly guns from Quaternius' "Ultimate Gun Pack" (CC0), converted by scripts/obj2weapons.mjs.
 interface AssetGun { p: number[]; i: number[]; m: number[]; mats: string[]; muzzle: [number, number, number]; sightY: number; zMin: number }
+// The JSON files (~80 KB gzip) live in their own chunk, fetched as soon as this module loads (app start).
+// Until they arrive, the box models below stand in (caches are keyed on it, nothing stale is kept).
+interface AssetMesh { p: number[]; i: number[]; m: number[]; mats: string[] }
 let assets: Record<string, AssetGun> | null = null;
+let grenadeAsset: AssetMesh | null = null;
+/** Resolves once the weapon and grenade models are loaded (never rejects: falls back to box models). */
+export const weaponAssetsReady: Promise<void> = Promise.all([
+  import("./assets/weapons.json?raw"), import("./assets/grenade.json?raw"),
+]).then(([w, g]) => {
+  assets = JSON.parse(w.default) as Record<string, AssetGun>;
+  grenadeAsset = JSON.parse(g.default) as AssetMesh;
+}, (e) => console.warn("weapon models not loaded, using box models", e));
 function asset(id: string): AssetGun | undefined {
-  assets ??= JSON.parse(weaponsRaw) as Record<string, AssetGun>;
-  return assets[id];
+  return assets?.[id];
 }
 
 /** Toggled by the lab page to compare with the old box models. */
@@ -92,7 +103,7 @@ export const modelStyle = { assets: true };
 const PALETTE: Record<string, string> = {
   Black: "#2a2c31", Black2: "#1e1f23", DarkMetal: "#3d4047", Metal: "#585c64", Grey: "#6c7078",
   LightMetal: "#8b9099", LightMetal2: "#c3c8cf", Glass: "#24486b", Wood: "#a8744a", DarkWood: "#7c5034",
-  Green: "#5d6e45",
+  Green: "#5d6e45", DarkGreen: "#414d31", DarkGrey: "#4b4e55",
 };
 
 function matColor(name: string, w: WeaponDef): Color3 {
@@ -103,12 +114,11 @@ function matColor(name: string, w: WeaponDef): Color3 {
   return Color3.FromHexString(PALETTE[name] ?? "#555555");
 }
 
-function buildAssetMesh(scene: Scene, w: WeaponDef, a: AssetGun, scale: number): Mesh {
+function buildAssetMesh(scene: Scene, name: string, a: Pick<AssetGun, "p" | "i" | "m">, cols: Color3[], scale: number): Mesh {
   const nTri = a.i.length / 3;
   const pos = new Float32Array(nTri * 9);
   const nor = new Float32Array(nTri * 9);
   const col = new Float32Array(nTri * 12);
-  const cols = a.mats.map((m) => matColor(m, w));
   const k = scale / 1e4;
   for (let t = 0; t < nTri; t++) {
     const v: number[] = [];
@@ -134,8 +144,28 @@ function buildAssetMesh(scene: Scene, w: WeaponDef, a: AssetGun, scale: number):
   vd.normals = nor;
   vd.colors = col;
   vd.indices = Array.from({ length: nTri * 3 }, (_, i) => i);
-  const m = new Mesh(`weapon_${w.id}`, scene);
+  const m = new Mesh(name, scene);
   vd.applyToMesh(m);
+  return m;
+}
+
+// Frag grenade from Quaternius' "Toon Shooter Game Kit" (CC0), 820 triangles, 0.13 m tall, centred on
+// its body. One hidden source per scene: callers make instances (world) or clones (first person).
+const grenadeSources = new WeakMap<Scene, Mesh>();
+export function grenadeSource(scene: Scene, material: Material): Mesh {
+  let m = grenadeSources.get(scene);
+  if (!m) {
+    const g = grenadeAsset;
+    if (g) m = buildAssetMesh(scene, "grenadeSrc", g, g.mats.map((n) => Color3.FromHexString(PALETTE[n] ?? "#555555")), 1);
+    else { // fallback while the asset is not loaded (the game waits for it, the lab may not)
+      m = CreateIcoSphere("grenadeSrc", { radius: 0.045, subdivisions: 1 }, scene);
+      colorize(m, Color3.FromHexString(PALETTE.Green));
+    }
+    m.material = material;
+    m.isPickable = false;
+    m.isVisible = false;
+    if (g) grenadeSources.set(scene, m); // the fallback is not cached: the real model replaces it once loaded
+  }
   return m;
 }
 
@@ -183,17 +213,21 @@ function colorize(mesh: Mesh, c: Color3) {
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
 }
 
-// One hidden source mesh per (weapon, scale, style) and per scene. Weapons change at every kill, so what
-// callers get is a clone sharing the source's geometry: no vertex buffers are built during a fight.
+// One hidden source mesh per (weapon, scale, style, golden) and per scene. Weapons change at every kill, so
+// what callers get is a clone sharing the source's geometry: no vertex buffers are built during a fight.
 const sources = new WeakMap<Scene, Map<string, Mesh>>();
 
-export function buildWeaponMesh(scene: Scene, level: number, material: Material, scale = 1): Mesh {
+/**
+ * golden: the gold variant shown on the last rung of the ladder (same geometry, gold vertex colours).
+ * Use it with goldMaterial(scene), e.g. buildWeaponMesh(scene, level, goldMaterial(scene), scale, true).
+ */
+export function buildWeaponMesh(scene: Scene, level: number, material: Material, scale = 1, golden = false): Mesh {
   let cache = sources.get(scene);
   if (!cache) sources.set(scene, (cache = new Map()));
-  const key = `${level}|${scale}|${modelStyle.assets}`;
+  const key = `${level}|${scale}|${modelStyle.assets && !!assets}|${golden}`;
   let src = cache.get(key);
   if (!src) {
-    src = createWeaponMesh(scene, level, material, scale);
+    src = createWeaponMesh(scene, level, material, scale, golden);
     src.setEnabled(false);
     cache.set(key, src);
   }
@@ -203,23 +237,62 @@ export function buildWeaponMesh(scene: Scene, level: number, material: Material,
   return m;
 }
 
-/** Builds every weapon once, so the first kill of a match does not pay for it. */
+/** Builds every weapon once (normal and golden), so the first kill of a match does not pay for it. */
 export function prewarmWeapons(scene: Scene, material: Material, scales: number[]) {
   for (let level = 0; level < WEAPONS.length; level++) {
-    for (const s of scales) buildWeaponMesh(scene, level, material, s).dispose();
+    for (const s of scales) {
+      buildWeaponMesh(scene, level, material, s).dispose();
+      buildWeaponMesh(scene, level, goldMaterial(scene), s, true).dispose();
+    }
   }
 }
 
-function createWeaponMesh(scene: Scene, level: number, material: Material, scale: number): Mesh {
+// ----------------------------------------------------------------- golden weapon
+// Gold ramp by brightness: black parts become dark bronze, light metal becomes bright gold.
+const GOLD_DARK = new Color3(0.32, 0.2, 0.05);
+const GOLD_LIGHT = new Color3(1, 0.86, 0.45);
+function gold(c: Color3): Color3 {
+  const l = Math.sqrt(0.3 * c.r + 0.59 * c.g + 0.11 * c.b);
+  return Color3.Lerp(GOLD_DARK, GOLD_LIGHT, Math.min(1, l * 1.45));
+}
+
+const goldMats = new WeakMap<Scene, StandardMaterial>();
+/**
+ * Shared material of golden weapons (one per scene, created on first use, i.e. at prewarm): strong warm
+ * specular. animateGold() makes it glint; call it once per frame from one place (the first-person view).
+ */
+export function goldMaterial(scene: Scene): StandardMaterial {
+  let m = goldMats.get(scene);
+  if (!m) {
+    m = new StandardMaterial("goldMat", scene);
+    m.specularColor = new Color3(1, 0.85, 0.5);
+    m.specularPower = 24;
+    m.emissiveColor = new Color3(0.12, 0.08, 0.02);
+    goldMats.set(scene, m);
+  }
+  return m;
+}
+
+/** Cheap animated shine: a short warm glint every ~2.4 s on top of a faint glow. No allocation. */
+export function animateGold(scene: Scene, t: number) {
+  const m = goldMats.get(scene);
+  if (!m) return;
+  const g = Math.pow(Math.max(0, Math.sin(t * 2.6)), 24);
+  m.emissiveColor.set(0.12 + g * 0.42, 0.08 + g * 0.34, 0.02 + g * 0.14);
+}
+
+function createWeaponMesh(scene: Scene, level: number, material: Material, scale: number, golden: boolean): Mesh {
   const w = WEAPONS[level];
   const a = modelStyle.assets ? asset(w.id) : undefined;
   if (a) {
-    const m = buildAssetMesh(scene, w, a, scale);
+    const cols = a.mats.map((n) => (golden && n !== "Glass" ? gold(matColor(n, w)) : matColor(n, w)));
+    const m = buildAssetMesh(scene, `weapon_${w.id}`, a, cols, scale);
     m.material = material;
     m.isPickable = false;
     return m;
   }
   const cols = { m: Color3.FromHexString(w.color), a: Color3.FromHexString(w.accent), k: new Color3(0.08, 0.08, 0.09) };
+  if (golden) { cols.m = gold(cols.m); cols.a = gold(cols.a); cols.k = gold(cols.k); }
   const parts: Mesh[] = [];
   for (const [x, y, z, sx, sy, sz, c] of SHAPES[w.id]) {
     const b = CreateBox("wp", { width: sx * scale, height: sy * scale, depth: sz * scale }, scene);
