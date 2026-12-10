@@ -6,7 +6,9 @@ import { Sfx } from "./audio";
 import { renderSettingsForm, readSettingsForm, setFeatures } from "./settingsForm";
 import { NO_FEATURES, type Features } from "../shared/features";
 import { sanitizeSettings, type GameSettings } from "../shared/settings";
-import { PRESETS, matchPreset } from "./presets";
+import { PRESETS, mountPresetPicker } from "./presets";
+import { loadHistory, clearHistory } from "./history";
+import { settingsSummary } from "../shared/settings";
 import { WEAPONS } from "../shared/weapons";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -60,42 +62,75 @@ postfxToggle.addEventListener("change", () => {
 
 const createSettings = $("createSettings");
 const MATCH_KEY = "gungame.match";
-const presetsEl = $("presets");
-const presetDesc = $("presetDesc");
 
 function setMatchSettings(v: GameSettings) {
   createSettings.innerHTML = renderSettingsForm(v);
-  syncPreset();
-}
-function syncPreset() {
-  const v = readSettingsForm(createSettings);
   localStorage.setItem(MATCH_KEY, JSON.stringify(v));
-  const p = matchPreset(v);
-  presetsEl.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.p === (p?.id ?? "custom")));
-  presetDesc.textContent = p ? p.desc : "Réglages personnalisés (voir « Tous les paramètres »).";
 }
-presetsEl.innerHTML = PRESETS.map((p) => `<button type="button" data-p="${p.id}">${p.label}</button>`).join("")
-  + `<button type="button" data-p="custom">Perso</button>`;
-presetsEl.addEventListener("click", (e) => {
-  const b = (e.target as HTMLElement).closest("button");
-  if (!b) return;
-  const p = PRESETS.find((x) => x.id === b.dataset.p);
-  if (p) {
-    const cur = readSettingsForm(createSettings); // presets keep the player count and the faaah mode
-    setMatchSettings({ ...p.settings, maxPlayers: cur.maxPlayers, faaah: cur.faaah });
-  }
-  else { ($("settingsDetails") as HTMLDetailsElement).open = true; syncPreset(); b.classList.add("on"); }
+setMatchSettings(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+const picker = mountPresetPicker($("presets"), {
+  get: () => readSettingsForm(createSettings),
+  set: setMatchSettings,
+  onCustom: () => { ($("settingsDetails") as HTMLDetailsElement).open = true; },
 });
-createSettings.addEventListener("change", syncPreset);
-const storedMatchSettings = () => sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}"));
-setMatchSettings(storedMatchSettings());
+createSettings.addEventListener("change", () => {
+  localStorage.setItem(MATCH_KEY, JSON.stringify(readSettingsForm(createSettings)));
+  picker.refresh();
+});
+
+// ------------------------------------------------------------ match history
+
+function renderHistory() {
+  const list = loadHistory();
+  $("historyCard").classList.toggle("hidden", !list.length);
+  const fmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  $("historyList").replaceChildren(...list.map((h, i) => {
+    const li = document.createElement("li");
+    const res = document.createElement("span");
+    res.className = "hres" + (h.won ? " won" : "");
+    res.textContent = h.won ? "🏆" : `${h.rank}e`;
+    res.title = h.won ? "Victoire" : `${h.rank}e sur ${h.players}`;
+    const info = document.createElement("span");
+    info.className = "rinfo";
+    const t = document.createElement("span");
+    t.className = "rname";
+    t.textContent = h.room;
+    const sub = document.createElement("span");
+    sub.className = "rsum";
+    sub.textContent = `${fmt.format(h.at)} · ${h.kills} kills / ${h.deaths} morts · ${h.won ? "victoire" : "gagnant : " + h.winner} · ${settingsSummary(h.settings)}`;
+    sub.title = sub.textContent;
+    info.append(t, sub);
+    const btn = document.createElement("button");
+    btn.className = "btn";
+    btn.textContent = "Reprendre ces règles";
+    btn.dataset.h = String(i);
+    li.append(res, info, btn);
+    return li;
+  }));
+}
+$("historyList").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-h]");
+  if (!b) return;
+  const h = loadHistory()[Number(b.dataset.h)];
+  if (!h) return;
+  setMatchSettings(h.settings);
+  picker.refresh();
+  $("createCard").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("createCard").classList.remove("pulse");
+  void $("createCard").offsetWidth;
+  $("createCard").classList.add("pulse");
+});
+$("clearHistory").addEventListener("click", () => { clearHistory(); renderHistory(); });
 // Feature flags: re-render once known, to show the options they unlock.
 fetch("/api/features")
   .then((r) => r.json())
   .then((f: Partial<Features>) => {
     const next = { ...NO_FEATURES, ...f };
     setFeatures(next);
-    if (Object.values(next).some(Boolean)) setMatchSettings(storedMatchSettings());
+    if (Object.values(next).some(Boolean)) {
+      setMatchSettings(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+      picker.refresh();
+    }
   })
   .catch(() => { /* no flags */ });
 
@@ -202,6 +237,8 @@ function showLobby(error = "") {
   pause.classList.add("hidden");
   connecting.classList.add("hidden");
   lobbyError.textContent = error;
+  renderHistory();
+  picker.refresh();
   showInvite();
   refreshRooms();
   clearInterval(roomsTimer);

@@ -41,7 +41,7 @@
       <p id="lobbyError" class="error" role="alert"></p>
 
       <div class="cols">
-        <section class="card">
+        <section class="card" id="createCard">
           <h2>Créer une partie</h2>
           <label class="field">
             <span>Nom</span>
@@ -56,8 +56,7 @@
           </div>
           <div class="field">
             <span>Mode</span>
-            <div id="presets" class="chips"></div>
-            <p id="presetDesc" class="muted small"></p>
+            <div id="presets"></div>
           </div>
           <details class="settings" id="settingsDetails">
             <summary>Tous les paramètres</summary>
@@ -78,6 +77,14 @@
           </form>
         </section>
       </div>
+
+      <section id="historyCard" class="card hidden">
+        <div class="card-head">
+          <h2>Mes dernières parties</h2>
+          <button id="clearHistory" class="btn link">Effacer</button>
+        </div>
+        <ul id="historyList" class="room-list history"></ul>
+      </section>
 
       <footer class="keys">
         <span><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> bouger</span>
@@ -152,6 +159,7 @@
     <div id="endScreen" class="hidden">
       <div class="end-title"><span id="winnerName"></span> remporte la partie !</div>
       <div id="podium"></div>
+      <div id="endStats"></div>
       <div id="restartIn"></div>
     </div>
   </div>

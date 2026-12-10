@@ -24,8 +24,8 @@ import {
   DEFAULT_MOVE, MOVE_KEYS, applyModifiers, newMoveState, resetMoveState, stepMove, type MoveParams, type MoveState,
 } from "../shared/movement";
 import type {
-  InputMsg, ShootMsg, MeleeMsg, ThrowMsg, NadeMsg, BoomMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
-  ProgressMsg, FaaahMsg,
+  InputMsg, ShootMsg, MeleeMsg, ThrowMsg, NadeMsg, BoomMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, WinMsg, EndStat,
+  SpawnMsg, CorrectMsg, PongMsg, DevLogMsg, ProgressMsg, FaaahMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
 import { Avatar, GUN_SIZE, preloadCharacters, type Sample } from "./avatar";
@@ -35,6 +35,7 @@ import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
+import { addHistory } from "./history";
 import { Grenades } from "./grenades";
 import { GRENADE_RADIUS, simulateGrenade, throwVelocity, type GrenadePath } from "../shared/grenade";
 import { DevMenu } from "./devmenu";
@@ -48,7 +49,7 @@ interface PlayerView {
   dummy: boolean; god: boolean;
 }
 interface StateView {
-  phase: string; winner: string; restartAt: number; ownerId: string;
+  phase: string; winner: string; restartAt: number; ownerId: string; leaderId?: string; name?: string;
   settings: string; ladder: ArrayLike<number> & Iterable<number>; endsAt: number;
   dev: { closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean };
   move?: MoveParams;
@@ -229,6 +230,21 @@ export class Game {
     } catch {
       return plain();
     }
+  }
+
+  private leaderBonus = false;
+  private wasLeader = false;
+  private endStats: EndStat[] = [];
+
+  private recordHistory(m: WinMsg) {
+    const me = this.room.sessionId;
+    const ranked = [...m.stats].sort((a, b) => (a.id === m.id ? -1 : b.id === m.id ? 1 : b.level - a.level || b.kills - a.kills));
+    const mine = ranked.findIndex((s) => s.id === me);
+    if (mine < 0) return;
+    addHistory({
+      at: Date.now(), room: this.state.name || "Partie", settings: this.cfg, winner: m.name, won: m.id === me,
+      rank: mine + 1, players: ranked.length, kills: ranked[mine].kills, deaths: ranked[mine].deaths,
+    });
   }
 
   get isOwner() { return this.state?.ownerId === this.room.sessionId; }
@@ -420,6 +436,11 @@ export class Game {
       if (m.killer !== me && m.killerOnLast) {
         this.hud.toast(`${m.killerName} a la dernière arme !`, "Attention…");
       }
+      if (m.leaderKill) {
+        if (m.killer === me) this.leaderBonus = true;
+        else if (m.victim === me) this.hud.toast("Le leader est tombé", `${m.killerName} t'a chassé`);
+        else this.hud.toast(`${m.killerName} a abattu le leader`, "+1 arme bonus");
+      }
       if (m.victim === me && m.demoted && !this.cfg.faaah) this.hud.toast("Rétrogradé !", `Tué au couteau par ${m.killerName}`);
     });
     room.onMessage("levelup", (m: { level: number }) => {
@@ -430,12 +451,18 @@ export class Game {
       const name = WEAPONS[ladder[m.level]]?.name ?? "";
       const sub = m.level === last ? "Dernière arme : un kill pour gagner !" : `Encore ${left} kill${left > 1 ? "s" : ""} pour gagner`;
       const back = performance.now() - this.backstabAt < 1000 ? "Dans le dos ! · " : "";
-      this.hud.toast(name, back + sub);
+      this.hud.toast(this.leaderBonus ? `Leader abattu ! ${name}` : name, back + sub);
+      this.leaderBonus = false;
     });
     room.onMessage("progress", (m: ProgressMsg) => {
       this.hud.toast(`${m.progress} / ${m.needed}`, "Encore un kill pour l'arme suivante");
     });
     room.onMessage("shot", (m: ShotFxMsg) => this.remoteShot(m));
+    room.onMessage("win", (m: WinMsg) => {
+      this.sfx.win();
+      this.endStats = m.stats ?? [];
+      this.recordHistory(m);
+    });
     room.onMessage("nade", (m: NadeMsg) => this.nades.spawn(m.id, m.o, m.v, m.fuse, m.gravity, m.bounce));
     room.onMessage("boom", (m: BoomMsg) => {
       this.nades.explode(m.id, m.x, m.y, m.z, m.r);
@@ -448,10 +475,9 @@ export class Game {
         this.pitch -= 0.05 * k;
       }
     });
-    room.onMessage("win", () => this.sfx.win());
     room.onMessage("faaah", (m: FaaahMsg) => this.onFaaah(m));
     room.onMessage("devlog", (m: DevLogMsg) => this.hud.devlog(m.by, m.text));
-    room.onMessage("restart", () => this.hud.toast("Nouvelle partie !", "Bonne chance"));
+    room.onMessage("restart", () => { this.endStats = []; this.hud.toast("Nouvelle partie !", "Bonne chance"); });
     this.pingTimer = -1;
     this.sendPing();
   }
@@ -865,6 +891,7 @@ export class Game {
       const a = this.avatars.get(id);
       if (!a) return;
       a.setWeapon(p.weapon);
+      a.setLeader(state.leaderId === id);
       a.update(dt, this.sample(a.samples, renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }, p.moving, p.alive, p.protected, p.crouch);
     });
 
@@ -883,6 +910,9 @@ export class Game {
     this.hud.setScope(scoped);
     this.hud.setAds(this.vm.aim > 0.5);
     this.hud.setProtected(alive && me.protected);
+    const amLeader = state.leaderId === this.room.sessionId;
+    if (amLeader && !this.wasLeader) this.hud.toast("Tu es le leader 👑", "Tout le monde te voit à travers les murs !");
+    this.wasLeader = amLeader;
     const spread = this.currentSpread(w);
     const px = Math.tan(spread) / Math.tan(this.camera.fov / 2) * (this.canvasWidth / 2);
     this.hud.setSpread(4 + px);
@@ -899,7 +929,7 @@ export class Game {
       const wi = rows.findIndex((r) => r.name === state.winner);
       if (wi > 0) rows.unshift(...rows.splice(wi, 1));
     }
-    this.hud.end(ended, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)));
+    this.hud.end(ended, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId);
     this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg) : "");
 
     const dev = state.dev;
