@@ -4,9 +4,16 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
+import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
+import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
+import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
+import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
+import { Constants } from "@babylonjs/core/Engines/constants";
+import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { MAP_BOXES, MAP_COLORS, type MapBox } from "../shared/map";
+import { AMBIANCES, type Ambiance } from "./ambiance";
 
 function paint(mesh: Mesh, hex: string, jitter = 0) {
   const c = Color3.FromHexString(hex);
@@ -22,7 +29,7 @@ function paint(mesh: Mesh, hex: string, jitter = 0) {
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
 }
 
-export function buildWorld(scene: Scene): { arena: Mesh; scenery: Mesh } {
+export function buildWorld(scene: Scene, amb: Ambiance = AMBIANCES.day): { arena: Mesh; scenery: Mesh } {
   const parts: Mesh[] = [];
   const decor: Mesh[] = [];
 
@@ -93,6 +100,12 @@ export function buildWorld(scene: Scene): { arena: Mesh; scenery: Mesh } {
   ground.position.y = -0.7;
   paint(ground, "#a7c47a");
   decor.push(ground);
+  const land = Color3.FromHexString(amb.land);
+  for (const d of decor) {
+    const c = d.getVerticesData(VertexBuffer.ColorKind)!;
+    for (let i = 0; i < c.length; i += 4) { c[i] *= land.r; c[i + 1] *= land.g; c[i + 2] *= land.b; }
+    d.setVerticesData(VertexBuffer.ColorKind, c);
+  }
 
   const mat = new StandardMaterial("worldMat", scene);
   mat.specularColor = new Color3(0.04, 0.04, 0.04);
@@ -111,13 +124,142 @@ export function buildWorld(scene: Scene): { arena: Mesh; scenery: Mesh } {
   arena.receiveShadows = true;
   const scenery = merge(decor, "scenery");
 
-  scene.clearColor = new Color4(0.55, 0.78, 0.95, 1);
-  scene.fogMode = 3; // FOGMODE_LINEAR
-  scene.fogColor = new Color3(0.6, 0.8, 0.95);
-  scene.fogStart = 60;
-  scene.fogEnd = 160;
+  buildSky(scene, amb);
+  if (amb.lamps) buildLamps(scene, mat);
 
   return { arena, scenery };
+}
+
+// ------------------------------------------------------------------------- sky
+// One unlit mesh: a vertex-coloured gradient dome + the sun/moon disc (+ stars at night).
+function buildSky(scene: Scene, amb: Ambiance) {
+  const R = 320;
+  const parts: Mesh[] = [];
+  const dome = CreateSphere("sky", { diameter: R * 2, segments: 16, sideOrientation: Mesh.BACKSIDE }, scene);
+  const top = Color3.FromHexString(amb.skyTop), hor = Color3.FromHexString(amb.skyHorizon);
+  const pos = dome.getVerticesData(VertexBuffer.PositionKind)!;
+  const col = new Float32Array((pos.length / 3) * 4);
+  for (let i = 0; i < pos.length / 3; i++) {
+    const t = Math.max(0, pos[i * 3 + 1] / R); // 0 at horizon, 1 at zenith
+    const k = Math.pow(t, 0.55);
+    const c = Color3.Lerp(hor, top, k);
+    col.set([c.r, c.g, c.b, 1], i * 4);
+  }
+  dome.setVerticesData(VertexBuffer.ColorKind, col);
+  parts.push(dome);
+
+  const sunDir = new Vector3(...amb.sun.dir).normalize().scale(-1);
+  const disc = CreateDisc("disc", { radius: amb.disc.size / 2, tessellation: 24, sideOrientation: Mesh.DOUBLESIDE }, scene);
+  disc.position = sunDir.scale(R * 0.9);
+  disc.lookAt(Vector3.Zero());
+  paint(disc, amb.disc.color);
+  parts.push(disc);
+
+  if (amb.stars) {
+    const rand = mulberry32(11);
+    for (let i = 0; i < 220; i++) {
+      const a = rand() * Math.PI * 2, y = 0.12 + rand() * 0.88;
+      const r = Math.sqrt(1 - y * y);
+      const p = CreatePlane("star", { size: 0.6 + rand() * 1.1, sideOrientation: Mesh.DOUBLESIDE }, scene);
+      p.position.set(Math.cos(a) * r * R * 0.95, y * R * 0.95, Math.sin(a) * r * R * 0.95);
+      p.lookAt(Vector3.Zero());
+      const b = 0.55 + rand() * 0.45;
+      paint(p, new Color3(b, b, Math.min(1, b * 1.1)).toHexString());
+      parts.push(p);
+    }
+  }
+
+  const sky = Mesh.MergeMeshes(parts, true, true, undefined, false, false)!;
+  const m = new StandardMaterial("skyMat", scene);
+  m.disableLighting = true;
+  m.emissiveColor = new Color3(1, 1, 1);
+  m.fogEnabled = false;
+  m.freeze();
+  sky.material = m;
+  sky.infiniteDistance = true;
+  sky.isPickable = false;
+  sky.applyFog = false;
+  sky.freezeWorldMatrix();
+}
+
+// ---------------------------------------------------------------------- lamps
+// Night only. Wall lamps on the outer walls, all baked: the fixtures join the lit world material,
+// the light itself is additive quads (bulb glow, wall wash, floor pool) merged into one mesh.
+function buildLamps(scene: Scene, worldMat: StandardMaterial) {
+  const fixtures: Mesh[] = [];
+  const light: Mesh[] = [];
+  const warm = new Color3(1, 0.72, 0.38);
+  const quad = (w: number, h: number, at: Vector3, normal: Vector3, k: number) => {
+    const p = CreatePlane("l", { width: w, height: h, sideOrientation: Mesh.DOUBLESIDE }, scene);
+    p.position = at;
+    p.lookAt(at.add(normal));
+    paint(p, warm.scale(k).toHexString());
+    light.push(p);
+  };
+  const Y = 4.4;
+  for (const [nx, nz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    for (const u of [-24, -8, 8, 24]) {
+      const n = new Vector3(nx, 0, nz);
+      const t = new Vector3(nz, 0, nx); // along the wall
+      const wall = n.scale(-32); // inner face
+      const base = wall.add(t.scale(u));
+      const box = (w: number, h: number, d: number, out: number, y: number, hex: string) => {
+        const b = CreateBox("lf", { width: nx ? d : w, height: h, depth: nx ? w : d }, scene);
+        b.position = base.add(n.scale(out)).add(new Vector3(0, y, 0));
+        paint(b, hex);
+        fixtures.push(b);
+      };
+      box(0.34, 0.5, 0.06, 0.03, Y + 0.05, "#2d2f35"); // wall plate
+      box(0.08, 0.08, 0.5, 0.28, Y + 0.2, "#2d2f35"); // arm
+      box(0.56, 0.14, 0.42, 0.55, Y + 0.18, "#3a3d44"); // shade
+      const bulb = base.add(n.scale(0.55)).add(new Vector3(0, Y + 0.06, 0));
+      // bulb face + crossed glow quads
+      const b = CreatePlane("bulb", { width: 0.46, height: 0.34 }, scene);
+      b.position = bulb.clone();
+      b.rotation.x = -Math.PI / 2; // facing down
+      b.rotation.y = nx ? Math.PI / 2 : 0;
+      paint(b, "#fff2d6");
+      light.push(b);
+      quad(1.8, 1.8, bulb, n, 0.85);
+      quad(1.8, 1.8, bulb, t, 0.6);
+      // wall wash and floor pool
+      quad(6, 7, base.add(n.scale(0.04)).add(new Vector3(0, Y - 0.6, 0)), n, 0.42);
+      const pool = CreatePlane("pool", { size: 9 }, scene);
+      pool.position = base.add(n.scale(3)).add(new Vector3(0, 0.02, 0));
+      pool.rotation.x = Math.PI / 2;
+      paint(pool, warm.scale(0.5).toHexString());
+      light.push(pool);
+    }
+  }
+  const fx = Mesh.MergeMeshes(fixtures, true, true, undefined, false, false)!;
+  fx.material = worldMat;
+  fx.isPickable = false;
+  fx.freezeWorldMatrix();
+
+  const glow = Mesh.MergeMeshes(light, true, true, undefined, false, false)!;
+  const tex = new DynamicTexture("lampGlow", 128, scene, true);
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.25, "rgba(255,255,255,0.55)");
+  g.addColorStop(0.6, "rgba(255,255,255,0.15)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  tex.update();
+  const m = new StandardMaterial("lampMat", scene);
+  m.diffuseTexture = tex;
+  m.opacityTexture = tex;
+  m.emissiveColor = new Color3(1, 1, 1);
+  m.disableLighting = true;
+  m.alphaMode = Constants.ALPHA_ADD;
+  m.disableDepthWrite = true;
+  m.fogEnabled = false;
+  m.backFaceCulling = false;
+  m.freeze();
+  glow.material = m;
+  glow.isPickable = false;
+  glow.freezeWorldMatrix();
 }
 
 // ------------------------------------------------------------------- box details

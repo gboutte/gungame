@@ -26,6 +26,7 @@ import type {
   ProgressMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
+import { pickAmbiance, applyAmbiance, type Ambiance } from "./ambiance";
 import { Avatar, preloadCharacters, type Sample } from "./avatar";
 import { Fx } from "./fx";
 import { ViewModel } from "./viewmodel";
@@ -57,6 +58,7 @@ export class Game {
   private scene: Scene;
   private camera: FreeCamera;
   private shadows: ShadowGenerator;
+  private ambiance: Ambiance;
   private weaponMat: StandardMaterial;
   private fx: Fx;
   private vm: ViewModel;
@@ -128,21 +130,17 @@ export class Game {
     cam.inputs.clear();
 
     const hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
-    hemi.intensity = 0.75;
-    hemi.diffuse = new Color3(1, 0.97, 0.92);
-    hemi.groundColor = new Color3(0.45, 0.42, 0.5);
     const sun = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
-    sun.position = new Vector3(30, 60, 25);
-    sun.intensity = 0.85;
-    sun.diffuse = new Color3(1, 0.93, 0.82);
+    this.ambiance = pickAmbiance(room.roomId);
+    applyAmbiance(scene, hemi, sun, this.ambiance);
 
-    const { arena } = buildWorld(scene);
+    const { arena } = buildWorld(scene, this.ambiance);
     this.shadows = new ShadowGenerator(2048, sun);
     this.shadows.usePercentageCloserFiltering = true;
     this.shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
     this.shadows.bias = 0.0015;
     this.shadows.normalBias = 0.02;
-    this.shadows.darkness = 0.35;
+    this.shadows.darkness = this.ambiance.shadowDarkness;
     this.shadows.addShadowCaster(arena, false);
 
     this.weaponMat = new StandardMaterial("weaponMat", scene);
@@ -189,7 +187,7 @@ export class Game {
     if (!on) { this.pipeline?.dispose(); this.pipeline = null; return; }
     if (this.pipeline) return;
     import("./postfx").then(({ createPostFx }) => {
-      if (this.postFxWanted && !this.pipeline && !this.scene.isDisposed) this.pipeline = createPostFx(this.engine, this.scene, this.camera);
+      if (this.postFxWanted && !this.pipeline && !this.scene.isDisposed) this.pipeline = createPostFx(this.engine, this.scene, this.camera, this.ambiance.grade);
     });
   }
 

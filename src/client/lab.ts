@@ -19,6 +19,7 @@ import { ViewModel } from "./viewmodel";
 import { Avatar } from "./avatar";
 import { Fx } from "./fx";
 import { buildWorld } from "./world";
+import { pickAmbiance, applyAmbiance } from "./ambiance";
 import { createPostFx } from "./postfx";
 import { SPAWN_POINTS } from "../shared/map";
 import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP } from "../shared/constants";
@@ -50,10 +51,10 @@ if (params.has("scene")) {
   // the real arena, as a player sees it, with or without the post-process (&nofx)
   scene.lights.forEach((l) => l.dispose());
   const h = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
-  h.intensity = 0.75; h.diffuse = new Color3(1, 0.97, 0.92); h.groundColor = new Color3(0.45, 0.42, 0.5);
   const sn = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
-  sn.intensity = 0.85; sn.diffuse = new Color3(1, 0.93, 0.82);
-  buildWorld(scene);
+  const amb = pickAmbiance("lab");
+  applyAmbiance(scene, h, sn, amb);
+  buildWorld(scene, amb);
   const sp = SPAWN_POINTS[Number(params.get("spawn") ?? 0)];
   const cam = new FreeCamera("cam", new Vector3(sp.x, sp.y + 1.62, sp.z), scene);
   cam.rotation.set(0.05, sp.yaw + Number(params.get("yaw") ?? 0), 0);
@@ -70,7 +71,7 @@ if (params.has("scene")) {
     const s0 = { t: 0, x: sp.x + Math.sin(sp.yaw + (i - 1) * 0.25) * d, y: sp.y, z: sp.z + Math.cos(sp.yaw + (i - 1) * 0.25) * d, yaw: sp.yaw + Math.PI, pitch: 0 };
     scene.onBeforeRenderObservable.add(() => a.update(0.016, s0, false, true, false));
   }
-  if (!params.has("nofx")) createPostFx(engine, scene, cam);
+  if (!params.has("nofx")) createPostFx(engine, scene, cam, amb.grade);
   engine.runRenderLoop(() => {
     if (params.has("flash")) fx.muzzleFlash(vm.muzzleWorld(), 0.12, 1, cam.getDirection(Vector3.Forward()));
     vm.update(0.016, false, true, false, false);

@@ -7,8 +7,9 @@ import { DefaultRenderingPipeline } from "@babylonjs/core/PostProcesses/RenderPi
 import { ColorCurves } from "@babylonjs/core/Materials/colorCurves";
 import { ImageProcessingConfiguration } from "@babylonjs/core/Materials/imageProcessingConfiguration";
 import { Color4 } from "@babylonjs/core/Maths/math.color";
+import { AMBIANCES, type Grade } from "./ambiance";
 
-export function createPostFx(engine: Engine, scene: Scene, camera: Camera): DefaultRenderingPipeline | null {
+export function createPostFx(engine: Engine, scene: Scene, camera: Camera, g: Grade = AMBIANCES.day.grade): DefaultRenderingPipeline | null {
   const p = new DefaultRenderingPipeline("post", false, scene, [camera]);
   if (!p.isSupported) { p.dispose(); return null; }
   // the pipeline renders off-screen, so the canvas MSAA no longer applies: redo it here
@@ -18,16 +19,16 @@ export function createPostFx(engine: Engine, scene: Scene, camera: Camera): Defa
 
   p.imageProcessingEnabled = true;
   const ip = p.imageProcessing;
-  ip.contrast = 1.12;
-  ip.exposure = 1.0;
+  ip.contrast = g.contrast;
+  ip.exposure = g.exposure;
   ip.colorCurvesEnabled = true;
   const curves = new ColorCurves();
-  curves.globalSaturation = 14;
-  curves.highlightsHue = 40; curves.highlightsDensity = 12; curves.highlightsSaturation = 10;
-  curves.shadowsHue = 220; curves.shadowsDensity = 10; curves.shadowsSaturation = 8;
+  curves.globalSaturation = g.saturation;
+  curves.highlightsHue = g.hiHue; curves.highlightsDensity = g.hiDensity; curves.highlightsSaturation = 10;
+  curves.shadowsHue = g.shHue; curves.shadowsDensity = g.shDensity; curves.shadowsSaturation = 8;
   ip.colorCurves = curves;
   ip.vignetteEnabled = true;
-  ip.vignetteWeight = 1.6;
+  ip.vignetteWeight = g.vignette;
   ip.vignetteStretch = 0.4;
   ip.vignetteColor = new Color4(0.05, 0.04, 0.06, 0);
   ip.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
