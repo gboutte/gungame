@@ -42,7 +42,15 @@ export interface ShotFxMsg {
 }
 
 /** server -> shooter */
-export interface HitConfirmMsg { victim: string; dmg: number; head: boolean; kill: boolean }
+export interface HitConfirmMsg { victim: string; dmg: number; head: boolean; kill: boolean; backstab?: boolean }
+
+/** client -> server: quick knife attack (V), whatever the current weapon */
+export interface MeleeMsg {
+  life: number;
+  o: [number, number, number]; // eye position
+  d: [number, number, number]; // look direction
+  t: number; // server time of the world the client was looking at (lag compensation)
+}
 
 /** server -> victim */
 export interface DamagedMsg { by: string; dmg: number; fromX: number; fromZ: number }

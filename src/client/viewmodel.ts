@@ -49,7 +49,8 @@ export class ViewModel {
     this.hand.isPickable = false;
   }
 
-  setWeapon(level: number) {
+  /** instant: skip the draw animation (quick knife attack). */
+  setWeapon(level: number, instant = false) {
     if (level === this.level) return;
     this.level = level;
     this.gun?.dispose();
@@ -57,7 +58,7 @@ export class ViewModel {
     this.gun.parent = this.holder;
     this.gun.renderingGroupId = 1;
     this.muzzle.position.set(0, 0.06, muzzleZ(WEAPONS[level].id) + 0.02);
-    this.switchT = 0;
+    this.switchT = instant ? 1 : 0;
     this.reloadT = 0;
   }
 

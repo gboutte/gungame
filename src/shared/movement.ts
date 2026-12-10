@@ -180,6 +180,12 @@ export function stepMove(
     ev.slideStarted = true;
   }
 
+  // --- slide cancel: releasing the crouch key stands up (if there is room), keeping the momentum
+  if (s.slideT > 0 && !inp.crouch) {
+    s.slideT = 0;
+    if (canStand(s, boxes)) s.crouching = false;
+  }
+
   // --- crouch (stand up only if there is room)
   if (s.slideT <= 0) {
     if (inp.crouch) s.crouching = true;

@@ -102,3 +102,21 @@ export function weaponForLevel(level: number): WeaponDef {
 export function minShotGapMs(w: WeaponDef): number {
   return w.burst ? (w.burstIntervalMs ?? w.fireIntervalMs) : w.fireIntervalMs;
 }
+
+// ------------------------------------------------------------ quick melee
+// Knife attack available at any time (V / middle click), without switching weapon.
+
+export const KNIFE_INDEX = WEAPONS.findIndex((w) => w.melee);
+export const QUICK_MELEE_MS = 550; // client: no shooting during the stab
+export const QUICK_MELEE_COOLDOWN_MS = 650;
+/** Backstab: attacker within this half-angle behind the victim (radians) kills in one hit. */
+export const BACKSTAB_HALF_ANGLE = Math.PI / 4;
+
+/** Is the attacker (ax, az) behind a victim at (vx, vz) looking towards `victimYaw`? */
+export function isBackstab(victimYaw: number, vx: number, vz: number, ax: number, az: number): boolean {
+  const dx = ax - vx, dz = az - vz;
+  const len = Math.hypot(dx, dz);
+  if (len < 1e-4) return false;
+  const facing = (Math.sin(victimYaw) * dx + Math.cos(victimYaw) * dz) / len; // 1 = in front, -1 = behind
+  return facing < -Math.cos(BACKSTAB_HALF_ANGLE);
+}

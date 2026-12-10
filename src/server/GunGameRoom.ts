@@ -5,7 +5,9 @@ import {
   MAX_HP, RESPAWN_DELAY_MS, SPAWN_PROTECTION_MS, END_SCREEN_MS, MAX_LAG_COMPENSATION_MS,
   PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS,
 } from "../shared/constants";
-import { WEAPONS, minShotGapMs, type WeaponDef } from "../shared/weapons";
+import {
+  WEAPONS, KNIFE_INDEX, QUICK_MELEE_COOLDOWN_MS, isBackstab, minShotGapMs, type WeaponDef,
+} from "../shared/weapons";
 import {
   sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
   REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings,
@@ -17,7 +19,7 @@ import {
 } from "../shared/movement";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
-  SpawnMsg, CorrectMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg,
+  SpawnMsg, CorrectMsg, MeleeMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg,
 } from "../shared/protocol";
 
 interface Runtime {
@@ -30,9 +32,10 @@ interface Runtime {
   home?: SpawnPoint; // dummies respawn where they were placed
   lastDamageAt: number;
   regenAcc: number;
+  lastMeleeAt?: number;
 }
 
-interface SnapPos { x: number; y: number; z: number; crouch: boolean }
+interface SnapPos { x: number; y: number; z: number; yaw: number; crouch: boolean }
 interface Snapshot {
   t: number;
   pos: Map<string, SnapPos>;
@@ -99,6 +102,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     this.onMessage("input", (client, msg: InputMsg) => this.handleInput(client, msg));
     this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
+    this.onMessage("melee", (client, msg: MeleeMsg) => this.handleMelee(client, msg));
     this.onMessage("reload", (client) => this.handleReload(client));
     this.onMessage("dev", (client, msg: DevAction) => this.handleDev(client, msg));
     this.onMessage("ping", (client, c: number) => {
@@ -164,7 +168,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     // lag compensation history
     const pos = new Map<string, SnapPos>();
-    this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z, crouch: p.crouch }); });
+    this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, crouch: p.crouch }); });
     this.history.push({ t: now, pos });
     while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift();
 
@@ -398,7 +402,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
       this.state.players.forEach((o, oid) => {
         if (oid === id || !o.alive || o.protected) return;
-        const sp = snap?.get(oid) ?? { x: o.x, y: o.y, z: o.z, crouch: o.crouch };
+        const sp = snap?.get(oid) ?? { x: o.x, y: o.y, z: o.z, yaw: o.yaw, crouch: o.crouch };
         const hit = rayPlayer(ox, oy, oz, dx, dy, dz, sp.x, sp.y, sp.z, best, sp.crouch);
         if (hit && hit.dist < best) { best = hit.dist; victim = oid; head = hit.head; }
       });
@@ -567,7 +571,54 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     return best?.pos;
   }
 
-  private applyDamage(killerId: string, victimId: string, dmg: number, head: boolean, fromX: number, fromZ: number, melee: boolean) {
+  /** Quick knife attack (V): available with any weapon, one-shot in the back. */
+  private handleMelee(client: Client, m: MeleeMsg) {
+    const id = client.sessionId;
+    const p = this.state.players.get(id);
+    const r = this.rt.get(id);
+    if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum) || !m.d.every(isNum)) return;
+    const now = Date.now();
+    if (now - (r.lastMeleeAt ?? 0) < QUICK_MELEE_COOLDOWN_MS * 0.7) return;
+    r.lastMeleeAt = now;
+    if (p.protected) { p.protected = false; r.protectedUntil = 0; }
+
+    const knife = WEAPONS[KNIFE_INDEX];
+    let [ox, oy, oz] = m.o;
+    const eyeY = p.y + EYE_HEIGHT - (p.crouch ? CROUCH_DROP : 0);
+    if (Math.hypot(ox - p.x, oy - eyeY, oz - p.z) > 1.6) { ox = p.x; oy = eyeY; oz = p.z; }
+    let [dx, dy, dz] = m.d;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-6) return;
+    dx /= len; dy /= len; dz /= len;
+
+    const target = Math.max(now - MAX_LAG_COMPENSATION_MS, Math.min(now, isNum(m.t) ? m.t : now));
+    const snap = this.snapshotAt(target);
+    const wall = raycastMap(ox, oy, oz, dx, dy, dz, knife.range);
+    let best = wall ? wall.dist : knife.range;
+    let victim: string | null = null;
+    let back = false;
+    this.state.players.forEach((o, oid) => {
+      if (oid === id || !o.alive || o.protected) return;
+      const sp = snap?.get(oid) ?? { x: o.x, y: o.y, z: o.z, yaw: o.yaw, crouch: o.crouch };
+      const hit = rayPlayer(ox, oy, oz, dx, dy, dz, sp.x, sp.y, sp.z, best, sp.crouch);
+      if (hit && hit.dist < best) { best = hit.dist; victim = oid; back = isBackstab(sp.yaw, sp.x, sp.z, p.x, p.z); }
+    });
+
+    const hitP = victim !== null;
+    this.broadcast("shot", {
+      id, w: KNIFE_INDEX, o: [ox, oy, oz], e: hitP ? [[ox + dx * best, oy + dy * best, oz + dz * best]] : [], hitPlayer: hitP ? [true] : [],
+    } satisfies ShotFxMsg, { except: client });
+    if (!victim) return;
+    const v = this.state.players.get(victim)!;
+    const dmg = back || this.cfg.instagib ? Math.max(v.hp, knife.damage) : knife.damage;
+    this.applyDamage(id, victim, dmg, false, ox, oz, true, KNIFE_INDEX, back);
+  }
+
+  private applyDamage(
+    killerId: string, victimId: string, dmg: number, head: boolean, fromX: number, fromZ: number, melee: boolean,
+    weaponOverride?: number, backstab = false,
+  ) {
     const killer = this.state.players.get(killerId);
     const victim = this.state.players.get(victimId);
     if (!killer || !victim || !victim.alive || this.state.phase !== "playing") return;
@@ -581,12 +632,12 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const vrt = this.rt.get(victimId);
     if (vrt) { vrt.lastDamageAt = Date.now(); vrt.regenAcc = 0; }
 
-    this.clients.getById(killerId)?.send("hit", { victim: victimId, dmg, head, kill } satisfies HitConfirmMsg);
+    this.clients.getById(killerId)?.send("hit", { victim: victimId, dmg, head, kill, backstab } satisfies HitConfirmMsg);
     this.clients.getById(victimId)?.send("damaged", { by: killerId, dmg, fromX, fromZ } satisfies DamagedMsg);
 
     if (!kill) return;
 
-    const weapon = killer.weapon;
+    const weapon = weaponOverride ?? killer.weapon;
     const wasLast = killer.level >= this.lastLevel;
     victim.alive = false;
     victim.deaths++;

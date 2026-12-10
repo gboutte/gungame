@@ -14,14 +14,16 @@ import { Callbacks, type Room } from "@colyseus/sdk";
 import {
   EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP,
 } from "../shared/constants";
-import { WEAPONS, type WeaponDef } from "../shared/weapons";
+import {
+  WEAPONS, KNIFE_INDEX, QUICK_MELEE_MS, QUICK_MELEE_COOLDOWN_MS, type WeaponDef,
+} from "../shared/weapons";
 import { DEFAULT_SETTINGS, settingsSummary, type GameSettings } from "../shared/settings";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import {
   DEFAULT_MOVE, MOVE_KEYS, applyModifiers, newMoveState, resetMoveState, stepMove, type MoveParams, type MoveState,
 } from "../shared/movement";
 import type {
-  InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
+  InputMsg, ShootMsg, MeleeMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
   ProgressMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
@@ -68,6 +70,10 @@ export class Game {
   private eyeDrop = 0; // smoothed crouch camera offset
   private sprintFov = 0; // smoothed sprint FOV bonus
   private jumpPressed = false;
+  private meleePressed = false;
+  private meleeUntil = 0; // quick knife attack in progress (no shooting)
+  private meleeReadyAt = 0;
+  private backstabAt = -1e9;
   private crouchPressed = false;
   private keyboardLocked = false;
   private yaw = 0;
@@ -210,6 +216,7 @@ export class Game {
       if (!this.locked) return;
       if (e.button === 0) { this.mouseDown = true; }
       if (e.button === 2) this.aimDown = true;
+      if (e.button === 1) { e.preventDefault(); this.meleePressed = true; }
     });
     this.on(document, "mouseup", (e) => {
       if (e.button === 0) { this.mouseDown = false; this.triggerReleased = true; }
@@ -224,6 +231,7 @@ export class Game {
       if (!this.locked) return;
       if (!e.repeat) {
         if (e.code === "Space") this.jumpPressed = true;
+        if (e.code === "KeyV") this.meleePressed = true;
         if (this.isCrouchKey(e.code)) this.crouchPressed = true;
       }
       this.keys.add(e.code);
@@ -326,6 +334,10 @@ export class Game {
     room.onMessage("hit", (m: HitConfirmMsg) => {
       this.hud.hitmarker(m.kill);
       this.sfx.hit(m.head, m.kill);
+      if (m.backstab && m.kill) {
+        this.backstabAt = performance.now();
+        this.hud.toast("Dans le dos !", "Coup de couteau mortel");
+      }
     });
     room.onMessage("damaged", (m: DamagedMsg) => {
       const ang = Math.atan2(m.fromX - this.body.x, m.fromZ - this.body.z) - this.yaw;
@@ -353,7 +365,9 @@ export class Game {
       const last = ladder.length - 1;
       const left = (last - m.level) * this.cfg.killsPerWeapon + 1;
       const name = WEAPONS[ladder[m.level]]?.name ?? "";
-      this.hud.toast(name, m.level === last ? "Dernière arme : un kill pour gagner !" : `Encore ${left} kill${left > 1 ? "s" : ""} pour gagner`);
+      const sub = m.level === last ? "Dernière arme : un kill pour gagner !" : `Encore ${left} kill${left > 1 ? "s" : ""} pour gagner`;
+      const back = performance.now() - this.backstabAt < 1000 ? "Dans le dos ! · " : "";
+      this.hud.toast(name, back + sub);
     });
     room.onMessage("progress", (m: ProgressMsg) => {
       this.hud.toast(`${m.progress} / ${m.needed}`, "Encore un kill pour l'arme suivante");
@@ -471,6 +485,34 @@ export class Game {
     return EYE_HEIGHT - this.eyeDrop;
   }
 
+  /** Quick knife attack (V / middle click), whatever the current weapon. */
+  private handleQuickMelee(now: number, control: boolean) {
+    const pressed = this.meleePressed;
+    this.meleePressed = false;
+    if (!pressed || !control || now < this.meleeReadyAt || WEAPONS[this.weapon]?.melee) return;
+    this.meleeUntil = now + QUICK_MELEE_MS;
+    this.meleeReadyAt = now + QUICK_MELEE_COOLDOWN_MS;
+    this.burstLeft = 0;
+    const knife = WEAPONS[KNIFE_INDEX];
+    const d = this.viewDir(this.pitch, this.yaw);
+    const eye = new Vector3(this.body.x, this.body.y + this.eyeHeight(), this.body.z);
+    this.room.send("melee", {
+      life: this.life, o: [eye.x, eye.y, eye.z], d: [d.x, d.y, d.z],
+      t: this.serverNow() - INTERP_DELAY_MS - this.rtt / 2,
+    } satisfies MeleeMsg);
+    this.vm.setWeapon(KNIFE_INDEX, true);
+    this.vm.fire(0);
+    this.sfx.shot(knife);
+    // local, cosmetic: blood if the stab looks like it connects
+    for (const a of this.avatars.values()) {
+      if (!a.root.isEnabled()) continue;
+      const p = a.root.position;
+      const wall = raycastMap(eye.x, eye.y, eye.z, d.x, d.y, d.z, knife.range);
+      const hit = rayPlayer(eye.x, eye.y, eye.z, d.x, d.y, d.z, p.x, p.y, p.z, wall ? wall.dist : knife.range, !!this.state.players.get(a.id)?.crouch);
+      if (hit) { this.fx.impact(eye.add(d.scale(hit.dist)), null, true); break; }
+    }
+  }
+
   private handleShooting(now: number, canShoot: boolean) {
     const w = WEAPONS[this.weapon];
     if (this.reloadUntil && now >= this.reloadUntil) {
@@ -558,7 +600,8 @@ export class Game {
       this.burstLeft = 0;
       this.nextFireAt = now + 250;
     }
-    this.vm.setWeapon(this.weapon);
+    const meleeing = now < this.meleeUntil;
+    this.vm.setWeapon(meleeing ? KNIFE_INDEX : this.weapon, meleeing);
     const cfg = this.cfg;
     const w = WEAPONS[this.weapon];
 
@@ -629,7 +672,8 @@ export class Game {
     }
 
     // --- shooting
-    this.handleShooting(now, control);
+    this.handleQuickMelee(now, control);
+    this.handleShooting(now, control && now >= this.meleeUntil);
 
     // --- network: send our position
     if (alive && now - this.lastInputAt >= INPUT_RATE_MS) {
