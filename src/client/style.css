@@ -332,6 +332,11 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 #scoreboard tr.me td { color: var(--accent); }
 #scoreboard .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 #scoreboard tr.dead td { opacity: 0.55; }
+#sbFeed { margin-top: 14px; }
+#sbFeed h4 { margin: 0 0 8px; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+#sbFeedList { display: flex; flex-direction: column; gap: 4px; max-height: 40vh; overflow: hidden; }
+#sbFeedList .kf { animation: none; justify-content: flex-start; }
+#sbFeedList .kf .ago { margin-left: auto; color: var(--muted); font-size: 12px; }
 
 #endScreen { text-align: center; padding: 28px; }
 .end-title { font-size: 30px; margin-bottom: 22px; }

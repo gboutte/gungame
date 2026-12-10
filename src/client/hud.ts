@@ -18,6 +18,8 @@ function esc(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
 
+const KILL_HISTORY = 10;
+
 export class Hud {
   private el = {
     hud: $("hud"), crosshair: $("crosshair"), hitmarker: $("hitmarker"), scope: $("scope"),
@@ -27,7 +29,10 @@ export class Hud {
     deathBy: $("deathBy"), respawnIn: $("respawnIn"), scoreboard: $("scoreboard"), sbBody: $("sbBody"),
     endScreen: $("endScreen"), winnerName: $("winnerName"), podium: $("podium"), restartIn: $("restartIn"),
     faaah: $("faaah"), cookGauge: $("cookGauge"), sprintFx: $("sprintFx"), spawnFx: $("spawnFx"), lvlFx: $("lvlFx"),
+    sbFeed: $("sbFeed"), sbFeedList: $("sbFeedList"),
   };
+  /** Kill feed history for the scoreboard (Tab), most recent first. */
+  private kills: { html: string; me: boolean; at: number }[] = [];
   private last: Record<string, unknown> = {};
   private hitTimer = 0;
   private toastTimer = 0;
@@ -257,9 +262,12 @@ export class Hud {
   killfeed(killer: string, victim: string, weapon: number, head: boolean, involvesMe: boolean, suicide = false) {
     const row = document.createElement("div");
     row.className = "kf" + (involvesMe ? " me" : "");
-    row.innerHTML = suicide
+    const html = suicide
       ? `<span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span><span>${esc(victim)}</span><span class="hs">SUICIDE</span>`
       : `<span>${esc(killer)}</span><span class="w">[${esc(weapon === GRENADE_WEAPON ? "Grenade" : WEAPONS[weapon]?.name ?? "?")}]</span>${head ? '<span class="hs">TÊTE</span>' : ""}<span>${esc(victim)}</span>`;
+    row.innerHTML = html;
+    this.kills.unshift({ html, me: involvesMe, at: performance.now() });
+    if (this.kills.length > KILL_HISTORY) this.kills.length = KILL_HISTORY;
     this.el.killfeed.prepend(row);
     while (this.el.killfeed.children.length > 5) this.el.killfeed.lastChild?.remove();
     setTimeout(() => row.remove(), 6000);
@@ -320,6 +328,22 @@ export class Hud {
       `<tr class="${r.id === meId ? "me" : ""}${r.alive ? "" : " dead"}"><td><span class="dot" style="background:${PLAYER_COLORS[r.color % PLAYER_COLORS.length]}"></span></td><td>${esc(r.name)}</td><td>${r.level + 1}. ${esc(WEAPONS[r.weapon]?.name ?? "?")}</td><td>${r.kills}</td><td>${r.deaths}</td></tr>`,
     ).join("");
     if (this.changed("sb", html)) this.el.sbBody.innerHTML = html;
+    // last kills, with how long ago (rewritten at most once a second)
+    const now = performance.now();
+    const feed = this.kills.map((k) => {
+      const s = Math.floor((now - k.at) / 1000);
+      const ago = s < 60 ? `${s} s` : `${Math.floor(s / 60)} min`;
+      return `<div class="kf${k.me ? " me" : ""}">${k.html}<span class="ago">${ago}</span></div>`;
+    }).join("");
+    if (this.changed("sbFeed", feed)) {
+      this.el.sbFeed.classList.toggle("hidden", !this.kills.length);
+      this.el.sbFeedList.innerHTML = feed;
+    }
+  }
+
+  /** New match: forget the previous match's kills. */
+  clearKillHistory() {
+    this.kills.length = 0;
   }
 
   end(show: boolean, winner = "", rows: ScoreRow[] = [], restartSec = 0, stats: EndStat[] = [], meId = "") {
