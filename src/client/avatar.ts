@@ -6,7 +6,6 @@ import type { AbstractMesh } from "@babylonjs/core/Meshes/abstractMesh";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
-import { PBRMaterial } from "@babylonjs/core/Materials/PBR/pbrMaterial";
 import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTexture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
@@ -16,7 +15,6 @@ import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
-import "@babylonjs/loaders/glTF/2.0";
 import { buildWeaponMesh, muzzlePos } from "./models";
 import { WEAPONS } from "../shared/weapons";
 import { PLAYER_COLORS, HEAD_TOP } from "../shared/constants";
@@ -28,11 +26,14 @@ export interface Sample { t: number; x: number; y: number; z: number; yaw: numbe
 let containerP: Promise<AssetContainer> | null = null;
 /** Starts loading the character model (once per scene). */
 export function preloadCharacters(scene: Scene): Promise<AssetContainer> {
-  containerP ??= LoadAssetContainerAsync(soldierUrl, scene, { pluginExtension: ".glb" }).then((c) => {
-    // glTF PBR → cheap flat-ish Standard look, consistent with the rest of the game
-    for (const m of c.materials) if (m instanceof PBRMaterial) { m.metallic = 0; m.roughness = 0.9; }
-    return c;
-  });
+  // The glTF loader (and the PBR material it brings) is a separate chunk, fetched in the background.
+  containerP ??= import("@babylonjs/loaders/glTF/2.0")
+    .then(() => LoadAssetContainerAsync(soldierUrl, scene, { pluginExtension: ".glb" }))
+    .then((c) => {
+      // matte look, consistent with the rest of the game
+      for (const m of c.materials) if (isPbr(m)) { m.metallic = 0; m.roughness = 0.9; }
+      return c;
+    });
   return containerP;
 }
 
@@ -43,6 +44,9 @@ const MODEL_SCALE_TARGET = HEAD_TOP - 0.02;
 const GUN_SIZE = 1.3; // a bit chunkier than real size, to match the toon proportions
 const GUN_OFFSET = new Vector3(-0.02, 0.03, 0.04); // grip relative to the hand bone, in the player's frame
 
+interface PbrLike extends Material { metallic: number; roughness: number; albedoColor: Color3 }
+const isPbr = (m: Material): m is PbrLike => "albedoColor" in m;
+
 const tintCache = new Map<string, Material>();
 function tinted(base: Material, hex: string): Material {
   const key = base.uniqueId + hex;
@@ -50,7 +54,7 @@ function tinted(base: Material, hex: string): Material {
   if (!m) {
     m = base.clone(base.name + hex)!;
     const c = Color3.FromHexString(hex).toLinearSpace();
-    if (m instanceof PBRMaterial) m.albedoColor = c.scale(0.8);
+    if (isPbr(m)) m.albedoColor = c.scale(0.8);
     else if (m instanceof StandardMaterial) m.diffuseColor = c;
     tintCache.set(key, m);
   }
