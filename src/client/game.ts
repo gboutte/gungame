@@ -22,7 +22,7 @@ import {
 } from "../shared/movement";
 import type {
   InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, WinMsg, EndStat, SpawnMsg, CorrectMsg, PongMsg, DevLogMsg,
-  ProgressMsg,
+  ProgressMsg, SpectateMsg,
 } from "../shared/protocol";
 import { buildWorld } from "./world";
 import { Avatar, type Sample } from "./avatar";
@@ -33,14 +33,27 @@ import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
 import { addHistory } from "./history";
 import { DevMenu } from "./devmenu";
+import { sameKey, keyLabel, type Action, type Binds } from "./binds";
 
-export interface Settings { sens: number; volume: number; fov: number }
+const KILLCAM_REPLAY_MS = 2200;
+const KILLCAM_HOLD_MS = 600;
+type Pose = Sample & { alive: boolean; moving: boolean; crouch: boolean; weapon: number };
+const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+
+export type CrosshairStyle = "cross" | "crossdot" | "dot" | "circle";
+export interface Settings {
+  sens: number; volume: number; fov: number;
+  aimSens: number; // multiplier while aiming
+  crosshair: CrosshairStyle; crosshairColor: string; crosshairSize: number;
+  killcam: boolean;
+  binds: Binds;
+}
 
 interface PlayerView {
   name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean;
   hp: number; level: number; weapon: number; progress: number;
   kills: number; deaths: number; alive: boolean; protected: boolean; life: number;
-  dummy: boolean; god: boolean;
+  dummy: boolean; god: boolean; spectator?: boolean;
 }
 interface StateView {
   phase: string; winner: string; restartAt: number; ownerId: string; leaderId?: string; name?: string;
@@ -153,6 +166,7 @@ export class Game {
     this.vm = new ViewModel(scene, cam, this.weaponMat);
 
     this.bindInput();
+    this.hud.setCrosshair(settings.crosshair, settings.crosshairColor, settings.crosshairSize);
     this.bindNetwork();
 
     this.engine.runRenderLoop(() => {
@@ -170,6 +184,7 @@ export class Game {
 
   applySettings(s: Settings) {
     this.settings = s;
+    this.hud.setCrosshair(s.crosshair, s.crosshairColor, s.crosshairSize);
     this.sfx.volume = s.volume;
   }
 
@@ -198,6 +213,128 @@ export class Game {
       at: Date.now(), room: this.state.name || "Partie", settings: this.cfg, winner: m.name, won: m.id === me,
       rank: mine + 1, players: ranked.length, kills: ranked[mine].kills, deaths: ranked[mine].deaths,
     });
+  }
+
+  // ------------------------------------------------------- spectator / killcam
+
+  private spec = { x: 0, y: 12, z: -30, init: false };
+  private specFollow: string | null = null;
+  private kcFrames: { t: number; p: Map<string, Pose> }[] = [];
+  private killcam: { killer: string; name: string; start: number; from: number; to: number } | null = null;
+  private ghost: Avatar | null = null;
+
+  get isSpectator() { return !!this.me?.spectator; }
+
+  enterSpectator() {
+    if (this.isSpectator) return;
+    this.spec = { x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z, init: true };
+    this.room.send("spectate", { on: true } satisfies SpectateMsg);
+  }
+
+  leaveSpectator() {
+    if (!this.isSpectator) return;
+    const at: [number, number, number, number] = [this.spec.x, this.spec.y - EYE_HEIGHT, this.spec.z, this.yaw];
+    this.room.send("spectate", { on: false, at: this.isOwner ? at : undefined } satisfies SpectateMsg);
+  }
+
+  private followNext() {
+    const ids: string[] = [];
+    this.state.players.forEach((p, id) => { if (id !== this.room.sessionId && !p.spectator && this.avatars.has(id)) ids.push(id); });
+    if (!ids.length) { this.specFollow = null; return; }
+    const i = this.specFollow ? ids.indexOf(this.specFollow) : -1;
+    this.specFollow = ids[(i + 1) % ids.length];
+  }
+
+  /** Over-the-shoulder camera behind an eye position, pulled in front of walls. */
+  private shoulderCam(ex: number, ey: number, ez: number, yaw: number, pitch: number, back: number) {
+    const fx = Math.sin(yaw) * Math.cos(pitch), fy = -Math.sin(pitch), fz = Math.cos(yaw) * Math.cos(pitch);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const dx = -fx * back + rx * 0.45, dy = -fy * back + 0.3, dz = -fz * back + rz * 0.45;
+    const len = Math.hypot(dx, dy, dz);
+    const hit = raycastMap(ex, ey, ez, dx / len, dy / len, dz / len, len);
+    const d = hit ? Math.max(0.15, hit.dist - 0.25) : len;
+    this.camera.position.set(ex + (dx / len) * d, ey + (dy / len) * d, ez + (dz / len) * d);
+    this.camera.rotation.set(pitch, yaw, 0);
+  }
+
+  private updateSpectator(dt: number, state: StateView) {
+    const sp = this.spec;
+    if (!sp.init) { sp.init = true; this.yaw = 0; this.pitch = 0.35; }
+    if (this.specFollow) {
+      const p = state.players.get(this.specFollow);
+      const a = this.avatars.get(this.specFollow);
+      if (!p || p.spectator || !a) this.specFollow = null;
+      else {
+        const s = this.sample(a.samples, performance.now() - INTERP_DELAY_MS) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
+        this.shoulderCam(s.x, s.y + EYE_HEIGHT - (p.crouch ? CROUCH_DROP : 0), s.z, s.yaw, s.pitch, 2.4);
+        sp.x = this.camera.position.x; sp.y = this.camera.position.y; sp.z = this.camera.position.z;
+        this.yaw = s.yaw; this.pitch = s.pitch;
+        this.hud.setSpectator(`Tu suis <b>${escHtml(p.name)}</b> · Clic : joueur suivant · Clic droit : caméra libre · ${keyLabel(this.settings.binds.spectate)} : revenir en jeu`);
+        return;
+      }
+    }
+    let f = 0, r = 0, u = 0;
+    if (this.locked) {
+      if (this.held("forward") || this.key("ArrowUp")) f += 1;
+      if (this.held("back") || this.key("ArrowDown")) f -= 1;
+      if (this.held("right") || this.key("ArrowRight")) r += 1;
+      if (this.held("left") || this.key("ArrowLeft")) r -= 1;
+      if (this.held("jump")) u += 1;
+      if (this.crouchHeld()) u -= 1;
+    }
+    const speed = this.held("sprint") ? 26 : 9;
+    const cp = Math.cos(this.pitch);
+    const fx = Math.sin(this.yaw) * cp, fy = -Math.sin(this.pitch), fz = Math.cos(this.yaw) * cp;
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    sp.x = Math.max(-45, Math.min(45, sp.x + (fx * f + rx * r) * speed * dt));
+    sp.y = Math.max(0.3, Math.min(45, sp.y + (fy * f + u) * speed * dt));
+    sp.z = Math.max(-45, Math.min(45, sp.z + (fz * f + rz * r) * speed * dt));
+    this.camera.position.set(sp.x, sp.y, sp.z);
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+    const back = this.isOwner ? "apparaître ici" : "revenir en jeu";
+    this.hud.setSpectator(`Caméra libre · ${keyLabel(this.settings.binds.forward)}${keyLabel(this.settings.binds.left)}${keyLabel(this.settings.binds.back)}${keyLabel(this.settings.binds.right)} · ${keyLabel(this.settings.binds.jump)} / ${keyLabel(this.settings.binds.crouch)} monter / descendre · ${keyLabel(this.settings.binds.sprint)} rapide · Clic : suivre un joueur · <b>${keyLabel(this.settings.binds.spectate)} : ${back}</b>`);
+  }
+
+  private recordFrame(now: number, poses: Map<string, Pose>) {
+    const last = this.kcFrames[this.kcFrames.length - 1];
+    if (last && now - last.t < 30) return;
+    this.kcFrames.push({ t: now, p: poses });
+    while (this.kcFrames.length && this.kcFrames[0].t < now - KILLCAM_REPLAY_MS - 1000) this.kcFrames.shift();
+  }
+
+  /** Replays the last seconds before our death, over the killer's shoulder. */
+  private playKillcam(dt: number, now: number, state: StateView, alive: boolean) {
+    const kc = this.killcam!;
+    const t = kc.from + (now - kc.start);
+    if (alive || state.phase !== "playing" || t > kc.to + KILLCAM_HOLD_MS) { this.endKillcam(); return; }
+    let f = this.kcFrames[0];
+    for (const fr of this.kcFrames) { if (fr.t <= Math.min(t, kc.to)) f = fr; else break; }
+    if (!f) { this.endKillcam(); return; }
+    for (const [id, a] of this.avatars) {
+      const pose = f.p.get(id);
+      if (!pose) { a.hide(); continue; }
+      a.setWeapon(pose.weapon);
+      a.update(dt, pose, pose.moving, pose.alive, false, pose.crouch);
+    }
+    const me = this.me!;
+    const mine = f.p.get(this.room.sessionId);
+    if (mine) {
+      if (!this.ghost) this.ghost = new Avatar(this.scene, this.room.sessionId, me.name, me.color, this.weaponMat, this.shadows);
+      this.ghost.setWeapon(mine.weapon);
+      this.ghost.update(dt, mine, mine.moving, true, false, mine.crouch);
+    }
+    const k = f.p.get(kc.killer);
+    this.avatars.get(kc.killer)?.setTagVisible(false);
+    if (k) this.shoulderCam(k.x, k.y + EYE_HEIGHT - (k.crouch ? CROUCH_DROP : 0), k.z, k.yaw, k.pitch, 1.7);
+    this.camera.fov = (this.settings.fov * Math.PI) / 180;
+    this.hud.setKillcam(kc.name);
+  }
+
+  private endKillcam() {
+    if (this.killcam) this.avatars.get(this.killcam.killer)?.setTagVisible(true);
+    this.killcam = null;
+    this.ghost?.hide();
+    this.hud.setKillcam(null);
   }
 
   get isOwner() { return this.state?.ownerId === this.room.sessionId; }
@@ -234,13 +371,19 @@ export class Game {
     this.on(document, "mousemove", (e) => {
       if (!this.locked) return;
       const fovScale = Math.tan(this.camera.fov / 2) / Math.tan((this.settings.fov * Math.PI) / 360);
-      const k = 0.0022 * this.settings.sens * fovScale;
+      const aimK = this.aimDown && this.vm.aim > 0.5 ? this.settings.aimSens : 1;
+      const k = 0.0022 * this.settings.sens * fovScale * aimK;
       this.yaw += e.movementX * k;
       this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch + e.movementY * k));
       this.vm.look(e.movementX, e.movementY);
     });
     this.on(document, "mousedown", (e) => {
       if (!this.locked) return;
+      if (this.me?.spectator) {
+        if (e.button === 0) this.followNext();
+        if (e.button === 2) this.specFollow = null;
+        return;
+      }
       if (e.button === 0) { this.mouseDown = true; }
       if (e.button === 2) this.aimDown = true;
     });
@@ -256,11 +399,13 @@ export class Game {
       if (e.code === "Escape" && this.devMenu.open) { this.devMenu.setOpen(false); this.onPause(true); return; }
       if (!this.locked) return;
       if (!e.repeat) {
-        if (e.code === "Space") this.jumpPressed = true;
+        if (this.isBind("jump", e.code)) this.jumpPressed = true;
         if (this.isCrouchKey(e.code)) this.crouchPressed = true;
+        if (this.isBind("spectate", e.code) && this.me?.spectator) this.leaveSpectator();
       }
+      if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
       this.keys.add(e.code);
-      if (e.code === "KeyR") this.startReload();
+      if (this.isBind("reload", e.code)) this.startReload();
     });
     this.on(document, "keyup", (e) => {
       if (e.code === "Tab") { e.preventDefault(); this.showScores = false; }
@@ -277,7 +422,13 @@ export class Game {
   }
 
   private isCrouchKey(code: string) {
-    return code === "KeyC" || (this.keyboardLocked && !!document.fullscreenElement && (code === "ControlLeft" || code === "ControlRight"));
+    return this.isBind("crouch", code) || (this.keyboardLocked && !!document.fullscreenElement && (code === "ControlLeft" || code === "ControlRight"));
+  }
+
+  private isBind(a: Action, code: string) { return sameKey(this.settings.binds[a], code); }
+  private held(a: Action) {
+    for (const c of this.keys) if (this.isBind(a, c)) return true;
+    return false;
   }
 
   private crouchHeld() {
@@ -374,6 +525,10 @@ export class Game {
         this.deathBy = m.killerName;
         this.deathAt = performance.now();
         this.burstLeft = 0;
+        if (m.killer !== me && this.settings.killcam && this.avatars.has(m.killer) && this.kcFrames.length > 10) {
+          const now = performance.now();
+          this.killcam = { killer: m.killer, name: m.killerName, start: now, from: now - KILLCAM_REPLAY_MS, to: now };
+        }
       }
       if (m.killer !== me && m.killerOnLast) {
         this.hud.toast(`${m.killerName} a la dernière arme !`, "Attention…");
@@ -580,7 +735,7 @@ export class Game {
 
   private isAlive(): boolean {
     const me = this.me;
-    if (!me) return false;
+    if (!me || me.spectator) return false;
     return this.life > me.life || (me.life === this.life && me.alive);
   }
 
@@ -616,16 +771,16 @@ export class Game {
     this.moveParams = applyModifiers(this.baseMove, cfg);
     let fx = 0, fz = 0;
     if (control) {
-      if (this.key("KeyW", "ArrowUp")) fz += 1;
-      if (this.key("KeyS", "ArrowDown")) fz -= 1;
-      if (this.key("KeyD", "ArrowRight")) fx += 1;
-      if (this.key("KeyA", "ArrowLeft")) fx -= 1;
+      if (this.held("forward") || this.key("ArrowUp")) fz += 1;
+      if (this.held("back") || this.key("ArrowDown")) fz -= 1;
+      if (this.held("right") || this.key("ArrowRight")) fx += 1;
+      if (this.held("left") || this.key("ArrowLeft")) fx -= 1;
     }
 
     if (alive) {
       const ev = stepMove(this.body, {
         fx, fz, yaw: this.yaw,
-        sprint: control && this.key("ShiftLeft", "ShiftRight"),
+        sprint: control && this.held("sprint"),
         crouch: control && this.crouchHeld(),
         crouchPressed: control && this.crouchPressed,
         jumpPressed: control && this.jumpPressed,
@@ -665,11 +820,20 @@ export class Game {
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
     this.camera.position.set(this.body.x, this.body.y + this.eyeHeight(), this.body.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
-    if (!alive && this.deathAt) {
+    if (!alive && this.deathAt && !me.spectator) {
       // death cam: sink and tilt
       const k = Math.min(1, (now - this.deathAt) / 500);
       this.camera.position.y -= k * 1.2;
       this.camera.rotation.z = k * 0.5;
+    }
+    if (me.spectator) {
+      if (this.killcam) this.endKillcam();
+      this.camera.fov = baseFov;
+      this.updateSpectator(dt, state);
+    } else {
+      this.spec.init = false;
+      this.specFollow = null;
+      this.hud.setSpectator(null);
     }
 
     // --- shooting
@@ -697,13 +861,27 @@ export class Game {
 
     // --- remote players
     const renderT = now - INTERP_DELAY_MS;
+    const poses = new Map<string, Pose>();
     state.players.forEach((p, id) => {
+      if (id === this.room.sessionId) {
+        if (alive) poses.set(id, {
+          t: now, x: this.body.x, y: this.body.y, z: this.body.z, yaw: this.yaw, pitch: this.pitch,
+          alive: true, moving: Math.hypot(this.body.vx, this.body.vz) > 1, crouch: this.body.crouching, weapon: this.weapon,
+        });
+        return;
+      }
       const a = this.avatars.get(id);
       if (!a) return;
+      if (p.spectator) { a.hide(); return; }
+      const smp = this.sample(a.samples, renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
+      poses.set(id, { ...smp, alive: p.alive, moving: p.moving, crouch: p.crouch, weapon: p.weapon });
+      if (this.killcam) return;
       a.setWeapon(p.weapon);
       a.setLeader(state.leaderId === id);
-      a.update(dt, this.sample(a.samples, renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch }, p.moving, p.alive, p.protected, p.crouch);
+      a.update(dt, smp, p.moving, p.alive, p.protected, p.crouch);
     });
+    if (this.killcam) this.playKillcam(dt, now, state, alive);
+    else this.recordFrame(now, poses);
 
     this.fx.update(dt);
     const scoped = aiming && w.id === "sniper" && this.vm.aim > 0.9;
@@ -724,8 +902,9 @@ export class Game {
     this.hud.setSpread(4 + px);
     this.hud.tick(dt, alive ? me.hp / cfg.maxHp * 100 : 100);
 
-    const respawnSec = Math.max(0, Math.ceil((RESPAWN_DELAY_MS - (now - this.deathAt)) / 1000));
-    this.hud.death(!alive && playing, this.deathBy, respawnSec);
+    const respawnMs = state.dev?.fastRespawn ? 800 : Math.max(500, cfg.respawnSec * 1000);
+    const respawnSec = Math.max(0, Math.ceil((respawnMs - (now - this.deathAt)) / 1000));
+    this.hud.death(!alive && playing && !me.spectator && !this.killcam, this.deathBy, respawnSec);
 
     const rows = this.scoreRows();
     const ended = state.phase === "ended";
@@ -800,7 +979,7 @@ export class Game {
 
   private scoreRows(): ScoreRow[] {
     const rows: ScoreRow[] = [];
-    this.state.players.forEach((p, id) => rows.push({
+    this.state.players.forEach((p, id) => !p.spectator && rows.push({
       id, name: p.name, color: p.color, level: p.level, weapon: p.weapon, kills: p.kills, deaths: p.deaths, alive: p.alive,
     }));
     rows.sort((a, b) => b.level - a.level || b.kills - a.kills || a.deaths - b.deaths);
@@ -813,6 +992,7 @@ export class Game {
     this.devMenu.dispose();
     if (document.pointerLockElement) document.exitPointerLock();
     for (const a of this.avatars.values()) a.dispose();
+    this.ghost?.dispose();
     this.avatars.clear();
     this.hud.show(false);
     this.engine.stopRenderLoop();

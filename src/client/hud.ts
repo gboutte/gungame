@@ -77,6 +77,30 @@ export class Hud {
     this.el.ammoText.classList.toggle("low", mag > 0 && !reloading && ammo <= Math.ceil(mag * 0.25));
   }
 
+  setCrosshair(style: string, color: string, size: number) {
+    const c = this.el.crosshair;
+    c.className = c.className.replace(/\bs-\w+/g, "").trim();
+    c.classList.add(`s-${style}`);
+    c.style.setProperty("--ch-color", color);
+    c.style.setProperty("--ch-len", `${Math.round(8 * size)}px`);
+    c.style.setProperty("--ch-th", `${Math.max(1, Math.round(2 * Math.sqrt(size)))}px`);
+  }
+
+  /** Spectator help bar (HTML), or null to hide it. */
+  setSpectator(html: string | null) {
+    if (!this.changed("spec", html)) return;
+    $("specBar").innerHTML = html ?? "";
+    $("specBar").classList.toggle("hidden", !html);
+    this.el.hud.classList.toggle("spectating", !!html);
+  }
+
+  setKillcam(killer: string | null) {
+    if (!this.changed("kc", killer)) return;
+    $("killcam").classList.toggle("hidden", !killer);
+    this.el.hud.classList.toggle("killcam", !!killer);
+    if (killer) $("killcamName").textContent = killer;
+  }
+
   setSpread(px: number) {
     const v = Math.round(px);
     if (!this.changed("spread", v)) return;

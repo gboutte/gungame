@@ -167,6 +167,14 @@ export class Avatar {
     this.shadows?.addShadowCaster(this.weapon, false);
   }
 
+  setTagVisible(on: boolean) { this.tag.isVisible = on; }
+
+  /** Hidden until the next update with alive = true (spectators, killcam). */
+  hide() {
+    this.deathT = 99;
+    this.root.setEnabled(false);
+  }
+
   /** Interpolated pose update. */
   update(dt: number, s: Sample, moving: boolean, alive: boolean, prot: boolean, crouch = false) {
     this.root.position.set(s.x, s.y, s.z);
