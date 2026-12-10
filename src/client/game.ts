@@ -26,6 +26,7 @@ import { Fx } from "./fx";
 import { ViewModel } from "./viewmodel";
 import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
+import { DebugOverlay } from "./debug";
 
 export interface Settings { sens: number; volume: number; fov: number }
 
@@ -80,6 +81,7 @@ export class Game {
   private rtt = 80;
   private pingTimer = 0;
   private disposers: (() => void)[] = [];
+  private debug: DebugOverlay;
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -123,6 +125,7 @@ export class Game {
     this.weaponMat = new StandardMaterial("weaponMat", scene);
     this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
 
+    this.debug = new DebugOverlay(this.engine, scene, room);
     this.fx = new Fx(scene);
     this.vm = new ViewModel(scene, cam, this.weaponMat);
 
@@ -191,6 +194,7 @@ export class Game {
     this.on(document, "contextmenu", (e) => e.preventDefault());
     this.on(document, "keydown", (e) => {
       if (e.code === "Tab") { e.preventDefault(); this.showScores = true; return; }
+      if (e.code === "F1") { e.preventDefault(); if (!e.repeat) this.debug.toggle(); return; }
       if (!this.locked) return;
       this.keys.add(e.code);
       if (e.code === "KeyR") this.startReload();
@@ -229,7 +233,9 @@ export class Game {
 
     room.onStateChange((state: any) => {
       const t = performance.now();
+      let othersMoving = false;
       (state as StateView).players.forEach((p, id) => {
+        if (id !== room.sessionId && p.alive && p.moving) othersMoving = true;
         const a = this.avatars.get(id);
         if (!a) return;
         const s = a.samples;
@@ -238,17 +244,20 @@ export class Game {
         s.push({ t, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch });
         if (s.length > 30) s.splice(0, s.length - 30);
       });
+      this.debug.onPatch(othersMoving);
     });
 
     room.onMessage("spawn", (m: SpawnMsg) => this.applySpawn(m.life, m.x, m.y, m.z, m.yaw));
     room.onMessage("correct", (m: CorrectMsg) => {
       if (m.life !== this.life) return;
+      this.debug.onCorrection();
       this.body.x = m.x; this.body.y = m.y; this.body.z = m.z;
       this.body.vx = this.body.vy = this.body.vz = 0;
     });
     room.onMessage("pong", (m: PongMsg) => {
       const now = Date.now();
       const rtt = now - m.c;
+      this.debug.onPong(m.c, rtt, m.l);
       this.rtt = this.rtt * 0.7 + rtt * 0.3;
       const offset = m.s + rtt / 2 - now;
       this.timeOffset = this.pingTimer === -1 ? offset : this.timeOffset * 0.8 + offset * 0.2;
@@ -285,7 +294,13 @@ export class Game {
     room.onMessage("win", () => this.sfx.win());
     room.onMessage("restart", () => this.hud.toast("Nouvelle partie !", "Bonne chance"));
     this.pingTimer = -1;
-    room.send("ping", Date.now());
+    this.sendPing();
+  }
+
+  private sendPing() {
+    const c = Date.now();
+    this.debug.onPingSent(c);
+    this.room.send("ping", c);
   }
 
   private applySpawn(life: number, x: number, y: number, z: number, yaw: number) {
@@ -550,7 +565,7 @@ export class Game {
       }
     }
     this.pingTimer += dt;
-    if (this.pingTimer > 2) { this.pingTimer = 0; this.room.send("ping", Date.now()); }
+    if (this.pingTimer > (this.debug.visible ? 0.5 : 2)) { this.pingTimer = 0; this.sendPing(); }
 
     // --- remote players
     const renderT = now - INTERP_DELAY_MS;
@@ -590,6 +605,17 @@ export class Game {
     }
     this.hud.end(ended, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)));
     this.hud.scoreboard(this.showScores && !ended, rows, this.room.sessionId);
+
+    if (this.debug.visible) {
+      let interp = 0, n = 0;
+      for (const a of this.avatars.values()) { interp += a.samples.filter((s) => s.t >= renderT).length; n++; }
+      this.debug.update(dt, {
+        x: this.body.x, y: this.body.y, z: this.body.z, speed: Math.hypot(this.body.vx, this.body.vz),
+        onGround: this.body.onGround, life: this.life, alive, level: this.level, ammo: this.ammo,
+        reloading: !!this.reloadUntil, phase: state.phase, players: rows.length,
+        timeOffset: this.timeOffset, interpSamples: n ? Math.round(interp / n) : 0,
+      });
+    }
   }
 
   private sample(s: Sample[], t: number): Sample | null {
@@ -624,6 +650,7 @@ export class Game {
 
   dispose() {
     this.disposers.forEach((d) => d());
+    this.debug.dispose();
     if (document.pointerLockElement) document.exitPointerLock();
     for (const a of this.avatars.values()) a.dispose();
     this.avatars.clear();

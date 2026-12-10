@@ -55,6 +55,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
   private rt = new Map<string, Runtime>();
   private history: Snapshot[] = [];
+  private tickMs = 0;
 
   onCreate(options: JoinOptions) {
     this.patchRate = PATCH_RATE_MS;
@@ -69,10 +70,14 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
     this.onMessage("reload", (client) => this.handleReload(client));
     this.onMessage("ping", (client, c: number) => {
-      if (isNum(c)) client.send("pong", { c, s: Date.now() } satisfies PongMsg);
+      if (isNum(c)) client.send("pong", { c, s: Date.now(), l: Math.round(this.tickMs * 100) / 100 } satisfies PongMsg);
     });
 
-    this.setTimestep(() => this.tick(), SERVER_TICK_MS);
+    this.setTimestep(() => {
+      const t0 = performance.now();
+      this.tick();
+      this.tickMs = this.tickMs * 0.9 + (performance.now() - t0) * 0.1;
+    }, SERVER_TICK_MS);
   }
 
   onJoin(client: Client, options: JoinOptions) {

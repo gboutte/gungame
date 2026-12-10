@@ -52,4 +52,4 @@ export interface KillMsg {
 export interface SpawnMsg { life: number; x: number; y: number; z: number; yaw: number }
 export interface CorrectMsg { life: number; x: number; y: number; z: number }
 
-export interface PongMsg { c: number; s: number }
+export interface PongMsg { c: number; s: number; l?: number } // l = avg server tick duration (ms)

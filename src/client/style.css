@@ -208,3 +208,19 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 .pod .pname { font-size: 16px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pod .pstats { font-size: 12px; color: var(--muted); }
 #restartIn { color: var(--muted); }
+
+/* ---------------------------------------------------------------- debug (F1) */
+#debug {
+  position: fixed; left: 12px; top: 12px; z-index: 15; pointer-events: none;
+  display: flex; flex-direction: column; gap: 8px; width: 250px;
+  background: rgba(8, 10, 16, 0.78); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px 12px; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #d8dbe4;
+}
+#debug section + section { border-top: 1px solid var(--line); padding-top: 6px; }
+#debug h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--accent); }
+#debug div { display: flex; justify-content: space-between; gap: 12px; }
+#debug span { color: var(--muted); }
+#debug b { font-weight: 600; color: #fff; }
+#debug b.ok { color: var(--ok); }
+#debug b.warn { color: var(--accent); }
+#debug b.bad { color: var(--accent2); }
