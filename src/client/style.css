@@ -177,13 +177,88 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
   position: absolute; inset: 0; opacity: 0;
   background: radial-gradient(ellipse at center, transparent 45%, rgba(200, 0, 0, 0.75) 100%);
 }
+/* low HP: a slow heartbeat on top of the red edges */
+#vignette.low::after {
+  content: ""; position: absolute; inset: 0; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(150, 0, 0, 0.8) 100%);
+  animation: lowHp 1.1s ease-in-out infinite;
+}
+@keyframes lowHp { 0%, 100% { opacity: 0; } 18% { opacity: 1; } 40% { opacity: 0.25; } 55% { opacity: 0.7; } }
+/* damage direction: a crescent on a circle around the crosshair, pointing to the shooter (pool of 4) */
 #dmgDir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 #dmgDir .arc {
-  position: absolute; width: 120px; height: 18px; left: -60px; top: -150px;
-  background: radial-gradient(ellipse at center bottom, rgba(255, 40, 40, 0.9), transparent 70%);
-  transform-origin: 60px 150px; animation: fadeOut 1s forwards;
+  position: absolute; width: 150px; height: 30px; left: -75px; top: -170px; opacity: 0;
+  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+  background: radial-gradient(ellipse 50% 100% at 50% 100%, rgba(255, 70, 55, 0.95), rgba(255, 30, 30, 0.35) 55%, transparent 72%);
+  transform-origin: 75px 170px;
 }
+#dmgDir .arc.show { animation: dmgArc 1.1s ease-out forwards; }
+@keyframes dmgArc { 0% { opacity: calc(0.55 + 0.45 * var(--k, 1)); } 35% { opacity: calc(0.45 + 0.45 * var(--k, 1)); } 100% { opacity: 0; } }
 @keyframes fadeOut { to { opacity: 0; } }
+
+/* sprint: speed streaks at the edges (centre left clear for aiming) + slight darkening.
+   Opacity driven by Hud.sprint(); display:none when off so nothing animates. */
+#sprintFx { position: absolute; inset: 0; overflow: hidden; opacity: 0; display: none; }
+#sprintFx.on { display: block; }
+#sprintFx::before {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 50%, rgba(0, 0, 0, 0.36) 100%);
+}
+#sprintFx .lines {
+  position: absolute; left: 50%; top: 50%; width: 120vmax; height: 120vmax; margin: -60vmax 0 0 -60vmax;
+  background:
+    repeating-conic-gradient(from 3deg, transparent 0deg 6.6deg, rgba(255, 255, 255, 0.36) 6.8deg, transparent 7.1deg 13deg),
+    repeating-conic-gradient(from 0deg, transparent 0deg 8.3deg, rgba(255, 255, 255, 0.24) 8.5deg, transparent 8.8deg 17deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 21vmax, rgba(0, 0, 0, 0.5) 32vmax, #000 52vmax);
+  mask-image: radial-gradient(circle, transparent 21vmax, rgba(0, 0, 0, 0.5) 32vmax, #000 52vmax);
+  will-change: transform, opacity;
+  animation: sprintLines 0.42s linear infinite;
+}
+@keyframes sprintLines {
+  0% { transform: scale(0.94) rotate(0deg); opacity: 0.35; }
+  30% { opacity: 1; }
+  100% { transform: scale(1.14) rotate(1.2deg); opacity: 0.35; }
+}
+
+/* local (re)spawn: cool glow from the edges */
+#spawnFx { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 40%, rgba(120, 210, 255, 0.55) 100%); }
+#spawnFx.show { animation: spawnFx 0.8s ease-out forwards; }
+@keyframes spawnFx { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+/* level-up: flash + ring(s) from the centre; red-gold and longer on the last weapon */
+#lvlFx { position: absolute; inset: 0; display: none; --lc: 255, 200, 90; }
+#lvlFx.final { --lc: 255, 120, 60; }
+#lvlFx.show { display: block; }
+#lvlFx .flash {
+  position: absolute; inset: 0; opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(var(--lc), 0.28) 0%, rgba(var(--lc), 0.08) 45%, rgba(var(--lc), 0.22) 100%);
+  animation: lvlFlash 0.55s ease-out forwards;
+}
+#lvlFx .ring {
+  position: absolute; left: 50%; top: 50%; width: 40vmin; height: 40vmin; margin: -20vmin 0 0 -20vmin; border-radius: 50%;
+  border: 4px solid rgba(var(--lc), 0.95); box-shadow: 0 0 18px rgba(var(--lc), 0.7), inset 0 0 18px rgba(var(--lc), 0.5);
+  opacity: 0; animation: lvlRing 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+}
+#lvlFx .r2 { display: none; }
+#lvlFx.final .r2 { display: block; animation-delay: 0.14s; border-width: 3px; }
+#lvlFx.final .flash { animation-duration: 0.9s; }
+#lvlFx.final .ring { animation-duration: 0.85s; }
+@keyframes lvlFlash { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes lvlRing { 0% { transform: scale(0.15); opacity: 1; } 70% { opacity: 0.6; } 100% { transform: scale(2.6); opacity: 0; } }
+
+/* level-up toast: weapon badge + punch */
+#toast .lvl-badge {
+  display: inline-grid; place-items: center; min-width: 38px; height: 38px; padding: 0 6px; margin-right: 10px; vertical-align: 3px;
+  border-radius: 10px; background: var(--accent); color: #1a1205; font-size: 22px; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+}
+#toast.final .lvl-badge { background: var(--accent2); color: #fff; }
+#toast.lvl { font-size: 34px; color: #fff3d6; }
+#toast.final { color: #ffd2c2; }
+#toast.lvl.show { animation: lvlPunch 0.45s cubic-bezier(0.2, 1.6, 0.4, 1); }
+#toast.final.show { animation-duration: 0.6s; }
+@keyframes lvlPunch { 0% { transform: translateX(-50%) translateY(-6px) scale(1.6); opacity: 0; } 40% { opacity: 1; } 100% { transform: translateX(-50%) translateY(-6px) scale(1); } }
+#weaponName.punch { animation: wnPunch 0.5s ease-out; transform-origin: right center; }
+@keyframes wnPunch { 0% { transform: scale(1.5); color: var(--accent); } 100% { transform: scale(1); } }
 
 #killfeed { position: absolute; right: 18px; top: 18px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
 .kf { background: rgba(0, 0, 0, 0.45); padding: 6px 10px; border-radius: 8px; font-size: 14px; display: flex; gap: 8px; align-items: center; animation: kfIn 0.18s ease-out; }

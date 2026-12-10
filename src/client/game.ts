@@ -100,6 +100,7 @@ export class Game {
   private moveParams: MoveParams = { ...DEFAULT_MOVE }; // with the match modifiers (low gravity, fast)
   private eyeDrop = 0; // smoothed crouch camera offset
   private sprintFov = 0; // smoothed sprint FOV bonus
+  private sprintPhase = 0; // camera sway phase while sprinting (DA)
   private jumpPressed = false;
   private meleePressed = false;
   private meleeUntil = 0; // quick knife attack in progress (no shooting)
@@ -386,6 +387,8 @@ export class Game {
     if (p.spectator) { a.hide(); return; }
     const smp = this.sample(a.samples, this.fr.renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
     if (f) this.putPose(f, id, smp.x, smp.y, smp.z, smp.yaw, smp.pitch, p.alive, p.moving, p.crouch, p.weapon);
+    // DA: running dust, death burst, spawn-in, level-up (fx derives speed / grounding itself)
+    this.fx.remote(id, smp.x, smp.y, smp.z, p.alive, p.level, p.level >= this.state.ladder.length - 1, this.fr.dt, this.moveParams.walkSpeed, !this.killcam);
     if (this.killcam) return;
     a.setWeapon(p.weapon);
     a.setLeader(this.state.leaderId === id);
@@ -614,6 +617,7 @@ export class Game {
     cb.onRemove("players", (_p: PlayerView, id: string) => {
       this.avatars.get(id)?.dispose();
       this.avatars.delete(id);
+      this.fx.forget(id);
     });
 
     room.onStateChange((state: any) => {
@@ -657,7 +661,7 @@ export class Game {
     });
     room.onMessage("damaged", (m: DamagedMsg) => {
       const ang = Math.atan2(m.fromX - this.body.x, m.fromZ - this.body.z) - this.yaw;
-      this.hud.damage(ang);
+      this.hud.damage(ang, m.dmg);
       this.sfx.hurt();
       this.recoilAccum += 0.02;
       this.pitch -= 0.02;
@@ -701,7 +705,7 @@ export class Game {
       const back = performance.now() - this.backstabAt < 1000 ? "Dans le dos ! · " : "";
       const nade = performance.now() - this.nadeBonusAt < 1000 ? " · Grenade rechargée" : "";
       this.levelToastAt = performance.now();
-      this.hud.toast(this.leaderBonus ? `Leader abattu ! ${name}` : name, back + sub + nade);
+      this.hud.levelUp(this.leaderBonus ? `Leader abattu ! ${name}` : name, back + sub + nade, m.level, m.level === last, !!WEAPONS[ladder[m.level]]?.melee);
       this.leaderBonus = false;
     });
     room.onMessage("progress", (m: ProgressMsg) => {
@@ -740,6 +744,7 @@ export class Game {
 
   private applySpawn(life: number, x: number, y: number, z: number, yaw: number) {
     if (life < this.life) return;
+    if (life > this.life) { this.hud.spawnIn(); this.fx.spawnIn(x, y, z); } // DA: spawn-in effect
     this.life = life;
     resetMoveState(this.body, x, y, z);
     this.eyeDrop = 0;
@@ -1139,6 +1144,13 @@ export class Game {
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
     this.camera.position.set(this.body.x, this.body.y + this.eyeHeight(), this.body.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
+    // DA sprint feel: edge streaks + light camera sway, off when aiming
+    const sprintK = this.hud.sprint(dt, alive && !aiming && this.body.sprinting && this.body.onGround && Math.hypot(this.body.vx, this.body.vz) > this.moveParams.walkSpeed);
+    if (sprintK > 0) {
+      this.sprintPhase += dt * 12;
+      this.camera.position.y += Math.abs(Math.sin(this.sprintPhase)) * 0.03 * sprintK;
+      this.camera.rotation.z = Math.sin(this.sprintPhase) * 0.007 * sprintK;
+    }
     if (!alive && this.deathAt && !me.spectator) {
       // death cam: sink and tilt
       const k = Math.min(1, (now - this.deathAt) / 500);
