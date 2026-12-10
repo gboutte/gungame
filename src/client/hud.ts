@@ -59,7 +59,8 @@ export class Hud {
     if (!w) return;
     const prog = killsPerWeapon > 1 && level < last ? ` (${progress}/${killsPerWeapon})` : "";
     this.el.weaponName.textContent = `${w.name} · ${level + 1}/${ladder.length}${prog}`;
-    this.el.crosshair.dataset.style = CROSSHAIR[w.id] ?? "rifle";
+    const auto = CROSSHAIR[w.id] ?? "rifle";
+    this.el.crosshair.dataset.style = auto === "knife" || !this.forcedCrosshair ? auto : this.forcedCrosshair;
     this.el.ladder.innerHTML = ladder.map((wi, i) => {
       const name = WEAPONS[wi]?.name ?? "?";
       const icon = WEAPONS[wi]?.melee ? "🔪" : String(i + 1);
@@ -83,6 +84,34 @@ export class Hud {
     if (!this.changed("ammo", key)) return;
     this.el.ammoText.textContent = mag === 0 ? "∞" : reloading ? "Rechargement…" : `${ammo} / ${mag}`;
     this.el.ammoText.classList.toggle("low", mag > 0 && !reloading && ammo <= Math.ceil(mag * 0.25));
+  }
+
+  private forcedCrosshair: string | null = null;
+
+  /** Player's crosshair: "auto" keeps the per-weapon style, otherwise one style for every gun (the knife keeps its own). */
+  setCrosshair(style: string, color: string, size: number) {
+    const map: Record<string, string> = { cross: "rifle", crossdot: "pistol", dot: "dot", circle: "shotgun" };
+    this.forcedCrosshair = map[style] ?? null;
+    const c = this.el.crosshair;
+    c.style.setProperty("--c", color);
+    c.style.setProperty("--ch-scale", String(size));
+    if (this.forcedCrosshair && c.dataset.style !== "knife") c.dataset.style = this.forcedCrosshair;
+    this.last.ladder = undefined; // re-apply the weapon style
+  }
+
+  /** Spectator help bar (HTML), or null to hide it. */
+  setSpectator(html: string | null) {
+    if (!this.changed("spec", html)) return;
+    $("specBar").innerHTML = html ?? "";
+    $("specBar").classList.toggle("hidden", !html);
+    this.el.hud.classList.toggle("spectating", !!html);
+  }
+
+  setKillcam(killer: string | null) {
+    if (!this.changed("kc", killer)) return;
+    $("killcam").classList.toggle("hidden", !killer);
+    this.el.hud.classList.toggle("killcam", !!killer);
+    if (killer) $("killcamName").textContent = killer;
   }
 
   /** secondsLeft = 0: grenade ready. */

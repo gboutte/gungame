@@ -4,6 +4,7 @@ import { DEFAULT_MOVE } from "../shared/movement";
 export class Player extends Schema {
   @type("string") name = "";
   @type("uint8") color = 0;
+  @type("boolean") spectator = false;
   @type("float32") x = 0;
   @type("float32") y = 0;
   @type("float32") z = 0;

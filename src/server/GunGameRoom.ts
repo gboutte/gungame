@@ -21,7 +21,7 @@ import {
 } from "../shared/movement";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
-  EndStat, WinMsg,
+  EndStat, WinMsg, SpectateMsg,
   SpawnMsg, CorrectMsg, MeleeMsg, CookMsg, NadeBonusMsg, ThrowMsg, NadeMsg, BoomMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg, FaaahMsg, FaaahReason,
 } from "../shared/protocol";
 
@@ -117,6 +117,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.startClock();
 
     this.onMessage("input", (client, msg: InputMsg) => this.handleInput(client, msg));
+    this.onMessage("spectate", (client, msg: SpectateMsg) => this.handleSpectate(client, msg));
     this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
     this.onMessage("melee", (client, msg: MeleeMsg) => this.handleMelee(client, msg));
     this.onMessage("cook", (client, msg: CookMsg) => this.handleCook(client, msg));
@@ -144,7 +145,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     p.color = color;
     // Late joiners start at the lowest level currently in play.
     let minLevel = Infinity;
-    this.state.players.forEach((o) => { if (!o.dummy) minLevel = Math.min(minLevel, o.level); });
+    this.state.players.forEach((o) => { if (!o.dummy && !o.spectator) minLevel = Math.min(minLevel, o.level); });
     if (!this.state.ownerId) this.state.ownerId = client.sessionId;
     this.setLevel(p, this.state.phase === "playing" && Number.isFinite(minLevel) ? minLevel : 0);
 
@@ -153,7 +154,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       lastInputAt: Date.now(), lastShotAt: 0, ammo: this.weaponOf(p).magSize,
       reloadUntil: 0, respawnAt: 0, protectedUntil: 0, lastDamageAt: 0, regenAcc: 0, stats: newStats(),
     });
-    this.spawn(client.sessionId);
+    if (options?.spectator) { p.spectator = true; p.alive = false; }
+    else this.spawn(client.sessionId);
   }
 
   onDrop(client: Client) {
@@ -223,7 +225,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.forEach((p, id) => {
       const r = this.rt.get(id);
       if (!r) return;
-      if (!p.alive && r.respawnAt && now >= r.respawnAt) this.spawn(id);
+      if (!p.alive && !p.spectator && r.respawnAt && now >= r.respawnAt) this.spawn(id);
       if (p.protected && now >= r.protectedUntil) p.protected = false;
       if (r.reloadUntil && now >= r.reloadUntil) r.reloadUntil = 0;
       if (this.cfg.regen && p.alive && p.hp < this.cfg.maxHp && now - r.lastDamageAt > REGEN_DELAY_MS) {
@@ -271,7 +273,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private endByTime() {
     let best: [string, Player] | null = null;
     this.state.players.forEach((p, id) => {
-      if (p.dummy) return;
+      if (p.dummy || p.spectator) return;
       if (!best) { best = [id, p]; return; }
       const b: Player = best[1];
       const better = p.level - b.level || p.progress - b.progress || p.kills - b.kills || b.deaths - p.deaths;
@@ -293,7 +295,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       if (r) { r.stats = newStats(); r.deathStreak = 0; r.missedShots = 0; r.cookAt = 0; }
       this.setLevel(p, 0);
       p.kills = 0; p.deaths = 0;
-      this.spawn(id);
+      if (!p.spectator) this.spawn(id);
     });
     this.broadcast("restart", {});
   }
@@ -342,7 +344,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private handleInput(client: Client, m: InputMsg) {
     const p = this.state.players.get(client.sessionId);
     const r = this.rt.get(client.sessionId);
-    if (!p || !r || !m || !p.alive || m.life !== p.life) return;
+    if (!p || !r || !m || !p.alive || p.spectator || m.life !== p.life) return;
     if (![m.x, m.y, m.z, m.yaw, m.pitch].every(isNum)) return;
 
     const now = Date.now();
@@ -575,7 +577,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         if (!me.alive) return;
         let i = 0;
         this.state.players.forEach((p, id) => {
-          if (id === client.sessionId) return;
+          if (id === client.sessionId || p.spectator) return;
           const spot = this.freeSpotNear(me, 3, i++ * 0.9);
           if (spot) this.spawn(id, spot);
         });
@@ -904,7 +906,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const stats: EndStat[] = [];
     this.state.players.forEach((p, id) => {
       const st = this.rt.get(id)?.stats;
-      if (!st || p.dummy) return;
+      if (!st || p.dummy || (p.spectator && !p.kills && !p.deaths)) return;
       let fav = -1;
       for (const [k, v] of Object.entries(st.byWeapon)) if (fav < 0 || v > (st.byWeapon[fav] ?? 0)) fav = Number(k);
       stats.push({
@@ -920,6 +922,34 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (loser) this.clock.setTimeout(() => { if (this.state.phase === "ended") this.faaah(loser, "last"); }, 1200);
   }
 
+  private handleSpectate(client: Client, m: SpectateMsg) {
+    const id = client.sessionId;
+    const p = this.state.players.get(id);
+    const r = this.rt.get(id);
+    if (!p || !r || !m || p.dummy) return;
+    if (m.on) {
+      if (p.spectator) return;
+      p.spectator = true;
+      p.alive = false;
+      p.protected = false;
+      r.respawnAt = 0;
+      return;
+    }
+    if (!p.spectator) return;
+    p.spectator = false;
+    // The room owner may appear right where the free camera is (debug).
+    let at: SpawnPoint | undefined;
+    const a = m.at;
+    if (id === this.state.ownerId && Array.isArray(a) && a.length === 4 && a.every(isNum)) {
+      const [x, y, z, yaw] = a;
+      if (Math.abs(x) < 31.5 && Math.abs(z) < 31.5) {
+        const gy = groundAt(x, z, y);
+        if (!insideGeometry(x, gy, z)) at = { x, y: gy, z, yaw };
+      }
+    }
+    if (this.state.phase === "playing") this.spawn(id, at);
+  }
+
   /** "Leader hunt": the single most advanced player (from the 2nd weapon on) is the leader. */
   private updateLeader() {
     if (!this.cfg.leaderHunt || this.state.phase !== "playing") { this.state.leaderId = ""; return; }
@@ -927,6 +957,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     let tie = false;
     const score = (p: Player) => p.level * 1000 + p.progress * 100 + Math.min(99, p.kills);
     this.state.players.forEach((p, id) => {
+      if (p.spectator) return;
       if (!best || score(p) > score(best[1])) { best = [id, p]; tie = false; }
       else if (score(p) === score(best[1])) tie = true;
     });

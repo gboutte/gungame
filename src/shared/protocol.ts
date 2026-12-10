@@ -6,6 +6,7 @@ export interface JoinOptions {
   roomName?: string;
   isPublic?: boolean;
   settings?: Partial<GameSettings>;
+  spectator?: boolean; // join as a spectator (free camera)
 }
 
 export interface RoomMetadata {
@@ -79,6 +80,10 @@ export interface MeleeMsg {
 export interface DamagedMsg { by: string; dmg: number; fromX: number; fromZ: number }
 
 /** server -> all */
+/** client -> server: become a spectator (free camera) or come back in the game.
+ *  `at` (room owner only): appear at this spot when coming back (debug). */
+export interface SpectateMsg { on: boolean; at?: [number, number, number, number] }
+
 export interface KillMsg {
   killer: string; victim: string; weapon: number; head: boolean; killerName: string; victimName: string;
   killerOnLast: boolean; // the killer just reached the last weapon

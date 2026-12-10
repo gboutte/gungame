@@ -2,6 +2,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import { ROOM_NAME, PLAYER_COLORS } from "../shared/constants";
 import type { JoinOptions } from "../shared/protocol";
 import { Game, type Settings } from "./game";
+import { ACTIONS, DEFAULT_BINDS, sanitizeBinds, keyLabel, type Action } from "./binds";
 import { Sfx } from "./audio";
 import { renderSettingsForm, readSettingsForm, setFeatures } from "./settingsForm";
 import { NO_FEATURES, type Features } from "../shared/features";
@@ -31,10 +32,27 @@ const inviteBox = $("inviteBox");
 // ------------------------------------------------------------------ settings
 
 const SETTINGS_KEY = "gungame.settings";
-const settings: Settings = { sens: 1, volume: 0.6, fov: 95, postfx: true, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+const DEFAULT_PREFS: Settings = {
+  sens: 1, volume: 0.6, fov: 95, aimSens: 1,
+  crosshair: "auto", crosshairColor: "#ffffff", crosshairSize: 1, killcam: true, postfx: true, binds: { ...DEFAULT_BINDS },
+};
+const settings: Settings = (() => {
+  let raw: Record<string, unknown> = {};
+  try { raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}"); } catch { /* reset */ }
+  const s = { ...DEFAULT_PREFS, ...raw } as Settings;
+  s.binds = sanitizeBinds(raw.binds);
+  if (!["auto", "cross", "crossdot", "dot", "circle"].includes(s.crosshair)) s.crosshair = "auto";
+  if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = "#ffffff";
+  return s;
+})();
 sfx.volume = settings.volume;
 
-type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+function saveSettings() {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  game?.applySettings(settings);
+}
+
+type NumKey = "sens" | "volume" | "fov" | "aimSens" | "crosshairSize";
 function bindSlider(id: string, valId: string, key: NumKey, fmt: (v: number) => string) {
   const s = $<HTMLInputElement>(id);
   const v = $(valId);
@@ -43,20 +61,74 @@ function bindSlider(id: string, valId: string, key: NumKey, fmt: (v: number) => 
   s.addEventListener("input", () => {
     settings[key] = Number(s.value);
     v.textContent = fmt(settings[key]);
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    game?.applySettings(settings);
+    saveSettings();
+    if (key === "crosshairSize") drawCrossPreview();
   });
 }
 bindSlider("sensSlider", "sensVal", "sens", (v) => v.toFixed(2));
+bindSlider("aimSensSlider", "aimSensVal", "aimSens", (v) => `x${v.toFixed(2)}`);
 bindSlider("volSlider", "volVal", "volume", (v) => `${Math.round(v * 100)}%`);
 bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
+bindSlider("chSizeSlider", "chSizeVal", "crosshairSize", (v) => `x${v.toFixed(1)}`);
+
+// crosshair style & colour
+const CH_COLORS = ["#ffffff", "#52ff7a", "#ffe14d", "#ff4fd8", "#4fe3ff", "#ff5a5f"];
+const PREVIEW_STYLE: Record<string, string> = { auto: "rifle", cross: "rifle", crossdot: "pistol", dot: "dot", circle: "shotgun" };
+function drawCrossPreview() {
+  document.querySelectorAll<HTMLButtonElement>("[data-ch]").forEach((b) => b.classList.toggle("on", b.dataset.ch === settings.crosshair));
+  document.querySelectorAll<HTMLButtonElement>("[data-chc]").forEach((b) => b.classList.toggle("on", b.dataset.chc === settings.crosshairColor));
+  const p = $("chPreview");
+  p.dataset.style = PREVIEW_STYLE[settings.crosshair] ?? "rifle";
+  p.style.setProperty("--c", settings.crosshairColor);
+  p.style.scale = String(1.6 * settings.crosshairSize);
+}
+$("chColors").innerHTML = CH_COLORS.map((c) => `<button type="button" data-chc="${c}" style="--c:${c}" aria-label="Couleur ${c}"></button>`).join("");
+document.querySelectorAll<HTMLButtonElement>("[data-ch]").forEach((b) => b.addEventListener("click", () => {
+  settings.crosshair = b.dataset.ch as Settings["crosshair"];
+  saveSettings(); drawCrossPreview();
+}));
+$("chColors").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-chc]");
+  if (!b) return;
+  settings.crosshairColor = b.dataset.chc!;
+  saveSettings(); drawCrossPreview();
+});
+drawCrossPreview();
+
+const killcamToggle = $<HTMLInputElement>("killcamToggle");
+killcamToggle.checked = settings.killcam;
+killcamToggle.addEventListener("change", () => { settings.killcam = killcamToggle.checked; saveSettings(); });
+
+// key bindings
+let rebinding: Action | null = null;
+function renderBinds() {
+  $("bindList").innerHTML = ACTIONS.map((a) => {
+    const dup = ACTIONS.some((o) => o.id !== a.id && o.id !== "spectate" && a.id !== "spectate" && settings.binds[o.id] === settings.binds[a.id]);
+    return `<div class="bind-row"><span>${a.label}</span><button type="button" class="btn key${rebinding === a.id ? " wait" : ""}${dup ? " dup" : ""}" data-bind="${a.id}">${rebinding === a.id ? "Appuie sur une touche…" : `<kbd>${keyLabel(settings.binds[a.id])}</kbd>`}</button></div>`;
+  }).join("");
+}
+$("bindList").addEventListener("click", (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-bind]");
+  if (!b) return;
+  rebinding = b.dataset.bind as Action;
+  renderBinds();
+});
+document.addEventListener("keydown", (e) => {
+  if (!rebinding) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.code !== "Escape" && !/^F\d+$/.test(e.code) && e.code !== "Tab") settings.binds[rebinding] = e.code;
+  rebinding = null;
+  saveSettings();
+  renderBinds();
+}, true);
+$("resetBinds").addEventListener("click", () => { settings.binds = { ...DEFAULT_BINDS }; rebinding = null; saveSettings(); renderBinds(); });
+renderBinds();
+setTimeout(renderBinds, 500); // the keyboard layout map arrives asynchronously
+
 const postfxToggle = $<HTMLInputElement>("postfxToggle");
 postfxToggle.checked = settings.postfx;
-postfxToggle.addEventListener("change", () => {
-  settings.postfx = postfxToggle.checked;
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-  game?.applySettings(settings);
-});
+postfxToggle.addEventListener("change", () => { settings.postfx = postfxToggle.checked; saveSettings(); });
 
 // --------------------------------------------------------------------- lobby
 
@@ -224,7 +296,12 @@ async function refreshRooms() {
       btn.textContent = r.clients >= r.maxClients ? "Pleine" : "Rejoindre";
       btn.disabled = r.clients >= r.maxClients;
       btn.onclick = () => join(() => client.joinById(r.roomId, { name: playerName()! } satisfies JoinOptions), btn);
-      li.append(info, count, btn);
+      const watch = document.createElement("button");
+      watch.className = "btn ghost";
+      watch.textContent = "Regarder";
+      watch.title = "Rejoindre en spectateur (caméra libre)";
+      watch.onclick = () => join(() => client.joinById(r.roomId, { name: playerName()!, spectator: true } satisfies JoinOptions), watch);
+      li.append(info, count, watch, btn);
       return li;
     }));
   } catch {
@@ -268,6 +345,13 @@ $("quickBtn").addEventListener("click", async (e) => {
   const best = publicRooms.filter((r) => r.clients < r.maxClients).sort((a, b) => b.clients - a.clients)[0];
   if (best) join(() => client.joinById(best.roomId, { name: playerName()! } satisfies JoinOptions), btn);
   else createRoom(btn, { isPublic: true, settings: PRESETS[0].settings });
+});
+
+$("watchInviteBtn").addEventListener("click", (e) => {
+  const name = playerName();
+  if (!name || !inviteId) return;
+  const id = inviteId;
+  join(() => client.joinById(id, { name, spectator: true } satisfies JoinOptions), e.currentTarget as HTMLElement);
 });
 
 $("joinInviteBtn").addEventListener("click", (e) => {
@@ -365,6 +449,7 @@ function renderPause() {
   const st = room.state as { name?: string };
   $("pauseRoom").textContent = `${st.name || "Partie"} · ${players.filter((p) => !p.dummy).length} joueur${players.filter((p) => !p.dummy).length > 1 ? "s" : ""}`;
   $("ownerBtn").classList.toggle("hidden", !game.isOwner);
+  $("specBtn").textContent = game.isSpectator ? "Revenir en jeu" : "Passer spectateur";
   const list = $("pausePlayers");
   list.replaceChildren(...players.map((p) => {
     const li = document.createElement("li");
@@ -422,6 +507,12 @@ document.querySelectorAll<HTMLButtonElement>(".tabs button").forEach((b) => b.ad
 }));
 
 $("ownerBtn").addEventListener("click", () => game?.openOwnerMenu());
+$("specBtn").addEventListener("click", async () => {
+  if (!game) return;
+  if (game.isSpectator) game.leaveSpectator();
+  else game.enterSpectator();
+  await resume();
+});
 
 function disarmQuit() {
   clearTimeout(quitArmed);
