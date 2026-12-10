@@ -3,7 +3,8 @@ import { ROOM_NAME, PLAYER_COLORS } from "../shared/constants";
 import type { JoinOptions } from "../shared/protocol";
 import { Game, type Settings } from "./game";
 import { Sfx } from "./audio";
-import { renderSettingsForm, readSettingsForm } from "./settingsForm";
+import { renderSettingsForm, readSettingsForm, setFeatures } from "./settingsForm";
+import { NO_FEATURES, type Features } from "../shared/features";
 import { sanitizeSettings, type GameSettings } from "../shared/settings";
 import { PRESETS, mountPresetPicker } from "./presets";
 import { loadHistory, clearHistory } from "./history";
@@ -30,10 +31,11 @@ const inviteBox = $("inviteBox");
 // ------------------------------------------------------------------ settings
 
 const SETTINGS_KEY = "gungame.settings";
-const settings: Settings = { sens: 1, volume: 0.6, fov: 95, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
+const settings: Settings = { sens: 1, volume: 0.6, fov: 95, postfx: true, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}") };
 sfx.volume = settings.volume;
 
-function bindSlider(id: string, valId: string, key: keyof Settings, fmt: (v: number) => string) {
+type NumKey = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+function bindSlider(id: string, valId: string, key: NumKey, fmt: (v: number) => string) {
   const s = $<HTMLInputElement>(id);
   const v = $(valId);
   s.value = String(settings[key]);
@@ -48,6 +50,13 @@ function bindSlider(id: string, valId: string, key: keyof Settings, fmt: (v: num
 bindSlider("sensSlider", "sensVal", "sens", (v) => v.toFixed(2));
 bindSlider("volSlider", "volVal", "volume", (v) => `${Math.round(v * 100)}%`);
 bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
+const postfxToggle = $<HTMLInputElement>("postfxToggle");
+postfxToggle.checked = settings.postfx;
+postfxToggle.addEventListener("change", () => {
+  settings.postfx = postfxToggle.checked;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  game?.applySettings(settings);
+});
 
 // --------------------------------------------------------------------- lobby
 
@@ -112,6 +121,18 @@ $("historyList").addEventListener("click", (e) => {
   $("createCard").classList.add("pulse");
 });
 $("clearHistory").addEventListener("click", () => { clearHistory(); renderHistory(); });
+// Feature flags: re-render once known, to show the options they unlock.
+fetch("/api/features")
+  .then((r) => r.json())
+  .then((f: Partial<Features>) => {
+    const next = { ...NO_FEATURES, ...f };
+    setFeatures(next);
+    if (Object.values(next).some(Boolean)) {
+      setMatchSettings(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+      picker.refresh();
+    }
+  })
+  .catch(() => { /* no flags */ });
 
 let isPublic = localStorage.getItem("gungame.public") !== "0";
 const visButtons = document.querySelectorAll<HTMLButtonElement>("[data-vis]");
