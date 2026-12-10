@@ -364,7 +364,10 @@ export class Game {
       if (blood || wall && wall.dist <= dist + 1e-3) this.fx.impact(end, blood ? null : wall!.normal, blood);
     }
 
-    if (!w.melee) this.fx.muzzleFlash(muzzle, 0.12, 1);
+    if (!w.melee) {
+      this.fx.muzzleFlash(muzzle, 0.12, 1, fwd);
+      if (!w.id.includes("revolver") && w.id !== "shotgun") this.fx.casing(muzzle.subtract(fwd.scale(0.3)).addInPlace(right.scale(0.03)).addInPlaceFromFloats(0, -0.02, 0), right);
+    }
     this.sfx.shot(w);
     this.vm.fire(w.recoil);
     // recoil: kick the view up; it recovers over time
@@ -415,7 +418,9 @@ export class Game {
       a.setWeapon(m.w);
       a.fired();
       from = a.muzzle.getAbsolutePosition().clone();
-      if (!w.melee) this.fx.muzzleFlash(from, 0.25);
+      const e0 = m.e[0];
+      const dir = e0 ? new Vector3(e0[0] - from.x, e0[1] - from.y, e0[2] - from.z).normalize() : undefined;
+      if (!w.melee) this.fx.muzzleFlash(from, 0.3, 0, dir);
     }
     m.e.forEach((e, i) => {
       const end = new Vector3(e[0], e[1], e[2]);

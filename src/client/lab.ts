@@ -17,6 +17,7 @@ import { WEAPONS } from "../shared/weapons";
 import { buildWeaponMesh, modelStyle } from "./models";
 import { ViewModel } from "./viewmodel";
 import { Avatar } from "./avatar";
+import { Fx } from "./fx";
 import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP } from "../shared/constants";
 
 const canvas = document.getElementById("c") as HTMLCanvasElement;
@@ -131,10 +132,38 @@ if (params.has("chars")) {
   vm.setWeapon(Math.max(0, WEAPONS.findIndex((w) => w.id === fps)));
   let aim = params.has("aim");
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-  canvas.addEventListener("pointerdown", (e) => { if (e.button === 2) aim = true; else vm.fire(WEAPONS[vm.level].recoil); });
+  canvas.addEventListener("pointerdown", (e) => { if (e.button === 2) aim = true; });
   canvas.addEventListener("pointerup", (e) => { if (e.button === 2) aim = false; });
   addEventListener("keydown", (e) => { if (e.key === "r") vm.startReload(WEAPONS[vm.level].reloadMs); });
-  engine.runRenderLoop(() => { vm.update(engine.getDeltaTime() / 1000, false, true, aim, false); scene.render(); });
+  const fx = new Fx(scene);
+  const auto = params.has("auto");
+  let t = 0;
+  const shoot = () => {
+    const w = WEAPONS[vm.level];
+    if (!params.has("still")) vm.fire(w.recoil);
+    const fwd = new Vector3(0, 0, 1);
+    const muzzle = vm.muzzleWorld();
+    fx.muzzleFlash(muzzle, 0.12, 1, fwd);
+    fx.casing(muzzle.subtract(fwd.scale(0.3)).addInPlace(new Vector3(0.03, -0.02, 0)), new Vector3(1, 0, 0));
+    const end = new Vector3((Math.random() - 0.5) * 3, 1.2 + Math.random() * 1.2, 7.75);
+    fx.tracer(muzzle, end);
+    fx.impact(end, [0, 0, -1], false);
+  };
+  canvas.addEventListener("pointerdown", (e) => { if (e.button === 0) shoot(); });
+  setTimeout(() => {
+    const out = scene.meshes.filter((m) => m.name === "pi" && m.isVisible && (m as unknown as { sourceMesh: { name: string } }).sourceMesh.name === "casing")
+      .map((m) => [m.position.asArray().map((v) => +v.toFixed(2)), m.scaling.x.toFixed(2)]);
+    const pre = document.createElement("pre"); pre.id = "dbg"; pre.textContent = JSON.stringify({ muzzle: vm.muzzleWorld().asArray().map((v) => +v.toFixed(2)), out }); document.body.append(pre);
+  }, 1500);
+  engine.runRenderLoop(() => {
+    const dt = engine.getDeltaTime() / 1000;
+    t += dt;
+    if (auto && t > 0.09) { t = 0; shoot(); }
+    if (params.has("still")) { shoot(); fx.update(0.012); vm.update(0.012, false, true, aim, false); scene.render(); return; }
+    vm.update(dt, false, true, aim, false);
+    fx.update(dt);
+    scene.render();
+  });
 } else {
   // side view grid: row 1 = old box models, row 2 = asset models
   const cam = new ArcRotateCamera("cam", -Math.PI / 2, Math.PI / 2.1, 7, new Vector3(0, 0, 0), scene);
