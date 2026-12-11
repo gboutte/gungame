@@ -2,7 +2,7 @@
 // used in the lobby ("Créer une partie") and in the F2 menu.
 import { DEFAULT_SETTINGS, settingsSummary, type GameSettings } from "../shared/settings";
 import { loadPresets, savePreset, deletePreset } from "./history";
-import { MAP_LIST, getMap } from "../shared/map";
+import { MAP_LIST, MAP_RANDOM, getMap } from "../shared/map";
 
 export interface Preset { id: string; label: string; desc: string; settings: GameSettings }
 
@@ -48,12 +48,15 @@ function allPresets(): (Preset & { mine?: boolean })[] {
   ];
 }
 
+/** The "Aléatoire" map chip, after the real maps. */
+const RANDOM_MAP = { id: MAP_RANDOM, name: "Aléatoire", desc: "Une carte différente à chaque partie, tirée au sort." };
+
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /**
  * Chips for every preset (built-in, then the player's own with a delete cross), "Perso", and a
  * "save these settings" inline form. `get`/`set` read and write the settings form it drives.
- * `maps`: also a row of map chips (lobby only: the map is fixed for the life of a room).
+ * `maps`: also a row of map chips, with "Aléatoire" (another map for each match).
  */
 export function mountPresetPicker(root: HTMLElement, opts: {
   get: () => GameSettings;
@@ -64,9 +67,9 @@ export function mountPresetPicker(root: HTMLElement, opts: {
   root.classList.add("preset-picker");
   const render = () => {
     const cur = opts.get();
-    const map = getMap(cur.map);
+    const map = cur.map === MAP_RANDOM ? RANDOM_MAP : getMap(cur.map);
     const maps = opts.maps
-      ? `<div class="muted small" style="margin:0 0 4px">Carte</div><div class="chips maps" style="margin-bottom:6px">${MAP_LIST.map((m) =>
+      ? `<div class="muted small" style="margin:0 0 4px">Carte</div><div class="chips maps" style="margin-bottom:6px">${[...MAP_LIST, RANDOM_MAP].map((m) =>
           `<button type="button" data-map="${esc(m.id)}" class="${m.id === map.id ? "on" : ""}" title="${esc(m.desc)}">${esc(m.name)}</button>`).join("")}</div>
         <p class="muted small pdesc" style="margin:0 0 12px">${esc(map.desc)}</p><div class="muted small" style="margin:0 0 4px">Règles</div>`
       : "";

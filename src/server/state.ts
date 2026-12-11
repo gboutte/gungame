@@ -80,4 +80,7 @@ export class GameState extends Schema {
   @type(DevSettings) dev = new DevSettings();
   @type(MoveSettings) move = new MoveSettings();
   @type({ map: Player }) players = new MapSchema<Player>();
+  @type("string") mapId = ""; // map in play (settings.map, or the one drawn for this match when it is "random")
+  @type("uint8") mapSeq = 0; // counts the map changes of the room: the client derives the ambiance from it
+  @type("string") nextMapId = ""; // "random" map, end screen only: the map of the next match, so that the clients build it ahead
 }

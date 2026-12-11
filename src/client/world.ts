@@ -7,6 +7,7 @@ import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder"
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
+import { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder";
 import { CreatePlane } from "@babylonjs/core/Meshes/Builders/planeBuilder";
 import { CreateDisc } from "@babylonjs/core/Meshes/Builders/discBuilder";
@@ -31,13 +32,67 @@ export function paint(mesh: Mesh, hex: string, jitter = 0) {
   mesh.setVerticesData(VertexBuffer.ColorKind, colors);
 }
 
+export interface World {
+  arena: Mesh; scenery: Mesh;
+  /** Shows or hides the whole world (a world built ahead stays hidden until its match starts). */
+  setEnabled(on: boolean): void;
+  dispose(): void;
+}
+
 /** `dressing`: the dressing module (props.ts `loadDecor`, lazy chunk); without it the map is bare. */
-export function buildWorld(
-  scene: Scene, amb: Ambiance = AMBIANCES.day, map: MapDef = getMap(undefined), dressing?: Decor,
-): { arena: Mesh; scenery: Mesh } {
+export function buildWorld(scene: Scene, amb: Ambiance = AMBIANCES.day, map: MapDef = getMap(undefined), dressing?: Decor): World {
+  const steps = buildWorldSteps(scene, amb, map, dressing);
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/**
+ * The same build cut in small steps, for a world built ahead over several frames (next map of a
+ * "random map" room, during the end screen). `hidden`: nothing of it is ever drawn, neither the
+ * pieces between two steps nor the finished world, until `setEnabled(true)`.
+ */
+export function* buildWorldSteps(
+  scene: Scene, amb: Ambiance = AMBIANCES.day, map: MapDef = getMap(undefined), dressing?: Decor, hidden = false,
+): Generator<void, World, void> {
+  // The thousands of pieces are only read back by the merge: while they are made, the engine hands out
+  // buffers that hold no GPU resource (creating and deleting real ones was most of the build time).
+  const engine = scene.getEngine();
+  const st = { pieces: true };
+  const steps = worldSteps(scene, amb, map, dressing, hidden, st);
+  for (;;) {
+    const real = st.pieces ? { v: engine.createVertexBuffer, i: engine.createIndexBuffer } : null;
+    if (real) engine.createVertexBuffer = engine.createIndexBuffer = cpuBuffer;
+    let r: IteratorResult<void, World>;
+    try { r = steps.next(); } finally {
+      if (real) { engine.createVertexBuffer = real.v; engine.createIndexBuffer = real.i; }
+    }
+    if (r.done) return r.value;
+    yield;
+  }
+}
+
+/** Stands for a vertex / index buffer of a piece that is never drawn: its data stays on the CPU side. */
+function cpuBuffer(): DataBuffer {
+  const b = new DataBuffer();
+  b.references = 1;
+  return b;
+}
+
+function* worldSteps(
+  scene: Scene, amb: Ambiance, map: MapDef, dressing: Decor | undefined, hidden: boolean, st: { pieces: boolean },
+): Generator<void, World, void> {
   const parts: Mesh[] = [];
   const decor: Mesh[] = [];
   const theme = map.scenery;
+  let hp = 0, hd = 0;
+  /** Hidden build: the pieces made since the last call must not be drawn while they wait for the merge. */
+  const hide = () => {
+    if (!hidden) return;
+    for (; hp < parts.length; hp++) parts[hp].setEnabled(false);
+    for (; hd < decor.length; hd++) decor[hd].setEnabled(false);
+  };
 
   // Floor as slabs with dark joints (visual only, the physics floor is one box).
   const { tile } = map.floor;
@@ -55,6 +110,8 @@ export function buildWorld(
       paint(m, map.floor.color(x + w / 2, z + d / 2, odd), 0.04);
       parts.push(m);
     }
+    hide();
+    yield;
   }
 
   const add: Add = (x, y, z, w, h, d, hex, rotY = 0, rotZ = 0) => {
@@ -79,9 +136,13 @@ export function buildWorld(
       paint(cap, shade(b.color, theme === "desert" ? 0.86 : 0.72));
       parts.push(cap);
     }
+    hide();
+    yield;
   }
 
   dressing?.dress(scene, map, parts, add);
+  hide();
+  yield;
 
   // Scenery outside the walls.
   const rand = mulberry32(7);
@@ -95,31 +156,54 @@ export function buildWorld(
     for (let i = 0; i < c.length; i += 4) { c[i] *= land.r; c[i + 1] *= land.g; c[i + 2] *= land.b; }
     d.setVerticesData(VertexBuffer.ColorKind, c);
   }
+  hide();
+  st.pieces = false; // from here on, what is made is drawn: real buffers
+  yield;
 
   const mat = new StandardMaterial("worldMat", scene);
   mat.specularColor = new Color3(0.04, 0.04, 0.04);
   mat.diffuseColor = new Color3(1, 1, 1);
   mat.freeze();
-  const merge = (list: Mesh[], name: string) => {
-    const m = Mesh.MergeMeshes(list, true, true, undefined, false, false)!;
+  // The pieces are freed after the merge, a few per step: thousands of them at once is the long part.
+  const merge = function* (list: Mesh[], name: string): Generator<void, Mesh, void> {
+    const m = Mesh.MergeMeshes(list, false, true, undefined, false, false)!;
     m.name = name;
     m.material = mat;
     m.isPickable = false;
     m.freezeWorldMatrix();
     m.doNotSyncBoundingInfo = true;
+    if (hidden) m.setEnabled(false);
+    yield;
+    for (let i = 0; i < list.length; i++) {
+      list[i].dispose();
+      if (i % 16 === 15) yield;
+    }
+    list.length = 0;
     return m;
   };
-  const arena = merge(parts, "arena");
+  const arena = yield* merge(parts, "arena");
   arena.receiveShadows = true;
-  const scenery = merge(decor, "scenery");
+  const scenery = yield* merge(decor, "scenery");
 
-  buildSky(scene, amb);
+  // everything made here, for `dispose` (the map changes between two matches)
+  const owned: Mesh[] = [arena, scenery, buildSky(scene, amb)];
+  if (hidden) owned[2].setEnabled(false);
+  yield;
   if (amb.lamps && map.lamps.length) {
     // sodium orange on the docks, warm tungsten elsewhere
-    buildLamps(scene, mat, map.lamps, theme === "harbor" ? new Color3(1, 0.62, 0.3) : new Color3(1, 0.72, 0.38));
+    const lamps = buildLamps(scene, mat, map.lamps, theme === "harbor" ? new Color3(1, 0.62, 0.3) : new Color3(1, 0.72, 0.38));
+    if (hidden) for (const m of lamps) m.setEnabled(false);
+    owned.push(...lamps);
   }
 
-  return { arena, scenery };
+  /** Frees the meshes, materials and textures of this world. Compiled shaders stay cached for the next one. */
+  const dispose = () => {
+    const mats = new Set(owned.map((m) => m.material));
+    for (const m of owned) m.dispose();
+    for (const m of mats) m?.dispose(false, true);
+  };
+  const setEnabled = (on: boolean) => { for (const m of owned) m.setEnabled(on); };
+  return { arena, scenery, setEnabled, dispose };
 }
 
 /** Kinds that get the dark top cap. */
@@ -317,7 +401,7 @@ function palm(scene: Scene, deco: Deco, x: number, z: number, s: number, rand: (
 
 // ------------------------------------------------------------------------- sky
 // One unlit mesh: a vertex-coloured gradient dome + the sun/moon disc (+ stars at night).
-function buildSky(scene: Scene, amb: Ambiance) {
+function buildSky(scene: Scene, amb: Ambiance): Mesh {
   const R = 320;
   const parts: Mesh[] = [];
   const dome = CreateSphere("sky", { diameter: R * 2, segments: 16, sideOrientation: Mesh.BACKSIDE }, scene);
@@ -365,12 +449,13 @@ function buildSky(scene: Scene, amb: Ambiance) {
   sky.isPickable = false;
   sky.applyFog = false;
   sky.freezeWorldMatrix();
+  return sky;
 }
 
 // ---------------------------------------------------------------------- lamps
 // Night only. Wall lamps placed by the map, all baked: the fixtures are one mesh with the lit world
 // material, the light itself is additive quads (bulb glow, wall wash, floor pool) merged into one mesh.
-function buildLamps(scene: Scene, worldMat: StandardMaterial, lamps: readonly LampDef[], warm: Color3) {
+function buildLamps(scene: Scene, worldMat: StandardMaterial, lamps: readonly LampDef[], warm: Color3): Mesh[] {
   const fixtures: Mesh[] = [];
   const light: Mesh[] = [];
   const quad = (w: number, h: number, at: Vector3, normal: Vector3, k: number) => {
@@ -443,6 +528,7 @@ function buildLamps(scene: Scene, worldMat: StandardMaterial, lamps: readonly La
   glow.material = m;
   glow.isPickable = false;
   glow.freezeWorldMatrix();
+  return [fx, glow];
 }
 
 // ------------------------------------------------------------------- box details

@@ -118,6 +118,7 @@ export class DevMenu {
       const picker = mountPresetPicker(this.settingsBox.querySelector<HTMLElement>(".dm-presets")!, {
         get: () => readSettingsForm(form),
         set: (s) => { form.innerHTML = renderSettingsForm(s); },
+        maps: true,
       });
       form.addEventListener("change", () => picker.refresh());
     }

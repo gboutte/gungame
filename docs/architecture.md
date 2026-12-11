@@ -78,6 +78,16 @@ partagé). Voir `docs/perf-guidelines.md`.
 
 - **La carte** (`shared/map.ts`) sert à la fois au rendu, aux collisions et aux rayons du serveur. Changer
   une boîte change le gameplay : à valider avec Greg.
+- **Carte en jeu ≠ réglage.** `settings.map` peut valoir `MAP_RANDOM` (« Aléatoire ») ; la carte réellement
+  jouée est `state.mapId`, posée par `GunGameRoom.useMap` (seul endroit qui la change : à la création, au
+  début d'une partie en mode aléatoire, ou quand F2 change la carte). `state.mapSeq` compte ces changements.
+  Le serveur lit `this.map`, le client `state.mapId` (`Game.syncMap` : physique partagée, monde reconstruit,
+  podium replacé, ambiance retirée). Ne jamais déduire la carte de `cfg.map`. Test : `scripts/test-random-map.ts`.
+  En mode aléatoire, la carte suivante est tirée dès la fin de la partie (`state.nextMapId`, vide le reste du
+  temps) : le client construit son monde caché pendant l'écran de fin, quelques millisecondes par image
+  (`Game.prebuild`, `buildWorldSteps`), et la relance ne fait qu'échanger les deux mondes. Un changement de
+  carte sans écran de fin (F2) reconstruit sur place. Les pièces d'un monde (boîtes avant fusion) n'ont pas de
+  tampons GPU : ne jamais les afficher.
 - **Les hitboxes** (`BODY_*`, `HEAD_*`, `CROUCH_DROP`) sont fixes ; un modèle de personnage s'y ajuste.
 - **`life`** : compteur de réapparitions. Tout message du client le porte, et le serveur ignore ceux d'une
   vie précédente.
