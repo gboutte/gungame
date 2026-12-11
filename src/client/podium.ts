@@ -21,7 +21,7 @@ import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import type { Observer } from "@babylonjs/core/Misc/observable";
-import { GUN_SIZE, preloadCharacters } from "./avatar";
+import { GUN_SIZE, characterKits, kindOf } from "./avatar";
 import { buildWeaponMesh } from "./models";
 import { PLAYER_COLORS, HEAD_TOP } from "../shared/constants";
 
@@ -52,9 +52,23 @@ const CONFETTI_COLORS = [...PLAYER_COLORS, "#ffffff", "#ffd34d"];
 interface PbrLike extends Material { albedoColor: Color3 }
 const isPbr = (m: Material): m is PbrLike => "albedoColor" in m;
 
+/** One outfit of a slot, built once; the slot shows the one its player wears in game. */
+interface Rig {
+  model: TransformNode;
+  baseY: number;
+  mat: Material | null;
+  anims: Map<string, AnimationGroup>;
+  hand: TransformNode | null;
+  upperArm: TransformNode | null;
+  lowerArm: TransformNode | null;
+}
+
 interface Slot {
   root: TransformNode;
+  rigs: Rig[];
+  // the rig in use (copied from `rigs` when the slot is dressed)
   model: TransformNode | null;
+  baseY: number;
   mat: Material | null; // this slot's own copy of the tinted material
   anims: Map<string, AnimationGroup>;
   hand: TransformNode | null;
@@ -94,7 +108,6 @@ export class Podium {
   private entries: PodiumEntry[] = [];
   private t = 0;
   private afterAnim: Observer<Scene> | null = null;
-  private fit: { scale: number; minY: number } | null = null;
   private disposed = false;
 
   // confetti (pooled)
@@ -181,7 +194,7 @@ export class Podium {
       tag.position.y = HEAD_TOP + (i === 0 ? 0.62 : 0.4);
       tag.billboardMode = Mesh.BILLBOARDMODE_ALL;
       tag.isPickable = false;
-      this.slots.push({ root, model: null, mat: null, anims: new Map(), hand: null, upperArm: null, lowerArm: null, weapon: null, tag, on: false });
+      this.slots.push({ root, rigs: [], model: null, baseY: 0, mat: null, anims: new Map(), hand: null, upperArm: null, lowerArm: null, weapon: null, tag, on: false });
     });
 
     // --- confetti: thin instances of one quad, matrices rewritten in place every frame
@@ -206,37 +219,37 @@ export class Podium {
 
     this.root.setEnabled(false);
     this.confetti.setEnabled(false);
-    preloadCharacters(scene).then((c) => { if (!this.disposed && !scene.isDisposed) this.buildSoldiers(c); });
+    characterKits(scene).then((ks) => { if (!this.disposed && !scene.isDisposed) ks.forEach((k) => this.buildSoldiers(k)); });
   }
 
-  /** Three soldiers instantiated from the shared character asset, hidden until the end of a match. */
-  private buildSoldiers(c: AssetContainer) {
-    const main = c.materials.find((m) => m.name === "Character_Main");
+  /** One outfit for each of the three slots, instantiated from the shared character asset, hidden
+   * until the end of a match. Called once per outfit, in `kindOf` order. */
+  private buildSoldiers(k: { c: AssetContainer; main: string; scale: number; minY: number }) {
+    const main = k.c.materials.find((m) => m.name === k.main);
     this.slots.forEach((s, i) => {
-      const inst = c.instantiateModelsToScene((n) => `pod${i}_${n}`, false, { doNotInstantiate: true });
+      const tag = `pod${i}k${s.rigs.length}_`;
+      const inst = k.c.instantiateModelsToScene((n) => tag + n, false, { doNotInstantiate: true });
       const model = new TransformNode("podiumModel", this.scene);
       for (const n of inst.rootNodes) n.parent = model;
-      if (!this.fit) { // same fit as the in-game avatars: head at the hitbox top, feet on the ground
-        model.computeWorldMatrix(true);
-        for (const n of model.getDescendants(false)) (n as TransformNode).computeWorldMatrix?.(true);
-        const { min, max } = model.getHierarchyBoundingVectors(true);
-        this.fit = { scale: (HEAD_TOP - 0.02) / (max.y - min.y), minY: min.y };
-      }
-      model.scaling.setAll(this.fit.scale);
-      model.position.y = -this.fit.minY * this.fit.scale;
+      model.scaling.setAll(k.scale); // same fit as the in-game avatars
+      const baseY = -k.minY * k.scale;
+      model.position.y = baseY;
       model.parent = s.root;
-      s.model = model;
-      s.mat = main ? main.clone("podiumTint" + i) : null;
+      const mat = main ? main.clone(tag + "tint") : null;
       for (const m of model.getChildMeshes(false) as AbstractMesh[]) {
         m.isPickable = false;
-        if (s.mat && m.material === main) m.material = s.mat;
+        if (mat && m.material === main) m.material = mat;
         this.shadows?.addShadowCaster(m, false);
       }
-      for (const g of inst.animationGroups) { g.stop(); s.anims.set(g.name.replace(`pod${i}_`, ""), g); }
+      const anims = new Map<string, AnimationGroup>();
+      for (const g of inst.animationGroups) { g.stop(); anims.set(g.name.replace(tag, ""), g); }
       const nodes = model.getChildTransformNodes(false);
-      s.hand = nodes.find((n) => n.name.endsWith("Index1.R")) ?? null;
-      s.upperArm = nodes.find((n) => n.name.endsWith("UpperArm.R")) ?? null;
-      s.lowerArm = nodes.find((n) => n.name.endsWith("LowerArm.R")) ?? null;
+      s.rigs.push({
+        model, baseY, mat, anims,
+        hand: nodes.find((n) => n.name.endsWith("Index1.R")) ?? null,
+        upperArm: nodes.find((n) => n.name.endsWith("UpperArm.R")) ?? null,
+        lowerArm: nodes.find((n) => n.name.endsWith("LowerArm.R")) ?? null,
+      });
       model.setEnabled(false);
     });
     if (this.active) this.apply();
@@ -294,7 +307,12 @@ export class Podium {
       const e = this.entries[i];
       s.on = !!e;
       s.tag.setEnabled(s.on);
-      s.model?.setEnabled(s.on);
+      // the outfit this player wears in game (once it has loaded)
+      const rig = e ? s.rigs[kindOf(e.color)] : undefined;
+      for (const r of s.rigs) { r.model.setEnabled(r === rig); if (r !== rig) for (const g of r.anims.values()) g.stop(); }
+      s.model = rig?.model ?? null; s.baseY = rig?.baseY ?? 0; s.mat = rig?.mat ?? null;
+      s.anims = rig?.anims ?? new Map(); s.hand = rig?.hand ?? null;
+      s.upperArm = rig?.upperArm ?? null; s.lowerArm = rig?.lowerArm ?? null;
       if (s.weapon) { this.shadows?.removeShadowCaster(s.weapon); s.weapon.dispose(); s.weapon = null; }
       if (!e) return;
       const hex = PLAYER_COLORS[e.color % PLAYER_COLORS.length];
@@ -328,7 +346,7 @@ export class Podium {
         // winner: gun held up, pumping it, with a small hop
         const beat = Math.sin(this.t * 7);
         const hop = Math.max(0, Math.sin(this.t * 7 + 0.6));
-        s.model.position.y = -this.fit!.minY * this.fit!.scale + hop * 0.1;
+        s.model.position.y = s.baseY + hop * 0.1;
         if (s.upperArm) {
           s.upperArm.rotationQuaternion ??= Quaternion.FromEulerVector(s.upperArm.rotation);
           s.upperArm.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxisToRef(AXIS_Z, ARM.upZ, TMP_Q));
@@ -353,6 +371,12 @@ export class Podium {
   };
 
   private spot: PodiumSpot = DEFAULT_PODIUM_SPOT;
+  /** Where the podium sits on screen, in half-widths from the centre (negative: left), to leave room
+   * for the stats card beside it. */
+  shift = 0;
+  /** Field of view widening (1 = default framing), so the podium fits in the space beside the card.
+   * Done with the lens, not by moving back: the camera path stays the one checked against the walls. */
+  zoom = 1;
 
   /** Moves the podium to the current map's spot (call when the map is built). */
   place(spot: PodiumSpot) {
@@ -379,9 +403,11 @@ export class Podium {
     // podium frame -> world (rotation about y by the spot's yaw, then translation)
     const sp = this.spot, c = Math.cos(sp.yaw), s = Math.sin(sp.yaw);
     camera.position.set(sp.x + cx * c + cz * s, sp.y + cy, sp.z - cx * s + cz * c);
-    camera.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz) + sp.yaw, 0);
     // the game camera is in horizontal-fixed mode
-    camera.fov = 2 * Math.atan(Math.tan(CAMERA_VFOV / 2) * this.scene.getEngine().getAspectRatio(camera));
+    camera.fov = 2 * Math.atan(Math.tan(CAMERA_VFOV / 2) * this.zoom * this.scene.getEngine().getAspectRatio(camera));
+    // turning right moves the podium left on screen, by `shift` half-widths
+    const turn = Math.atan(-this.shift * Math.tan(camera.fov / 2));
+    camera.rotation.set(-Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz) + sp.yaw + turn, 0);
   }
 
   // ---------------------------------------------------------------- confetti
@@ -430,7 +456,7 @@ export class Podium {
   dispose() {
     this.hide();
     this.disposed = true;
-    for (const s of this.slots) { for (const g of s.anims.values()) g.dispose(); s.mat?.dispose(); }
+    for (const s of this.slots) for (const r of s.rigs) { for (const g of r.anims.values()) g.dispose(); r.mat?.dispose(); }
     this.tagTex.dispose();
     this.confetti.dispose(false, true);
     this.root.dispose(false, true);

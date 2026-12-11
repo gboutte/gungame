@@ -667,3 +667,24 @@ table.stats .dot { display: inline-block; width: 10px; height: 10px; border-radi
 #crosshair { scale: var(--ch-scale, 1); }
 #hud.spectating #crosshair, #hud.killcam #crosshair { display: none; }
 .tab-panel[data-panel="options"] { scrollbar-color: rgba(255, 255, 255, 0.2) transparent; scrollbar-width: thin; }
+
+/* end of match with the 3D podium: the card sits on the right, the podium is drawn on its left */
+#endScreen.side {
+  left: auto; right: 2vw; transform: translateY(-50%);
+  width: min(500px, 38vw); min-width: 0; padding: 16px 18px; max-height: 92vh; overflow-x: hidden;
+}
+#endScreen.side #podium { display: none; }
+#endScreen.side .end-title { font-size: 21px; margin-bottom: 12px; }
+#endScreen.side .titles { grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+#endScreen.side .ttl {
+  display: grid; grid-template-columns: 26px minmax(0, 1fr); grid-template-areas: "i t" "i w" "i s";
+  justify-items: start; text-align: left; gap: 0 6px; padding: 6px 8px; border-radius: 10px;
+}
+#endScreen.side .ttl .ti { grid-area: i; font-size: 19px; align-self: center; }
+#endScreen.side .ttl b { grid-area: t; font-size: 12px; }
+#endScreen.side .ttl .tw { grid-area: w; font-size: 13px; }
+#endScreen.side .ttl small { grid-area: s; font-size: 11px; }
+#endScreen.side table.stats { font-size: 12px; }
+#endScreen.side table.stats th, #endScreen.side table.stats td { padding: 5px 4px; }
+/* streak, damage and favourite weapon: the titles above already call out the best of them */
+#endScreen.side table.stats :is(th, td):nth-child(n + 7) { display: none; }

@@ -286,11 +286,33 @@ if (params.has("scene")) {
   const top = all.slice(0, Math.max(1, Math.min(3, Number(params.get("n") ?? 3))));
   (params.get("arm") ?? "").split(",").filter(Boolean).forEach((v, i) => { (ARM as Record<string, number>)[["upZ", "upX", "lowX", "lowZ", "gun"][i]] = Number(v); });
   const t0 = Number(params.get("t") ?? 0) * 1000;
+  // &card: the stats card as the game lays it out beside the podium (mock stats)
+  let card: (() => void) | null = null;
+  if (params.has("card")) {
+    import("./style.css");
+    const h = document.createElement("div");
+    h.id = "hud";
+    h.innerHTML = `<div id="endScreen" class="hidden"><div class="end-title"><span id="winnerName"></span> remporte la partie !</div>
+      <div id="podium"></div><div id="endStats"></div><div id="restartIn"></div></div><div id="dmgDir"></div>`;
+    document.body.append(h);
+    const hud = new Hud();
+    const rows = all.map((p, i) => ({ id: "p" + i, name: p.name, color: p.color, level: 9 - i * 2, weapon: p.weapon, kills: 14 - i * 3, deaths: 3 + i * 2, alive: true }));
+    rows.push({ id: "p3", name: "Mannequin 4", color: 4, level: 3, weapon: 3, kills: 5, deaths: 11, alive: true });
+    const stats = rows.map((r, i) => ({ id: r.id, name: r.name, color: r.color, level: r.level, kills: r.kills, deaths: r.deaths,
+      shots: 180 - i * 20, hits: 70 - i * 12, heads: 6 - i, bestStreak: 5 - i, dmg: 1900 - i * 300, knifeKills: i === 0 ? 1 : 0, leaderKills: i === 1 ? 2 : 0, favWeapon: 4 - i }));
+    card = () => {
+      const side = engine.getAspectRatio(cam) >= 1.6;
+      podium.shift = side ? -0.4 : 0; podium.zoom = side ? 1.3 : 1;
+      hud.end(true, all[0].name, rows, 7, stats, "p0", side);
+    };
+  }
   if (!params.has("nofx")) createPostFx(engine, scene, cam, amb.grade);
   // &sim=<s>: seconds simulated before the first frame (headless captures render only a few frames)
+  card?.();
   for (let i = 0, n = Number(params.get("sim") ?? 0) * 30; i < n; i++) podium.sync(true, top, 1 / 30, cam, t0);
   engine.runRenderLoop(() => {
     const dt = Math.min(0.05, engine.getDeltaTime() / 1000);
+    card?.();
     podium.sync(true, top, params.has("freeze") ? 0 : dt, cam, t0);
     if (params.has("close")) { // &close=x,z : winner close-up from a fixed camera
       const [x, z] = (params.get("close") || "1.6,3.6").split(",").map(Number);

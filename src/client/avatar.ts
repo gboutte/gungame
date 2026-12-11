@@ -77,6 +77,12 @@ function loadKits(scene: Scene): Promise<Kit>[] {
   return kits;
 }
 
+/** The outfits (in `kindOf` order), with the material that takes the player's colour and the fit
+ * that puts the head at the hitbox top and the feet on the ground. */
+export function characterKits(scene: Scene): Promise<{ c: AssetContainer; main: string; scale: number; minY: number }[]> {
+  return Promise.all(loadKits(scene)).then((ks) => ks.map((k, i) => ({ ...k, main: KINDS[i].main })));
+}
+
 /** Starts loading the character models (once per scene). Resolves with the soldier's container. */
 export function preloadCharacters(scene: Scene): Promise<AssetContainer> {
   getShared(scene);

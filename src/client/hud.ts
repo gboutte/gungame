@@ -346,8 +346,10 @@ export class Hud {
     this.kills.length = 0;
   }
 
-  end(show: boolean, winner = "", rows: ScoreRow[] = [], restartSec = 0, stats: EndStat[] = [], meId = "") {
+  /** `side`: the 3D podium is on screen, the card goes on the right of it (without its own podium). */
+  end(show: boolean, winner = "", rows: ScoreRow[] = [], restartSec = 0, stats: EndStat[] = [], meId = "", side = false) {
     this.el.endScreen.classList.toggle("hidden", !show);
+    this.el.endScreen.classList.toggle("side", show && side);
     if (!show) { this.last.endKey = undefined; return; }
     const key = winner + rows.map((r) => r.id).join() + "|" + stats.length;
     if (this.changed("endKey", key)) {

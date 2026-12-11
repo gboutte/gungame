@@ -1262,9 +1262,13 @@ export class Game {
       const wi = rows.findIndex((r) => r.name === state.winner);
       if (wi > 0) rows.unshift(...rows.splice(wi, 1));
     }
-    // 3D podium first (it also drives the camera while the match is over), then the stats card over it
+    // End of match: the 3D podium drives the camera. Window 16:10 or wider: the stats card shows at once on
+    // the right and the podium is framed in the space left of it.
+    const side = this.engine.getAspectRatio(this.camera) >= 1.6;
+    this.podium.shift = side ? -0.4 : 0; this.podium.zoom = side ? 1.3 : 1;
+    // narrower: the card would hide the podium, so the podium has the screen alone for a few seconds first
     const podiumIntro = this.podium.sync(ended, rows, dt, this.camera, END_SCREEN_MS - (state.restartAt - this.serverNow()));
-    this.hud.end(ended && !podiumIntro, state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId);
+    this.hud.end(ended && (side || !podiumIntro), state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId, side);
     this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg) : "");
 
     const dev = state.dev;
