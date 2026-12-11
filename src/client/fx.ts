@@ -341,6 +341,11 @@ export class Fx {
     return part;
   }
 
+  /** Removes every bullet hole at once (the map changed). */
+  clearHoles() {
+    for (const d of this.decals) { d.life = 0; d.m.isVisible = false; }
+  }
+
   private hole(p: Vector3, n: [number, number, number]) {
     let d = this.decals.find((x) => x.life <= 0);
     if (!d) {

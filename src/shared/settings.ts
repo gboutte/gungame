@@ -1,7 +1,7 @@
 // Match settings chosen by the room owner (at creation, then from the F2 menu).
 import { WEAPONS } from "./weapons";
 import { MAX_PLAYERS } from "./constants";
-import { DEFAULT_MAP_ID, MAP_IDS, getMap } from "./map";
+import { DEFAULT_MAP_ID, MAP_IDS, MAP_RANDOM, getMap } from "./map";
 
 export type LadderMode = "normal" | "short" | "random" | "reverse" | "only";
 
@@ -12,7 +12,7 @@ export type KillTarget = (typeof KILL_TARGETS)[number];
 export const ONLY_RANDOM = "random";
 
 export interface GameSettings {
-  map: string; // map id (shared/map.ts), fixed for the life of the room
+  map: string; // map id (shared/map.ts), or MAP_RANDOM: another map drawn for each match
   ladder: LadderMode;
   killsPerWeapon: 1 | 2;
   knifeDemote: boolean;
@@ -77,7 +77,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
   const bool = (k: keyof GameSettings) => (typeof r[k] === "boolean" ? (r[k] as boolean) : (d[k] as boolean));
   const mp = Math.round(Number(r.maxPlayers));
   return {
-    map: pick(r.map, MAP_IDS, d.map),
+    map: pick(r.map, [...MAP_IDS, MAP_RANDOM], d.map),
     ladder: pick(r.ladder, ["normal", "short", "random", "reverse", "only"] as const, d.ladder),
     killsPerWeapon: pick(r.killsPerWeapon, [1, 2] as const, d.killsPerWeapon),
     knifeDemote: bool("knifeDemote"),
@@ -126,10 +126,11 @@ export function buildLadder(mode: LadderMode, rand: () => number = Math.random, 
  * Short human summary, e.g. for the room list and the scoreboard.
  * `withMap`: false where the map is chosen apart (presets).
  * `drawn`: weapon index in play, to name the weapon when "only" mode drew it at random.
+ * `mapInPlay`: id of the map being played, named after "Carte aléatoire" when the map is drawn for each match.
  */
-export function settingsSummary(s: GameSettings, drawn?: number, withMap = true): string {
+export function settingsSummary(s: GameSettings, drawn?: number, withMap = true, mapInPlay?: string): string {
   const parts: string[] = [];
-  if (withMap) parts.push(getMap(s.map).name);
+  if (withMap) parts.push(s.map === MAP_RANDOM ? `Carte aléatoire${mapInPlay ? ` (${getMap(mapInPlay).name})` : ""}` : getMap(s.map).name);
   const only = isOnlyWeapon(s);
   if (only) {
     const w = WEAPONS.find((x) => x.id === s.onlyWeapon) ?? (drawn === undefined ? undefined : WEAPONS[drawn]);

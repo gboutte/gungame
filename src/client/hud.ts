@@ -366,7 +366,7 @@ export class Hud {
   }
 
   /** `side`: the 3D podium is on screen, the card goes on the right of it (without its own podium). */
-  end(show: boolean, winner = "", rows: ScoreRow[] = [], restartSec = 0, stats: EndStat[] = [], meId = "", side = false) {
+  end(show: boolean, winner = "", rows: ScoreRow[] = [], restartSec = 0, stats: EndStat[] = [], meId = "", side = false, nextMap = "") {
     this.el.endScreen.classList.toggle("hidden", !show);
     this.el.endScreen.classList.toggle("side", show && side);
     if (!show) { this.last.endKey = undefined; return; }
@@ -380,7 +380,7 @@ export class Hud {
       const num = ["2", "1", "3"];
       this.el.podium.innerHTML = order.map((r, i) => r ? `<div class="pod ${cls[i]}"><div class="pname">${esc(r.name)}</div><div class="pstats">${r.kills} kills · ${r.deaths} morts</div><div class="bar">${num[i]}</div></div>` : "").join("");
     }
-    const txt = `Nouvelle partie dans ${restartSec}…`;
+    const txt = `Nouvelle partie dans ${restartSec}…${nextMap ? `\nProchaine carte : ${nextMap}` : ""}`;
     if (this.changed("restart", txt)) this.el.restartIn.textContent = txt;
   }
 }
