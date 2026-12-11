@@ -2,6 +2,7 @@
 import { WEAPONS } from "./weapons";
 import { MAX_PLAYERS } from "./constants";
 import { DEFAULT_MAP_ID, MAP_IDS, MAP_RANDOM, getMap } from "./map";
+import { TIME_IDS, TIME_NAMES, TIME_RANDOM, WEATHER_IDS, WEATHER_NAMES, WEATHER_RANDOM, type TimeId, type WeatherId } from "./weather";
 
 export type LadderMode = "normal" | "short" | "random" | "reverse" | "only";
 
@@ -13,6 +14,10 @@ export const ONLY_RANDOM = "random";
 
 export interface GameSettings {
   map: string; // map id (shared/map.ts), or MAP_RANDOM: another map drawn for each match
+  /** Weather id (shared/weather.ts), or WEATHER_RANDOM: drawn for each match among what the map allows. */
+  weather: WeatherId | typeof WEATHER_RANDOM;
+  /** Time of day, or TIME_RANDOM: drawn from the room id, then again at each map change. */
+  time: TimeId | typeof TIME_RANDOM;
   ladder: LadderMode;
   killsPerWeapon: 1 | 2;
   knifeDemote: boolean;
@@ -36,6 +41,8 @@ export interface GameSettings {
 
 export const DEFAULT_SETTINGS: GameSettings = {
   map: DEFAULT_MAP_ID,
+  weather: WEATHER_RANDOM,
+  time: TIME_RANDOM,
   ladder: "normal",
   killsPerWeapon: 1,
   knifeDemote: false,
@@ -78,6 +85,8 @@ export function sanitizeSettings(raw: unknown): GameSettings {
   const mp = Math.round(Number(r.maxPlayers));
   return {
     map: pick(r.map, [...MAP_IDS, MAP_RANDOM], d.map),
+    weather: pick(r.weather, [...WEATHER_IDS, WEATHER_RANDOM], d.weather),
+    time: pick(r.time, [...TIME_IDS, TIME_RANDOM], d.time),
     ladder: pick(r.ladder, ["normal", "short", "random", "reverse", "only"] as const, d.ladder),
     killsPerWeapon: pick(r.killsPerWeapon, [1, 2] as const, d.killsPerWeapon),
     knifeDemote: bool("knifeDemote"),
@@ -127,10 +136,17 @@ export function buildLadder(mode: LadderMode, rand: () => number = Math.random, 
  * `withMap`: false where the map is chosen apart (presets).
  * `drawn`: weapon index in play, to name the weapon when "only" mode drew it at random.
  * `mapInPlay`: id of the map being played, named after "Carte aléatoire" when the map is drawn for each match.
+ * `sky`: weather and time of day in play (state `weather` / `amb`), named after the map: "Quai 9 · Pluie · Nuit".
+ * Without it only what the settings force is named. Clear weather is never named.
  */
-export function settingsSummary(s: GameSettings, drawn?: number, withMap = true, mapInPlay?: string): string {
+export function settingsSummary(s: GameSettings, drawn?: number, withMap = true, mapInPlay?: string, sky?: { weather?: string; amb?: string }): string {
   const parts: string[] = [];
-  if (withMap) parts.push(s.map === MAP_RANDOM ? `Carte aléatoire${mapInPlay ? ` (${getMap(mapInPlay).name})` : ""}` : getMap(s.map).name);
+  if (withMap) {
+    parts.push(s.map === MAP_RANDOM ? `Carte aléatoire${mapInPlay ? ` (${getMap(mapInPlay).name})` : ""}` : getMap(s.map).name);
+    const w = sky?.weather || (s.weather === WEATHER_RANDOM ? "" : s.weather), t = sky?.amb || (s.time === TIME_RANDOM ? "" : s.time);
+    if (w && w !== "clear" && w in WEATHER_NAMES) parts.push(WEATHER_NAMES[w as WeatherId]);
+    if (t && t in TIME_NAMES) parts.push(TIME_NAMES[t as TimeId]);
+  }
   const only = isOnlyWeapon(s);
   if (only) {
     const w = WEAPONS.find((x) => x.id === s.onlyWeapon) ?? (drawn === undefined ? undefined : WEAPONS[drawn]);

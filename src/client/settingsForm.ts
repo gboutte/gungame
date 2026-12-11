@@ -3,6 +3,7 @@ import { DEFAULT_SETTINGS, KILL_TARGETS, ONLY_RANDOM, sanitizeSettings, type Gam
 import { WEAPONS } from "../shared/weapons";
 import { MAX_PLAYERS } from "../shared/constants";
 import { NO_FEATURES, type Features } from "../shared/features";
+import { TIME_IDS, TIME_NAMES, TIME_RANDOM, WEATHER_IDS, WEATHER_NAMES, WEATHER_RANDOM } from "../shared/weather";
 
 /** `when`: shown only in "Une seule arme" mode ("only") or only with a weapon ladder ("ladder"); see .settings-form in style.css. */
 type Field = { key: keyof GameSettings; label: string; hint?: string; feature?: keyof Features; when?: "only" | "ladder" } & (
@@ -14,6 +15,9 @@ let features: Features = NO_FEATURES;
 export function setFeatures(f: Features) { features = f; }
 
 const FIELDS: (Field | string)[] = [
+  "Ambiance",
+  { key: "weather", label: "Météo", hint: "Aléatoire : tirée à chaque partie selon la carte, temps clair une fois sur deux", kind: "select", options: [[WEATHER_RANDOM, "Aléatoire"], ...WEATHER_IDS.map((id) => [id, WEATHER_NAMES[id]] as [string, string])] },
+  { key: "time", label: "Heure", hint: "Aléatoire : tirée pour la partie, puis à chaque changement de carte", kind: "select", options: [[TIME_RANDOM, "Aléatoire"], ...TIME_IDS.map((id) => [id, TIME_NAMES[id]] as [string, string])] },
   "Règles",
   { key: "ladder", label: "Parcours", kind: "select", options: [["normal", "Normal (10 armes)"], ["short", "Court (5 armes)"], ["random", "Aléatoire (10, ordre au hasard)"], ["reverse", "Inversé (du Magnum au pistolet)"], ["only", "Une seule arme (pas de parcours)"]] },
   { key: "onlyWeapon", label: "Arme", hint: "Tout le monde la garde toute la partie", kind: "select", when: "only", options: [...WEAPONS.map((w) => [w.id, w.name] as [string, string]), [ONLY_RANDOM, "Aléatoire (tirée au sort à chaque partie)"]] },
@@ -57,7 +61,7 @@ export function readSettingsForm(root: HTMLElement): GameSettings {
   root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((el) => {
     const k = el.dataset.k!;
     if (el instanceof HTMLInputElement && el.type === "checkbox") raw[k] = el.checked;
-    else raw[k] = k === "ladder" || k === "map" || k === "onlyWeapon" ? el.value : Number(el.value);
+    else raw[k] = k === "ladder" || k === "map" || k === "onlyWeapon" || k === "weather" || k === "time" ? el.value : Number(el.value);
   });
   return sanitizeSettings(raw);
 }

@@ -82,5 +82,8 @@ export class GameState extends Schema {
   @type({ map: Player }) players = new MapSchema<Player>();
   @type("string") mapId = ""; // map in play (settings.map, or the one drawn for this match when it is "random")
   @type("uint8") mapSeq = 0; // counts the map changes of the room: the client derives the ambiance from it
+  @type("string") weather = ""; // weather in play (settings.weather, or the one drawn for this match when it is "random")
+  @type("string") amb = ""; // time of day in play: day | dusk | night (settings.time, or drawn)
+  @type("string") nextAmb = ""; // with `nextMapId`: the time of day of the next match, for the world built ahead
   @type("string") nextMapId = ""; // "random" map, end screen only: the map of the next match, so that the clients build it ahead
 }

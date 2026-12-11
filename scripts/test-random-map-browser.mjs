@@ -92,6 +92,8 @@ const chips = await tab.ev(`[...document.querySelectorAll("#presets [data-map]")
 check(chips.endsWith("|Aléatoire"), "lobby: map chips end with Aléatoire", chips);
 await tab.ev(`document.querySelector('#presets [data-map="random"]').click()`);
 check(await tab.ev(`document.querySelector('#createSettings [data-k="map"]').value === "random" && document.querySelector('#presets [data-map="random"]').classList.contains("on")`), "lobby: chip selected, setting = random");
+// clear weather for the whole run: a drawn weather adds its own meshes, the counts below compare worlds only
+await tab.ev(`(() => { const s = document.querySelector('#createSettings [data-k="weather"]'); s.value = "clear"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
 await tab.ev(`document.getElementById("createCard").scrollIntoView({ block: "center" })`);
 await sleep(300);
 await tab.shot("1-lobby.png");
@@ -145,7 +147,7 @@ console.log("build times (ms):", builds.join(" "), "| JS heap (MB):", await tab.
 await tab.shot("2-after-changes.png");
 
 // --- real match ends: the next map is named and built hidden during the end screen, the restart swaps
-await send({ action: "settings", value: { map: "random", ladder: "only", onlyWeapon: "sniper", killTarget: 10, respawnSec: 0 } });
+await send({ action: "settings", value: { map: "random", weather: "clear", ladder: "only", onlyWeapon: "sniper", killTarget: 10, respawnSec: 0 } });
 await sleep(800);
 const SHOOT = `(() => { const r = window.__game.room, st = r.state, me = st.players.get(r.sessionId); let t; st.players.forEach((p) => { if (p.dummy && p.alive) t = p; });
   if (!me.alive || !t) return; const o = [me.x, me.y + 1.62, me.z]; r.send("shoot", { life: me.life, level: me.level, o, d: [[t.x - o[0], t.y + 1.64 - o[1], t.z - o[2]]], t: Date.now() }); })()`;

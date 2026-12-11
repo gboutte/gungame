@@ -31,7 +31,7 @@ import { buildWorld, buildWorldSteps, type World } from "./world";
 import { getMap, setActiveMap } from "../shared/map";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { loadDecor, type Decor } from "./props";
-import { pickAmbiance, applyAmbiance, type Ambiance } from "./ambiance";
+import { AMBIANCES, ambianceFromUrl, pickAmbiance, applyAmbiance, type Ambiance, type AmbianceId } from "./ambiance";
 import type { Weather, WeatherFx, WeatherRig } from "./weather";
 import { Avatar, GUN_SIZE, preloadCharacters, type Sample } from "./avatar";
 import { prewarmWeapons } from "./models";
@@ -85,6 +85,7 @@ interface StateView {
   phase: string; winner: string; restartAt: number; ownerId: string; leaderId?: string; name?: string;
   mapId?: string; mapSeq?: number; // map in play (missing on a server older than this client)
   nextMapId?: string; // end screen of a "random map" room: the map of the next match
+  weather?: string; amb?: string; nextAmb?: string; // weather and time of day in play, time of day of the next match
   settings: string; ladder: ArrayLike<number> & Iterable<number>; endsAt: number;
   dev: { closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean };
   move?: MoveParams;
@@ -223,7 +224,9 @@ export class Game {
 
     const hemi = (this.hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene));
     const sun = (this.sun = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene));
-    this.ambiance = pickAmbiance(room.roomId);
+    // the server draws the time of day (`state.amb`, followed by `syncSky`); before the first state: its draw for a new room
+    this.ambiance = AMBIANCES[this.state?.amb as AmbianceId] ?? pickAmbiance(room.roomId);
+    if (this.ambForced) this.ambiance = this.ambForced;
     applyAmbiance(scene, hemi, sun, this.ambiance);
 
     this.shadows = new ShadowGenerator(2048, sun);
@@ -253,9 +256,10 @@ export class Game {
     this.vm = new ViewModel(scene, cam, this.weaponMat);
     prewarmWeapons(scene, this.weaponMat, [1, GUN_SIZE]);
 
-    // Weather prototype: only through `?weather=rain|fog|snow|sand` for now (lazy chunk).
+    // The weather comes with the state (`weather`); `?weather=` forces one on this client (testing).
     this.weatherRig = { hemi, sun, shadows: this.shadows, noise: (g, lp, hp) => this.sfx.noiseLoop(g, lp, hp) };
-    this.setWeather(new URLSearchParams(location.search).get("weather"));
+    this.weatherForced = new URLSearchParams(location.search).get("weather");
+    this.syncSky();
 
     this.setPostFx(settings.postfx);
     this.bindInput();
@@ -285,20 +289,47 @@ export class Game {
     this.setPostFx(s.postfx);
   }
 
-  // ------------------------------------------------------------- weather
+  // ------------------------------------------------------------- weather and time of day
 
   private weather: WeatherFx | null = null;
   private weatherRig!: WeatherRig;
-  private weatherWanted = "clear";
+  private weatherShown = "clear";
+  /** `?weather=` / `?amb=`: what this client shows whatever the server drew (testing). */
+  private weatherForced: string | null = null;
+  private ambForced = ambianceFromUrl();
 
-  /** Swaps the weather at once (id of WEATHERS; anything else = clear). Not a setting yet. */
+  /** Testing, from the console: forces a weather on this client; null follows the room again. */
   setWeather(id: string | null) {
-    this.weatherWanted = id ?? "clear";
+    this.weatherForced = id;
+    this.syncSky();
+  }
+
+  /**
+   * Follows the time of day and the weather of the room (`state.amb`, `state.weather`: a new match,
+   * or changed in F2 during the match). Called every frame, does something only on a change. Nothing
+   * of the arena is rebuilt: values, the sky and the lamps for the time of day; the weather chunk
+   * for the weather.
+   */
+  private syncSky() {
+    const state = this.state;
+    const amb = this.ambForced ?? AMBIANCES[state?.amb as AmbianceId] ?? this.ambiance;
+    if (amb !== this.ambiance) {
+      this.ambiance = amb;
+      applyAmbiance(this.scene, this.hemi, this.sun, amb);
+      this.shadows.darkness = amb.shadowDarkness;
+      // grading: set on the live pipeline (a new pipeline would compile its shaders again)
+      if (this.pipeline) void import("./postfx").then(({ applyGrade }) => { if (this.pipeline) applyGrade(this.pipeline, this.ambiance.grade); });
+      this.world?.setAmbiance(amb);
+      this.weather?.setAmbiance(amb); // after applyAmbiance: it reset the fog and the lights
+    }
+    const id = this.weatherForced ?? state?.weather ?? "clear";
+    if (id === this.weatherShown) return;
+    this.weatherShown = id;
     this.weather?.dispose();
     this.weather = null;
-    if (this.weatherWanted === "clear") return;
+    if (id === "clear") return;
     void import("./weather").then(({ WEATHERS, WeatherFx }) => {
-      const def = (WEATHERS as Record<string, Weather>)[this.weatherWanted];
+      const def = (WEATHERS as Record<string, Weather>)[this.weatherShown];
       if (!def || def.id === "clear" || this.weather?.def === def || this.scene.isDisposed) return;
       this.weather?.dispose();
       this.weather = new WeatherFx(this.scene, this.camera, def, this.ambiance, this.weatherRig);
@@ -347,17 +378,10 @@ export class Game {
       this.nades.clear();
       this.fx.clearHoles();
     }
-    // another map, another ambiance (the first one of the room keeps the one drawn from the room id)
-    const amb = this.ambianceOf(this.mapSeq);
-    if (amb !== this.ambiance) {
-      this.ambiance = amb;
-      applyAmbiance(this.scene, this.hemi, this.sun, amb);
-      this.shadows.darkness = amb.shadowDarkness;
-      // grading: set on the live pipeline (a new pipeline would compile its shaders again, in the restart frame)
-      if (this.pipeline) void import("./postfx").then(({ applyGrade }) => { if (this.pipeline) applyGrade(this.pipeline, this.ambiance.grade); });
-    }
+    this.syncSky(); // another map may come with another time of day: the world is built or shown with it
     this.podium.place(map.podium);
     if (ready) {
+      ready.setAmbiance(this.ambiance); // does nothing unless the time setting changed during the end screen
       ready.setEnabled(true);
       this.world = ready;
     } else {
@@ -367,11 +391,6 @@ export class Game {
       this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
     }
     this.shadows.addShadowCaster(this.world.arena, false);
-  }
-
-  /** The first map of a room keeps the ambiance drawn from the room id; each map change draws another one. */
-  private ambianceOf(seq: number): Ambiance {
-    return pickAmbiance(seq > 0 ? `${this.room.roomId}:${seq}` : this.room.roomId);
   }
 
   /**
@@ -386,7 +405,7 @@ export class Game {
     if (!id || !this.world || !this.decorReady) return;
     if (!this.ahead) {
       const seq = (this.mapSeq + 1) % 256; // what `useMap` will make of it on the server
-      this.ahead = { id, seq, steps: buildWorldSteps(this.scene, this.ambianceOf(seq), getMap(id), this.decor, true), world: null };
+      this.ahead = { id, seq, steps: buildWorldSteps(this.scene, this.ambForced ?? AMBIANCES[state.nextAmb as AmbianceId] ?? this.ambiance, getMap(id), this.decor, true), world: null };
       return; // starts on the next frame: this one already carries the cut to the podium
     }
     if (this.ahead.world) return;
@@ -1270,6 +1289,7 @@ export class Game {
     const state = this.state;
     if (!me || !state) return;
     this.syncMap(); // before any movement: the map may have changed with this patch
+    this.syncSky();
 
     // Spawn fallback (if the state arrives before / without the spawn message).
     if (me.alive && me.life > this.life) this.applySpawn(me.life, me.x, me.y, me.z, me.yaw);
@@ -1475,7 +1495,7 @@ export class Game {
     // narrower: the card would hide the podium, so the podium has the screen alone for a few seconds first
     const podiumIntro = this.podium.sync(ended, rows, dt, this.camera, END_SCREEN_MS - (state.restartAt - this.serverNow()));
     this.hud.end(ended && (side || !podiumIntro), state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId, side, state.nextMapId ? getMap(state.nextMapId).name : "");
-    this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg, ladder[0], true, state.mapId) : "", only ? cfg.killTarget : 0);
+    this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg, ladder[0], true, state.mapId, state) : "", only ? cfg.killTarget : 0);
 
     const dev = state.dev;
     let dummies = 0, gods = 0, players = 0;

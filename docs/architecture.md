@@ -71,11 +71,18 @@ de réapparition. `npx tsx scripts/test-player-collision.ts` rejoue les cas, ave
 **Nouvel effet visuel** : dans `client/fx.ts` ou sur son modèle (pool créé au démarrage, plafond, matériau
 partagé). Voir `docs/perf-guidelines.md`.
 
-**Météo** (prototype, `client/weather.ts`, chunk chargé à la demande) : données pures dans `WEATHERS`, comme
-`AMBIANCES`. Pour l'instant seulement `?weather=rain|fog|snow|sand|clear` (jeu et `lab.html?scene`) et
-`Game.setWeather(id)`. Une météo ne crée que deux meshes (voile de ciel, particules) et modifie des valeurs
-existantes : brouillard, les deux lumières, `shadows.darkness`, matériau `worldMat`. Après un `applyAmbiance`,
-rappeler `weather.setAmbiance(amb)`. Elle suit `MAP_BOXES` (abris) et retrouve seule un `worldMat` reconstruit.
+**Météo et heure** : deux paramètres de partie (`settings.weather`, `settings.time`, ids et tirages dans
+`shared/weather.ts`), « Aléatoire » par défaut. Comme pour la carte, le réglage n'est pas ce qui est joué : le
+serveur tire et pose `state.weather` et `state.amb` (`GunGameRoom.applySky`, `restartMatch`), le client les suit
+à chaque image dans `Game.syncSky` (ne fait quelque chose qu'au changement). Météo aléatoire : tirée à chaque
+partie dans `MAP_WEATHERS[carte]` ; heure aléatoire : tirée de l'id de la room, puis à chaque changement de
+carte (`state.nextAmb` pendant l'écran de fin, pour le monde construit d'avance). Un changement de météo ou
+d'heure seul (F2) s'applique sans relancer la partie ni reconstruire l'arène : `World.setAmbiance` refait le
+ciel, les lampes et la teinte du décor ; la météo (`client/weather.ts`, chunk chargé à la demande, données
+pures dans `WEATHERS` comme `AMBIANCES`) ne crée que deux meshes et modifie des valeurs existantes
+(brouillard, lumières, `shadows.darkness`, `worldMat`). Après un `applyAmbiance`, rappeler
+`weather.setAmbiance(amb)`. `?weather=` et `?amb=` forcent l'affichage sur ce client seulement (tests, aussi
+dans `lab.html?scene`). Tests : `scripts/test-weather.ts`, `scripts/test-weather-browser.mjs`.
 
 **Élément de HUD** : nœud dans `index.html`, style dans `style.css`, méthode dans `Hud` qui passe par
 `changed()` pour n'écrire dans le DOM que si la valeur a changé. Tout texte venant d'un joueur passe par `esc()`.
@@ -88,7 +95,7 @@ rappeler `weather.setAmbiance(amb)`. Elle suit `MAP_BOXES` (abris) et retrouve s
   jouée est `state.mapId`, posée par `GunGameRoom.useMap` (seul endroit qui la change : à la création, au
   début d'une partie en mode aléatoire, ou quand F2 change la carte). `state.mapSeq` compte ces changements.
   Le serveur lit `this.map`, le client `state.mapId` (`Game.syncMap` : physique partagée, monde reconstruit,
-  podium replacé, ambiance retirée). Ne jamais déduire la carte de `cfg.map`. Test : `scripts/test-random-map.ts`.
+  podium replacé). Ne jamais déduire la carte de `cfg.map`. Test : `scripts/test-random-map.ts`.
   En mode aléatoire, la carte suivante est tirée dès la fin de la partie (`state.nextMapId`, vide le reste du
   temps) : le client construit son monde caché pendant l'écran de fin, quelques millisecondes par image
   (`Game.prebuild`, `buildWorldSteps`), et la relance ne fait qu'échanger les deux mondes. Un changement de

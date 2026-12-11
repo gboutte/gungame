@@ -26,8 +26,9 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3, Vector4 } from "@babylonjs/core/Maths/math.vector";
 import { MAP_BOXES } from "../shared/map";
 import { AMBIANCES, type Ambiance } from "./ambiance";
+import type { WeatherId } from "../shared/weather";
 
-export type WeatherId = "clear" | "rain" | "fog" | "snow" | "sand";
+export type { WeatherId } from "../shared/weather";
 
 export interface Precipitation {
   count: number;
@@ -101,26 +102,10 @@ export const WEATHERS: Record<WeatherId, Weather> = {
   },
 };
 
-/** What each map can get when the weather is drawn at random (later step). First = most likely. */
-export const MAP_WEATHERS: Record<string, readonly WeatherId[]> = {
-  arena: ["clear", "clear", "rain", "fog", "snow"],
-  docks: ["clear", "clear", "rain", "fog", "snow"],
-  desert: ["clear", "clear", "clear", "sand", "fog"],
-};
-
 /** `?weather=rain|fog|snow|sand|clear` (testing). Null when absent or unknown. */
 export function weatherFromUrl(): Weather | null {
   const id = new URLSearchParams(location.search).get("weather");
   return id && id in WEATHERS ? WEATHERS[id as WeatherId] : null;
-}
-
-/** Not wired yet: same seed and map → same weather for every player of a room. */
-export function pickWeather(seed: string, mapId: string): Weather {
-  const list = MAP_WEATHERS[mapId] ?? MAP_WEATHERS.arena;
-  let h = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 0x01000193);
-  h = Math.imul(h ^ 0x77, 0x01000193); // not the same draw as the ambiance
-  return WEATHERS[list[(h >>> 0) % list.length]];
 }
 
 export interface WeatherRig {
