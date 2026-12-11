@@ -10,7 +10,8 @@ import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import type { Material } from "@babylonjs/core/Materials/material";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
-import { KINDS, applyTint } from "./avatar";
+import type { AssetContainer } from "@babylonjs/core/assetContainer";
+import { KINDS, applyTint, borrowClips } from "./avatar";
 
 interface Model { root: TransformNode; mat: Material | null }
 
@@ -18,6 +19,7 @@ export class LookPreview {
   private engine: Engine;
   private scene: Scene;
   private models: (Promise<Model> | undefined)[] = [];
+  private kit: Promise<AssetContainer> | null = null; // clips lent to a model that has none of its own
   private shown: Model | null = null;
   private outfit = -1;
   private hex = "";
@@ -62,6 +64,7 @@ export class LookPreview {
     await import("@babylonjs/loaders/glTF/2.0");
     const c = await LoadAssetContainerAsync(kind.url, this.scene, { pluginExtension: ".glb" });
     for (const m of c.materials) if ("albedoColor" in m) { (m as any).metallic = 0; (m as any).roughness = 0.9; }
+    if (kind.retarget) await borrowClips(await (this.kit ??= LoadAssetContainerAsync(KINDS[0].url, this.scene, { pluginExtension: ".glb" })), c);
     c.addAllToScene();
     const root = new TransformNode("preview" + outfit, this.scene);
     const top = c.meshes[0];

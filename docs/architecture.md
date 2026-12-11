@@ -94,5 +94,10 @@ partagé). Voir `docs/perf-guidelines.md`.
   `localStorage` (`gungame.look`), les envoie à l'entrée (`JoinOptions`) et en partie (message `look`, menu
   pause). Le serveur refuse une couleur portée par un autre joueur (les mannequins ne comptent pas) : à l'entrée
   il donne la première libre. Quand l'un des deux change, `Game.redress` reconstruit le personnage.
+- **Tenue avec son propre squelette** (Bastien, `retarget: true` dans `KINDS`) : le modèle n'a aucun clip. Au
+  chargement, `client/retarget.ts` lui recalcule ceux du kit (mêmes noms) et renomme ses os comme ceux du kit
+  (`Torso`, `UpperArm.R`, `Index1.R`…), donc `avatar.ts`, `podium.ts` et le lab n'ont rien de particulier à
+  faire. Une rotation écrite pour un os du kit passe par `Kit.frames` (voir le bras levé du podium). Le fichier
+  se prépare avec `scripts/prep-bastien.mjs` ; la matière nommée dans `KINDS` est celle qui prend la couleur.
 - **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
   envoie un message ou classe les joueurs en tient compte.

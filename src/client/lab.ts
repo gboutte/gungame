@@ -46,7 +46,7 @@ import "@babylonjs/core/Shaders/default.vertex";
 import "@babylonjs/core/Shaders/default.fragment";
 import "@babylonjs/core/Shaders/shadowMap.vertex";
 import "@babylonjs/core/Shaders/shadowMap.fragment";
-import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP, CROUCH_DROP } from "../shared/constants";
+import { BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP, CROUCH_DROP, OUTFIT_COUNT } from "../shared/constants";
 
 await weaponAssetsReady;
 const canvas = document.getElementById("c") as HTMLCanvasElement;
@@ -283,6 +283,7 @@ if (params.has("scene")) {
   ];
   const ws = (params.get("w") ?? "").split(",").filter(Boolean).map(Number);
   ws.forEach((w, i) => { if (all[i]) all[i].weapon = w; });
+  (params.get("o") ?? "").split(",").filter(Boolean).map(Number).forEach((o, i) => { if (all[i]) all[i].outfit = o; }); // &o=3,0,1 : outfits
   const top = all.slice(0, Math.max(1, Math.min(3, Number(params.get("n") ?? 3))));
   (params.get("arm") ?? "").split(",").filter(Boolean).forEach((v, i) => { (ARM as Record<string, number>)[["upZ", "upX", "lowX", "lowZ", "gun"][i]] = Number(v); });
   const t0 = Number(params.get("t") ?? 0) * 1000;
@@ -326,8 +327,9 @@ if (params.has("scene")) {
   //   &weapons : idle pose with each of the 10 weapons
   //   &prot    : spawn protection bubble (steady, toggling on/off, crouched) + leader crown
   //   &side    : side view; &yaw= &pitch= : aim; &hitbox : hitbox wireframes; &stairs; &leader
+  //   &outfit= : every character in that outfit (index in KINDS); &dist= &height= &alpha= : camera
   const side = params.has("side");
-  const cam = new ArcRotateCamera("cam", -Math.PI / 2 + (side ? 0 : 0.35), 1.3, Number(params.get("dist") ?? 9.5), new Vector3(0, 1, 0), scene);
+  const cam = new ArcRotateCamera("cam", -Math.PI / 2 + (side ? 0 : 0.35) + Number(params.get("alpha") ?? 0), 1.3, Number(params.get("dist") ?? 9.5), new Vector3(0, Number(params.get("height") ?? 1), 0), scene);
   cam.attachControl(canvas, true);
   const ground = CreateGround("g", { width: 40, height: 40 }, scene);
   const gm = new StandardMaterial("gm", scene); gm.diffuseColor = new Color3(0.55, 0.55, 0.5); ground.material = gm;
@@ -350,7 +352,7 @@ if (params.has("scene")) {
   const n = states.length;
   const DX = n > 8 ? 1.25 : 1.6;
   const avs = states.map((st, i) => {
-    const a = new Avatar(scene, "lab" + i, st.label, i, i % 3, weaponMat);
+    const a = new Avatar(scene, "lab" + i, st.label, i, params.has("outfit") ? Number(params.get("outfit")) : i % OUTFIT_COUNT, weaponMat);
     a.setWeapon(st.level ?? [0, 4, 3, 7, 6, 2, 5, 9][i % 8]);
     if (st.leader) a.setLeader(true);
     const x = (i - (n - 1) / 2) * DX;

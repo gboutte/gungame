@@ -232,7 +232,7 @@ nameInput.addEventListener("input", () => localStorage.setItem("gungame.name", n
 // player of the room wears it (else the first free one); the saved choice stays the player's preference.
 
 const LOOK_KEY = "gungame.look";
-const OUTFIT_NAMES = ["Soldat", "Mercenaire", "Hazmat"]; // order of KINDS in avatar.ts
+const OUTFIT_NAMES = ["Soldat", "Mercenaire", "Hazmat", "Bastien"]; // order of KINDS in avatar.ts
 const COLOR_NAMES = ["rouge", "bleu", "jaune", "vert", "violet", "orange", "turquoise", "rose"]; // order of PLAYER_COLORS
 const validIdx = (v: unknown, n: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < n;
 const look: { outfit: number; color: number } = (() => {

@@ -1,5 +1,6 @@
 // Remote player: animated low-poly character (Quaternius "Toon Shooter Game Kit", CC0: soldier, enemy,
-// hazmat) tinted with the player's colour, holding the current gun model, with a name tag.
+// hazmat; plus "Bastien", a model with its own skeleton that borrows the kit's clips, see retarget.ts)
+// tinted with the player's colour, holding the current gun model, with a name tag.
 //
 // Animation is a small weighted blend of the kit's clips, cross-faded per frame:
 //   idle   = Idle (breathing) mixed with a frozen frame of Idle_Shoot (arm raised: gun at the ready),
@@ -37,19 +38,28 @@ import { PLAYER_COLORS, HEAD_TOP, CROUCH_DROP } from "../shared/constants";
 import soldierUrl from "./assets/characters/soldier.glb?url";
 import enemyUrl from "./assets/characters/enemy.glb?url";
 import hazmatUrl from "./assets/characters/hazmat.glb?url";
+import bastienUrl from "./assets/characters/bastien.glb?url";
 
 export interface Sample { t: number; x: number; y: number; z: number; yaw: number; pitch: number }
 
 // ----------------------------------------------------------------- shared character assets
 // Three outfits of the kit, same skeleton and clips; the part named here takes the player's colour.
 // A player's outfit is an index in this list (`Player.outfit`, OUTFIT_COUNT entries).
-export const KINDS = [
+// `retarget`: a model with its own skeleton and no clips, which borrows the kit's (see retarget.ts).
+export const KINDS: { url: string; main: string; retarget?: boolean }[] = [
   { url: soldierUrl, main: "Character_Main" },
   { url: enemyUrl, main: "Enemy_Red" },
   { url: hazmatUrl, main: "Hazmat_Main" },
+  { url: bastienUrl, main: "Bastien_Main", retarget: true },
 ];
 
-interface Kit { c: AssetContainer; scale: number; minY: number }
+/** `frames`: on a retargeted model, what turns a rotation written for a kit bone into one for its bone. */
+export interface Kit { c: AssetContainer; scale: number; minY: number; frames?: Map<string, Quaternion> }
+
+/** Gives a model with its own skeleton the clips of the kit (`kit`: a container of one of the kit's outfits). */
+export function borrowClips(kit: AssetContainer, own: AssetContainer): Promise<Map<string, Quaternion>> {
+  return import("./retarget").then((m) => m.retargetClips(kit, own));
+}
 let kits: Promise<Kit>[] = [];
 let kitScene: Scene | null = null;
 // Model height (top of the head) is scaled to the head hitbox top.
@@ -71,14 +81,17 @@ function loadKits(scene: Scene): Promise<Kit>[] {
       root.computeWorldMatrix(true);
       for (const n of root.getDescendants(false)) (n as TransformNode).computeWorldMatrix?.(true);
       const { min, max } = root.getHierarchyBoundingVectors(true);
-      return { c, scale: MODEL_SCALE_TARGET / (max.y - min.y), minY: min.y };
+      return { c, scale: MODEL_SCALE_TARGET / (max.y - min.y), minY: min.y } as Kit;
     }));
+  KINDS.forEach((k, i) => {
+    if (k.retarget) kits[i] = Promise.all([kits[i], kits[0]]).then(([own, kit]) => borrowClips(kit.c, own.c).then((frames) => ({ ...own, frames })));
+  });
   return kits;
 }
 
 /** The outfits (in `Player.outfit` order), with the material that takes the player's colour and the fit
  * that puts the head at the hitbox top and the feet on the ground. */
-export function characterKits(scene: Scene): Promise<{ c: AssetContainer; main: string; scale: number; minY: number }[]> {
+export function characterKits(scene: Scene): Promise<(Kit & { main: string })[]> {
   return Promise.all(loadKits(scene)).then((ks) => ks.map((k, i) => ({ ...k, main: KINDS[i].main })));
 }
 
