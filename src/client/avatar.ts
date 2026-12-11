@@ -42,13 +42,12 @@ export interface Sample { t: number; x: number; y: number; z: number; yaw: numbe
 
 // ----------------------------------------------------------------- shared character assets
 // Three outfits of the kit, same skeleton and clips; the part named here takes the player's colour.
-const KINDS = [
+// A player's outfit is an index in this list (`Player.outfit`, OUTFIT_COUNT entries).
+export const KINDS = [
   { url: soldierUrl, main: "Character_Main" },
   { url: enemyUrl, main: "Enemy_Red" },
   { url: hazmatUrl, main: "Hazmat_Main" },
 ];
-/** Outfit worn by a player colour: neighbouring colours get different outfits. */
-export const kindOf = (colorIdx: number) => colorIdx % KINDS.length;
 
 interface Kit { c: AssetContainer; scale: number; minY: number }
 let kits: Promise<Kit>[] = [];
@@ -77,7 +76,7 @@ function loadKits(scene: Scene): Promise<Kit>[] {
   return kits;
 }
 
-/** The outfits (in `kindOf` order), with the material that takes the player's colour and the fit
+/** The outfits (in `Player.outfit` order), with the material that takes the player's colour and the fit
  * that puts the head at the hitbox top and the feet on the ground. */
 export function characterKits(scene: Scene): Promise<{ c: AssetContainer; main: string; scale: number; minY: number }[]> {
   return Promise.all(loadKits(scene)).then((ks) => ks.map((k, i) => ({ ...k, main: KINDS[i].main })));
@@ -116,15 +115,20 @@ const isPbr = (m: Material): m is PbrLike => "albedoColor" in m;
 const AXIS_X = Vector3.Right();
 const TMP_Q = new Quaternion();
 
+/** Gives an outfit's main material a player colour. */
+export function applyTint(m: Material, hex: string) {
+  const c = Color3.FromHexString(hex).toLinearSpace();
+  if (isPbr(m)) m.albedoColor = c.scale(0.8);
+  else if (m instanceof StandardMaterial) m.diffuseColor = c;
+}
+
 const tintCache = new Map<string, Material>();
 function tinted(base: Material, hex: string): Material {
   const key = base.uniqueId + hex;
   let m = tintCache.get(key);
   if (!m) {
     m = base.clone(base.name + hex)!;
-    const c = Color3.FromHexString(hex).toLinearSpace();
-    if (isPbr(m)) m.albedoColor = c.scale(0.8);
-    else if (m instanceof StandardMaterial) m.diffuseColor = c;
+    applyTint(m, hex);
     tintCache.set(key, m);
   }
   return m;
@@ -266,7 +270,7 @@ export class Avatar {
   samples: Sample[] = [];
   muzzle: TransformNode;
 
-  constructor(private scene: Scene, public id: string, name: string, colorIdx: number, private weaponMat: Material, private shadows?: ShadowGenerator) {
+  constructor(private scene: Scene, public id: string, name: string, readonly colorIdx: number, readonly outfit: number, private weaponMat: Material, private shadows?: ShadowGenerator) {
     const color = PLAYER_COLORS[colorIdx % PLAYER_COLORS.length];
     this.root = new TransformNode("p_" + id, scene);
     this.muzzle = new TransformNode("muzzle", scene);
@@ -300,7 +304,7 @@ export class Avatar {
     this.bubble.setEnabled(false);
     this.buildCrown(); // hidden; shown when this player leads ("leader hunt")
 
-    loadKits(scene)[kindOf(colorIdx)].then((k) => { if (!this.disposed) this.build(k, color); });
+    loadKits(scene)[outfit % KINDS.length].then((k) => { if (!this.disposed) this.build(k, color); });
   }
 
   private build(k: Kit, color: string) {

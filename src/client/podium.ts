@@ -21,11 +21,11 @@ import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import type { Observer } from "@babylonjs/core/Misc/observable";
-import { GUN_SIZE, characterKits, kindOf } from "./avatar";
+import { GUN_SIZE, characterKits } from "./avatar";
 import { buildWeaponMesh } from "./models";
 import { PLAYER_COLORS, HEAD_TOP } from "../shared/constants";
 
-export interface PodiumEntry { name: string; color: number; weapon: number }
+export interface PodiumEntry { name: string; color: number; outfit: number; weapon: number }
 
 /** Seconds the podium has the screen to itself before the stats card comes up. */
 export const PODIUM_INTRO_S = 4;
@@ -223,7 +223,7 @@ export class Podium {
   }
 
   /** One outfit for each of the three slots, instantiated from the shared character asset, hidden
-   * until the end of a match. Called once per outfit, in `kindOf` order. */
+   * until the end of a match. Called once per outfit, in `Player.outfit` order. */
   private buildSoldiers(k: { c: AssetContainer; main: string; scale: number; minY: number }) {
     const main = k.c.materials.find((m) => m.name === k.main);
     this.slots.forEach((s, i) => {
@@ -268,7 +268,7 @@ export class Podium {
   }
 
   show(top: readonly PodiumEntry[], startAt = 0) {
-    this.entries = top.slice(0, 3).map((e) => ({ name: e.name, color: e.color, weapon: e.weapon }));
+    this.entries = top.slice(0, 3).map((e) => ({ name: e.name, color: e.color, outfit: e.outfit, weapon: e.weapon }));
     this.active = true;
     this.t = startAt;
     this.root.setEnabled(true);
@@ -308,7 +308,7 @@ export class Podium {
       s.on = !!e;
       s.tag.setEnabled(s.on);
       // the outfit this player wears in game (once it has loaded)
-      const rig = e ? s.rigs[kindOf(e.color)] : undefined;
+      const rig = e ? s.rigs[e.outfit] : undefined;
       for (const r of s.rigs) { r.model.setEnabled(r === rig); if (r !== rig) for (const g of r.anims.values()) g.stop(); }
       s.model = rig?.model ?? null; s.baseY = rig?.baseY ?? 0; s.mat = rig?.mat ?? null;
       s.anims = rig?.anims ?? new Map(); s.hand = rig?.hand ?? null;

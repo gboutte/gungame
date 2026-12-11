@@ -27,6 +27,10 @@
           Jouer maintenant
           <small id="quickHint">Rejoint une partie publique</small>
         </button>
+        <div class="look">
+          <div id="lookPreview" class="look-preview"></div>
+          <div id="lobbyLook" class="look-controls"></div>
+        </div>
       </section>
 
       <div id="inviteBox" class="card invite hidden">
@@ -183,9 +187,11 @@
         <button id="resumeBtn" class="btn primary big">Reprendre</button>
       </div>
       <p id="pauseHint" class="pause-hint">Clique n'importe où ou appuie sur <kbd>Entrée</kbd> pour reprendre</p>
+      <p id="lookNotice" class="pause-hint look-notice hidden" role="status"></p>
 
       <nav class="tabs" role="tablist">
         <button data-tab="players" class="on" role="tab">Joueurs</button>
+        <button data-tab="look" role="tab">Apparence</button>
         <button data-tab="options" role="tab">Réglages</button>
         <button data-tab="keys" role="tab">Touches</button>
       </nav>
@@ -196,6 +202,12 @@
           <input id="inviteLink" readonly aria-label="Lien d'invitation" />
           <button id="copyBtn" class="btn">Copier le lien</button>
         </div>
+      </div>
+
+      <div class="tab-panel hidden" data-panel="look">
+        <div id="pauseLook" class="look-controls"></div>
+        <p id="lookPending" class="pause-hint look-notice hidden" role="status">Appliqué à ta prochaine réapparition.</p>
+        <p class="muted small">Une fois que tu as bougé ou tiré, le changement attend ta prochaine réapparition. Une couleur déjà portée par un autre joueur n'est pas disponible.</p>
       </div>
 
       <div class="tab-panel hidden" data-panel="options">

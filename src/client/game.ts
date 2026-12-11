@@ -68,7 +68,7 @@ export interface Settings {
 }
 
 interface PlayerView {
-  name: string; color: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean; nadeAt: number;
+  name: string; color: number; outfit: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean; nadeAt: number;
   hp: number; level: number; weapon: number; progress: number;
   kills: number; deaths: number; alive: boolean; protected: boolean; life: number;
   dummy: boolean; god: boolean; spectator?: boolean; away?: boolean;
@@ -507,10 +507,11 @@ export class Game {
   pausePlayers() {
     const st = this.state;
     if (!st?.players) return [];
-    const rows: { id: string; name: string; color: number; level: number; weapon: number; kills: number; me: boolean; owner: boolean; dummy: boolean; away: boolean }[] = [];
+    const rows: { id: string; name: string; color: number; outfit: number; level: number; weapon: number; kills: number; me: boolean; owner: boolean; dummy: boolean; away: boolean; alive: boolean; life: number }[] = [];
     st.players.forEach((p, id) => rows.push({
-      id, name: p.name, color: p.color, level: p.level, weapon: p.weapon, kills: p.kills,
+      id, name: p.name, color: p.color, outfit: p.outfit, level: p.level, weapon: p.weapon, kills: p.kills,
       me: id === this.room.sessionId, owner: id === st.ownerId, dummy: !!p.dummy, away: !!p.away,
+      alive: !!p.alive, life: p.life,
     }));
     return rows.sort((a, b) => b.level - a.level || b.kills - a.kills);
   }
@@ -641,17 +642,27 @@ export class Game {
   private get me(): PlayerView | undefined { return this.state?.players?.get(this.room.sessionId); }
   private serverNow() { return Date.now() + this.timeOffset; }
 
+  /** A player changed outfit or colour (pause menu): their character is rebuilt, where it stands. */
+  private redress(old: Avatar, p: PlayerView, id: string): Avatar {
+    const a = new Avatar(this.scene, id, p.name, p.color, p.outfit, this.weaponMat, this.shadows);
+    a.samples = old.samples;
+    a.setWeapon(p.weapon);
+    old.dispose();
+    this.avatars.set(id, a);
+    return a;
+  }
+
   private bindNetwork() {
     const room = this.room;
     const cb = Callbacks.get(room as Room<any, any>) as any;
     cb.onAdd("players", (p: PlayerView, id: string) => {
       if (id === room.sessionId) {
         // our own body for the killcam replay: built now, shown only during a killcam
-        if (!this.ghost) { this.ghost = new Avatar(this.scene, id, p.name, p.color, this.weaponMat, this.shadows); this.ghost.hide(); }
+        if (!this.ghost) { this.ghost = new Avatar(this.scene, id, p.name, p.color, p.outfit, this.weaponMat, this.shadows); this.ghost.hide(); }
         return;
       }
       if (this.avatars.has(id)) return;
-      const a = new Avatar(this.scene, id, p.name, p.color, this.weaponMat, this.shadows);
+      const a = new Avatar(this.scene, id, p.name, p.color, p.outfit, this.weaponMat, this.shadows);
       a.setWeapon(p.weapon);
       this.avatars.set(id, a);
     });
@@ -666,8 +677,9 @@ export class Game {
       let othersMoving = false;
       (state as StateView).players.forEach((p, id) => {
         if (id !== room.sessionId && p.alive && p.moving) othersMoving = true;
-        const a = this.avatars.get(id);
+        let a = this.avatars.get(id);
         if (!a) return;
+        if (a.colorIdx !== p.color || a.outfit !== p.outfit) a = this.redress(a, p, id);
         const s = a.samples;
         const prev = s[s.length - 1];
         if (prev && prev.x === p.x && prev.y === p.y && prev.z === p.z && prev.yaw === p.yaw && prev.pitch === p.pitch && t - prev.t < 200) return;
@@ -1125,6 +1137,11 @@ export class Game {
       this.nextFireAt = now + 250;
     }
     if (me.color !== this.myColor) { this.myColor = me.color; this.vm.setColor(PLAYER_COLORS[me.color % PLAYER_COLORS.length]); }
+    if (this.ghost && !this.killcam && (this.ghost.colorIdx !== me.color || this.ghost.outfit !== me.outfit)) {
+      this.ghost.dispose(); // our killcam body follows our outfit and colour
+      this.ghost = new Avatar(this.scene, this.room.sessionId, me.name, me.color, me.outfit, this.weaponMat, this.shadows);
+      this.ghost.hide();
+    }
     const cfg = this.cfg;
     const only = isOnlyWeapon(cfg); // one weapon for the whole match: no "last weapon" look
     this.vm.setWeapon(this.weapon, false, !only && this.level === state.ladder.length - 1);
@@ -1400,7 +1417,7 @@ export class Game {
   private scoreRows(): ScoreRow[] {
     const rows: ScoreRow[] = [];
     this.state.players.forEach((p, id) => !p.spectator && rows.push({
-      id, name: p.name, color: p.color, level: p.level, weapon: p.weapon, kills: p.kills, deaths: p.deaths, alive: p.alive, away: !!p.away,
+      id, name: p.name, color: p.color, outfit: p.outfit, level: p.level, weapon: p.weapon, kills: p.kills, deaths: p.deaths, alive: p.alive, away: !!p.away,
     }));
     rows.sort((a, b) => b.level - a.level || b.kills - a.kills || a.deaths - b.deaths);
     return rows;

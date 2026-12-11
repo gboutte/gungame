@@ -3,7 +3,7 @@ import { GameState, Player } from "./state";
 import {
   MAX_PLAYERS, PATCH_RATE_MS, SERVER_TICK_MS, EYE_HEIGHT, STEP_HEIGHT, CROUCH_DROP,
   MAX_HP, RESPAWN_DELAY_MS, SPAWN_PROTECTION_MS, END_SCREEN_MS, MAX_LAG_COMPENSATION_MS,
-  PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS, RECONNECT_GRACE_S, RECONNECT_BODY_S,
+  PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS, OUTFIT_COUNT, RECONNECT_GRACE_S, RECONNECT_BODY_S,
 } from "../shared/constants";
 import {
   WEAPONS, KNIFE_INDEX, QUICK_MELEE_COOLDOWN_MS, isBackstab, minShotGapMs, type WeaponDef,
@@ -24,7 +24,7 @@ import {
 } from "../shared/playerCollision";
 import type {
   JoinOptions, RoomMetadata, InputMsg, ShootMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg,
-  EndStat, WinMsg, SpectateMsg,
+  EndStat, WinMsg, SpectateMsg, LookMsg,
   SpawnMsg, CorrectMsg, MeleeMsg, CookMsg, NadeBonusMsg, ThrowMsg, NadeMsg, BoomMsg, PongMsg, DevAction, DevLogMsg, ProgressMsg, FaaahMsg, FaaahReason,
 } from "../shared/protocol";
 
@@ -51,6 +51,9 @@ interface Runtime {
   cookAt?: number; // grenade pinned at (server ms), 0 = not cooking
   movedAt?: number; // player collision: last time the position changed
   ghostUntil?: number; // player collision: not enforced before this (spawn, end of the spawn protection)
+  lookAt?: number; // last outfit / colour change (server ms)
+  pendingLook?: LookMsg; // chosen while alive: applied at the next spawn
+  fresh?: boolean; // has neither moved nor attacked since the last spawn (a look change still applies at once)
 }
 
 interface SnapPos { x: number; y: number; z: number; yaw: number; crouch: boolean }
@@ -69,6 +72,12 @@ function sanitizeName(raw: unknown, fallback: string, max = 16): string {
   const s = typeof raw === "string" ? raw.replace(/[^\p{L}\p{N} _\-.!?']/gu, "").trim().slice(0, max) : "";
   return s || fallback;
 }
+
+/** A valid index below `count` sent by a client (outfit, colour), or -1. */
+function lookIndex(raw: unknown, count: number): number {
+  return typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw < count ? raw : -1;
+}
+const LOOK_INTERVAL_MS = 400;
 
 function isNum(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n);
@@ -136,6 +145,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.onMessage("cook", (client, msg: CookMsg) => this.handleCook(client, msg));
     this.onMessage("throw", (client, msg: ThrowMsg) => this.handleThrow(client, msg));
     this.onMessage("reload", (client) => this.handleReload(client));
+    this.onMessage("look", (client, msg: LookMsg) => this.handleLook(client, msg));
     this.onMessage("dev", (client, msg: DevAction) => this.handleDev(client, msg));
     this.onMessage("ping", (client, c: number) => {
       if (isNum(c)) client.send("pong", { c, s: Date.now(), l: Math.round(this.tickMs * 100) / 100 } satisfies PongMsg);
@@ -155,7 +165,11 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.forEach((o) => used.add(o.color));
     let color = 0;
     while (used.has(color) && color < PLAYER_COLORS.length - 1) color++;
-    p.color = color;
+    // the colour asked for, unless another player wears it (players must stay distinguishable)
+    const wanted = lookIndex(options?.color, PLAYER_COLORS.length);
+    p.color = wanted >= 0 && !this.colorTaken(wanted, client.sessionId) ? wanted : color;
+    const outfit = lookIndex(options?.outfit, OUTFIT_COUNT);
+    p.outfit = outfit >= 0 ? outfit : p.color % OUTFIT_COUNT; // older client: as before, from the colour
     // Late joiners start at the lowest level currently in play.
     let minLevel = Infinity;
     this.state.players.forEach((o) => { if (!o.dummy && !o.spectator) minLevel = Math.min(minLevel, o.level); });
@@ -169,6 +183,41 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     });
     if (options?.spectator) { p.spectator = true; p.alive = false; }
     else this.spawn(client.sessionId);
+  }
+
+  /** Is this colour worn by another player? Dummies do not count: a player may take a dummy's colour. */
+  private colorTaken(color: number, exceptId: string): boolean {
+    let taken = false;
+    this.state.players.forEach((o, id) => { if (id !== exceptId && !o.dummy && o.color === color) taken = true; });
+    return taken;
+  }
+
+  /**
+   * Outfit / colour changed from the pause menu. Alive: kept for the next spawn (no change of look in the middle
+   * of a fight). Dead, spectating, parked, or not moved nor attacked since the spawn ("Prêt ?" screen): at once. A colour worn by another player is refused.
+   */
+  private handleLook(client: Client, msg: LookMsg) {
+    const p = this.state.players.get(client.sessionId);
+    const r = this.rt.get(client.sessionId);
+    if (!p || !r || !msg) return;
+    const now = Date.now();
+    if (now - (r.lookAt ?? 0) < LOOK_INTERVAL_MS) return; // every change rebuilds a character on each client
+    r.lookAt = now;
+    const outfit = lookIndex(msg.outfit, OUTFIT_COUNT);
+    const color = lookIndex(msg.color, PLAYER_COLORS.length);
+    const want = (r.pendingLook ??= {});
+    if (outfit >= 0) want.outfit = outfit;
+    if (color >= 0) want.color = color;
+    if (!p.alive || r.fresh) this.applyLook(client.sessionId, p, r);
+  }
+
+  /** The colour is checked when it is applied: someone may have taken it since the click (the current one stays). */
+  private applyLook(id: string, p: Player, r: Runtime) {
+    const want = r.pendingLook;
+    if (!want) return;
+    r.pendingLook = undefined;
+    if (want.outfit !== undefined) p.outfit = want.outfit;
+    if (want.color !== undefined && !this.colorTaken(want.color, id)) p.color = want.color;
   }
 
   /**
@@ -362,6 +411,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (!p || !r || p.away) return; // parked players come back in onReconnect
     const now = Date.now();
     const pick = at ?? r.home ?? this.pickSpawn(id);
+    this.applyLook(id, p, r);
+    r.fresh = true;
 
     p.x = pick.x; p.y = pick.y; p.z = pick.z; p.yaw = pick.yaw; p.pitch = 0;
     p.crouch = false;
@@ -419,6 +470,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const maxSpeed = Math.max(maxHorizSpeed(mp), grace ? this.moveGrace.speed : 0);
     const jumpV = Math.max(jumpVelocity(mp), grace ? this.moveGrace.jumpV : 0);
     const horiz = Math.hypot(m.x - p.x, m.z - p.z);
+    if (horiz > 0.05) r.fresh = false;
     const up = m.y - p.y;
     const okHoriz = horiz <= maxSpeed * dt * 1.5 + 0.6;
     const okUp = up <= jumpV * dt * 1.3 + STEP_HEIGHT + 0.3;
@@ -488,6 +540,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing") return;
     if (m.life !== p.life || m.level !== p.level) return;
+    r.fresh = false;
     if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum)) return;
 
     const now = Date.now();
@@ -711,6 +764,11 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     p.name = `Mannequin ${this.dummyCount}`;
     p.dummy = true;
     p.color = (this.dummyCount + 3) % PLAYER_COLORS.length;
+    // a colour nobody wears yet, when there is one left
+    const worn = new Set<number>();
+    this.state.players.forEach((o) => worn.add(o.color));
+    for (let k = 0; k < PLAYER_COLORS.length && worn.has(p.color); k++) p.color = (p.color + 1) % PLAYER_COLORS.length;
+    p.outfit = this.dummyCount % OUTFIT_COUNT;
     this.state.players.set(id, p);
     this.rt.set(id, {
       lastInputAt: Date.now(), lastShotAt: 0, ammo: 0, reloadUntil: 0, respawnAt: 0, protectedUntil: 0, home: spot,
@@ -736,6 +794,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    r.fresh = false;
     if (!grenadesEnabled(this.cfg) || r.cookAt) return;
     const now = Date.now();
     if (p.nadeAt && now < p.nadeAt - 300) return;
@@ -766,6 +825,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    r.fresh = false;
     if (!grenadesEnabled(this.cfg)) return;
     if (!Array.isArray(m.o) || !Array.isArray(m.v) || !m.o.every(isNum) || !m.v.every(isNum)) return;
     const now = Date.now();
@@ -831,6 +891,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    r.fresh = false;
     if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum) || !m.d.every(isNum)) return;
     const now = Date.now();
     if (now - (r.lastMeleeAt ?? 0) < QUICK_MELEE_COOLDOWN_MS * 0.7) return;

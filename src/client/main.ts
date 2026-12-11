@@ -1,7 +1,7 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { ROOM_NAME, PLAYER_COLORS, RECONNECT_GRACE_S } from "../shared/constants";
+import { ROOM_NAME, PLAYER_COLORS, OUTFIT_COUNT, RECONNECT_GRACE_S } from "../shared/constants";
 import { weaponAssetsReady } from "./models";
-import type { JoinOptions } from "../shared/protocol";
+import type { JoinOptions, LookMsg } from "../shared/protocol";
 import { Game, type Settings } from "./game";
 import { ACTIONS, DEFAULT_BINDS, sanitizeBinds, keyLabel, type Action } from "./binds";
 import { Sfx } from "./audio";
@@ -227,6 +227,104 @@ syncVis();
 nameInput.value = localStorage.getItem("gungame.name") || "";
 nameInput.addEventListener("input", () => localStorage.setItem("gungame.name", nameInput.value.trim()));
 
+// ------------------------------------------------------- look (outfit + colour)
+// Kept in localStorage like the pseudo and sent when joining. The server gives the colour if no other
+// player of the room wears it (else the first free one); the saved choice stays the player's preference.
+
+const LOOK_KEY = "gungame.look";
+const OUTFIT_NAMES = ["Soldat", "Mercenaire", "Hazmat"]; // order of KINDS in avatar.ts
+const COLOR_NAMES = ["rouge", "bleu", "jaune", "vert", "violet", "orange", "turquoise", "rose"]; // order of PLAYER_COLORS
+const validIdx = (v: unknown, n: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v < n;
+const look: { outfit: number; color: number } = (() => {
+  let raw: { outfit?: unknown; color?: unknown } = {};
+  try { raw = JSON.parse(localStorage.getItem(LOOK_KEY) || "{}") ?? {}; } catch { /* reset */ }
+  // nothing saved yet (first visit, or data from before this choice existed): drawn once, then kept
+  const l = {
+    outfit: validIdx(raw.outfit, OUTFIT_COUNT) ? raw.outfit : Math.floor(Math.random() * OUTFIT_COUNT),
+    color: validIdx(raw.color, PLAYER_COLORS.length) ? raw.color : Math.floor(Math.random() * PLAYER_COLORS.length),
+  };
+  if (l.outfit !== raw.outfit || l.color !== raw.color) try { localStorage.setItem(LOOK_KEY, JSON.stringify(l)); } catch { /* storage blocked */ }
+  return l;
+})();
+
+/** Outfit chips and colour swatches. `taken`: colours worn by other players (in a room), not selectable. */
+function renderLook(el: HTMLElement, sel: { outfit: number; color: number }, taken?: ReadonlySet<number>) {
+  const key = `${sel.outfit}|${sel.color}|${taken ? [...taken].join() : ""}`;
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.innerHTML = `<div><span class="lbl">Tenue</span><div class="chips" role="radiogroup" aria-label="Tenue">${OUTFIT_NAMES.map((n, i) =>
+    `<button type="button" role="radio" aria-checked="${i === sel.outfit}" data-outfit="${i}"${i === sel.outfit ? ' class="on"' : ""}>${n}</button>`).join("")}</div></div>
+    <div><span class="lbl">Couleur</span><div class="swatches" role="radiogroup" aria-label="Couleur">${PLAYER_COLORS.map((c, i) => {
+    const off = !!taken?.has(i) && i !== sel.color;
+    return `<button type="button" role="radio" aria-checked="${i === sel.color}" data-color="${i}" style="--c:${c}" class="${i === sel.color ? "on" : ""}${off ? " taken" : ""}"${off ? " disabled" : ""} title="${COLOR_NAMES[i]}${off ? " (déjà pris)" : ""}" aria-label="${COLOR_NAMES[i]}"></button>`;
+  }).join("")}</div></div>`;
+}
+
+// Lobby preview: its own small 3D view, in a separate chunk, alive only while the lobby is shown.
+let preview: import("./lookPreview").LookPreview | null = null;
+let previewWanted = false;
+function mountPreview() {
+  previewWanted = true;
+  if (preview) return;
+  import("./lookPreview").then(({ LookPreview }) => {
+    if (!previewWanted || preview) return;
+    const c = document.createElement("canvas");
+    $("lookPreview").replaceChildren(c);
+    preview = new LookPreview(c);
+    preview.set(look.outfit, PLAYER_COLORS[look.color]);
+  }).catch(() => { /* no WebGL to spare: the pickers are enough */ });
+}
+function unmountPreview() {
+  previewWanted = false;
+  preview?.dispose();
+  preview = null;
+  $("lookPreview").replaceChildren();
+}
+
+function syncLook() {
+  renderLook($("lobbyLook"), look);
+  preview?.set(look.outfit, PLAYER_COLORS[look.color]);
+}
+syncLook();
+
+// In a room: only what was clicked is sent (the server limits the rate, so the last choice goes out a bit later
+// if needed), and the pause menu shows the click at once, then what the server decided. Alive, the server keeps
+// the change for the next spawn: the click stays shown, with a note, until that life ends.
+const LOOK_SEND_MS = 450;
+let lookOut: LookMsg = {};
+let lookShown: LookMsg = {};
+let lookShownUntil = 0;
+let lookLife = -1;
+let lookSentAt = 0;
+let lookTimer = 0;
+function sendLook() {
+  clearTimeout(lookTimer);
+  const wait = lookSentAt + LOOK_SEND_MS - performance.now();
+  if (wait > 0) { lookTimer = window.setTimeout(sendLook, wait); return; }
+  if (!room) { lookOut = {}; return; }
+  lookSentAt = performance.now();
+  room.send("look", lookOut);
+  lookOut = {};
+}
+function onLookClick(e: Event) {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("[data-outfit],[data-color]");
+  if (!b || b.disabled) return;
+  const change: LookMsg = b.dataset.outfit !== undefined ? { outfit: Number(b.dataset.outfit) } : { color: Number(b.dataset.color) };
+  Object.assign(look, change);
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify(look)); } catch { /* storage blocked */ }
+  syncLook();
+  if (!room) return;
+  Object.assign(lookOut, change);
+  Object.assign(lookShown, change);
+  lookShownUntil = performance.now() + 1500;
+  lookLife = game?.pausePlayers().find((p) => p.me)?.life ?? -1;
+  sendLook();
+  renderPause();
+  window.setTimeout(renderPause, 750); // by then the server has applied it, or is holding it
+}
+$("lobbyLook").addEventListener("click", onLookClick);
+$("pauseLook").addEventListener("click", onLookClick);
+
 let inviteId = new URLSearchParams(location.search).get("r");
 
 async function showInvite(refresh = false) {
@@ -300,12 +398,12 @@ async function refreshRooms() {
       btn.className = "btn";
       btn.textContent = r.clients >= r.maxClients ? "Pleine" : "Rejoindre";
       btn.disabled = r.clients >= r.maxClients;
-      btn.onclick = () => join(enter(r.roomId, { name: playerName()! }), btn);
+      btn.onclick = () => join(enter(r.roomId, { name: playerName()!, ...look }), btn);
       const watch = document.createElement("button");
       watch.className = "btn ghost";
       watch.textContent = "Regarder";
       watch.title = "Rejoindre en spectateur (caméra libre)";
-      watch.onclick = () => join(() => client.joinById(r.roomId, { name: playerName()!, spectator: true } satisfies JoinOptions), watch);
+      watch.onclick = () => join(() => client.joinById(r.roomId, { name: playerName()!, spectator: true, ...look } satisfies JoinOptions), watch);
       li.append(info, count, watch, btn);
       return li;
     }));
@@ -319,6 +417,7 @@ function showLobby(error = "") {
   pause.classList.add("hidden");
   connecting.classList.add("hidden");
   lobbyError.textContent = error;
+  mountPreview();
   renderHistory();
   picker.refresh();
   showInvite();
@@ -332,6 +431,7 @@ function createRoom(btn: HTMLElement, opts: { isPublic: boolean; settings: GameS
   if (!name) return;
   join(() => client.create(ROOM_NAME, {
     name,
+    ...look,
     roomName: opts.roomName || `La partie de ${name}`,
     isPublic: opts.isPublic,
     settings: opts.settings,
@@ -348,7 +448,7 @@ $("quickBtn").addEventListener("click", async (e) => {
   if (!playerName()) return;
   await refreshRooms();
   const best = publicRooms.filter((r) => r.clients < r.maxClients).sort((a, b) => b.clients - a.clients)[0];
-  if (best) join(enter(best.roomId, { name: playerName()! }), btn);
+  if (best) join(enter(best.roomId, { name: playerName()!, ...look }), btn);
   else createRoom(btn, { isPublic: true, settings: PRESETS[0].settings });
 });
 
@@ -356,13 +456,13 @@ $("watchInviteBtn").addEventListener("click", (e) => {
   const name = playerName();
   if (!name || !inviteId) return;
   const id = inviteId;
-  join(() => client.joinById(id, { name, spectator: true } satisfies JoinOptions), e.currentTarget as HTMLElement);
+  join(() => client.joinById(id, { name, spectator: true, ...look } satisfies JoinOptions), e.currentTarget as HTMLElement);
 });
 
 $("joinInviteBtn").addEventListener("click", (e) => {
   const name = playerName();
   if (!name || !inviteId) return;
-  join(enter(inviteId, { name }), e.currentTarget as HTMLElement);
+  join(enter(inviteId, { name, ...look }), e.currentTarget as HTMLElement);
 });
 
 // Paste a link (…/?r=ID) or a bare room id.
@@ -374,7 +474,7 @@ $("codeForm").addEventListener("submit", (e) => {
   try { id = new URL(raw).searchParams.get("r") ?? raw; } catch { /* not a URL */ }
   id = id.replace(/[^A-Za-z0-9_-]/g, "");
   if (!id || !playerName()) return;
-  join(enter(id, { name: playerName()! }), (e.target as HTMLFormElement).querySelector("button")!);
+  join(enter(id, { name: playerName()!, ...look }), (e.target as HTMLFormElement).querySelector("button")!);
 });
 
 nameInput.addEventListener("keydown", (e) => {
@@ -503,6 +603,7 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
   clearInterval(roomsTimer);
   connecting.classList.add("hidden");
   lobby.classList.add("hidden");
+  unmountPreview(); // its WebGL context is given back before the game takes one
   const keep = new URLSearchParams(location.search);
   const amb = keep.get("amb"); // testing: force the ambiance (see ambiance.ts)
   history.replaceState(null, "", `/?r=${room.roomId}${keep.has("debug") ? "&debug" : ""}${amb ? `&amb=${encodeURIComponent(amb)}` : ""}`);
@@ -515,6 +616,19 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
 
   const r = room;
   saveSeat(r);
+  // The colour asked for is worn by someone else in this room: say which one we got instead.
+  $("lookNotice").classList.add("hidden");
+  lookOut = {}; lookShown = {}; lookShownUntil = 0; lookLife = -1;
+  const wanted = look.color;
+  const checkColor = () => {
+    if (room !== r || resume) return;
+    const mine = game?.pausePlayers().find((p) => p.me);
+    if (!mine) { r.onStateChange.once(checkColor); return; }
+    if (mine.color === wanted) return;
+    $("lookNotice").textContent = `Le ${COLOR_NAMES[wanted]} est déjà pris dans cette partie : tu joues en ${COLOR_NAMES[mine.color % COLOR_NAMES.length]}. Tu peux changer dans l'onglet « Apparence ».`;
+    $("lookNotice").classList.remove("hidden");
+  };
+  checkColor();
   r.reconnection.maxRetries = RECONNECT_RETRIES;
   let lastRx = performance.now();
   const heard = () => { lastRx = performance.now(); };
@@ -581,7 +695,7 @@ function setPaused(paused: boolean, title = "En pause") {
   pause.classList.toggle("hidden", !paused);
   clearInterval(pauseTimer);
   disarmQuit();
-  if (!paused) return;
+  if (!paused) { $("lookNotice").classList.add("hidden"); return; }
   $("pauseTitle").textContent = title;
   $("pauseHint").classList.remove("flash");
   $("pauseHint").innerHTML = "Clique n'importe où ou appuie sur <kbd>Entrée</kbd> pour reprendre";
@@ -597,6 +711,17 @@ function renderPause() {
   $("pauseRoom").textContent = `${st.name || "Partie"} · ${players.filter((p) => !p.dummy).length} joueur${players.filter((p) => !p.dummy).length > 1 ? "s" : ""}`;
   $("ownerBtn").classList.toggle("hidden", !game.isOwner);
   $("specBtn").textContent = game.isSpectator ? "Revenir en jeu" : "Passer spectateur";
+  const mine = players.find((p) => p.me);
+  if (mine) {
+    const taken = new Set(players.filter((p) => !p.me && !p.dummy).map((p) => p.color));
+    if (lookShown.outfit === mine.outfit) delete lookShown.outfit;
+    if (lookShown.color === mine.color || taken.has(lookShown.color!)) delete lookShown.color;
+    const waiting = mine.alive && mine.life === lookLife; // same life as the click: the server is holding it
+    if (!waiting && performance.now() >= lookShownUntil) lookShown = {};
+    renderLook($("pauseLook"), { outfit: lookShown.outfit ?? mine.outfit, color: lookShown.color ?? mine.color }, taken);
+    const settled = performance.now() >= lookShownUntil - 800; // not before the server had time to apply it
+    $("lookPending").classList.toggle("hidden", !waiting || !settled || !Object.keys(lookShown).length);
+  }
   const list = $("pausePlayers");
   list.replaceChildren(...players.map((p) => {
     const li = document.createElement("li");

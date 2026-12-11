@@ -7,7 +7,12 @@ export interface JoinOptions {
   isPublic?: boolean;
   settings?: Partial<GameSettings>;
   spectator?: boolean; // join as a spectator (free camera)
+  outfit?: number; // wanted outfit (0..OUTFIT_COUNT-1); left out: the server picks one
+  color?: number; // wanted colour (index in PLAYER_COLORS); given if no other player has it, else the first free one
 }
+
+/** client -> server: change of outfit and/or colour during a match (pause menu). Same rules as on join. */
+export interface LookMsg { outfit?: number; color?: number }
 
 export interface RoomMetadata {
   roomName: string;

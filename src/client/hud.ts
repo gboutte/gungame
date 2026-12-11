@@ -12,7 +12,7 @@ const CROSSHAIR: Record<string, string> = {
   burst: "burst", lmg: "lmg", shotgun: "shotgun", sniper: "sniper", knife: "knife",
 };
 
-export interface ScoreRow { id: string; name: string; color: number; level: number; weapon: number; kills: number; deaths: number; alive: boolean; away?: boolean }
+export interface ScoreRow { id: string; name: string; color: number; outfit: number; level: number; weapon: number; kills: number; deaths: number; alive: boolean; away?: boolean }
 
 function esc(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

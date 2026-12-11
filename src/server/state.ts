@@ -25,6 +25,7 @@ export class Player extends Schema {
   @type("boolean") dummy = false;
   @type("boolean") god = false;
   @type("boolean") away = false; // disconnected and parked: out of the world, seat and score kept
+  @type("uint8") outfit = 0; // character model worn (0..OUTFIT_COUNT-1), chosen by the player
 }
 
 /** Testing options, editable by the room owner from the F2 menu. */

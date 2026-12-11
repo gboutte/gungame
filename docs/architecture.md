@@ -95,5 +95,12 @@ partagé). Voir `docs/perf-guidelines.md`.
 - **Mode « Une seule arme »** (`ladder: "only"`, `isOnlyWeapon(cfg)`) : le parcours ne contient qu'une arme et
   tout le monde reste au niveau 0 ; on gagne à `killTarget` kills. Tout code qui lit « dernière arme » par
   `level === ladder.length - 1` (victoire, arme dorée, effets, toasts) exclut ce mode.
+- **Tenue et couleur** : `Player.outfit` (index dans `KINDS` de `client/avatar.ts`, `OUTFIT_COUNT`) et
+  `Player.color` (index dans `PLAYER_COLORS`) sont deux choix du joueur, indépendants. Le client les garde dans
+  `localStorage` (`gungame.look`), les envoie à l'entrée (`JoinOptions`) et en partie (message `look`, menu
+  pause). Le serveur refuse une couleur portée par un autre joueur (les mannequins ne comptent pas) : à l'entrée
+  il donne la première libre. Un changement demandé par un joueur en vie attend sa prochaine réapparition, sauf s'il n'a ni bougé
+  ni attaqué depuis son apparition (`Runtime.fresh`, écran « Prêt ? »)
+  (`Runtime.pendingLook`, appliqué dans `spawn`, couleur revérifiée à ce moment). Quand l'un des deux change, `Game.redress` reconstruit le personnage.
 - **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
   envoie un message ou classe les joueurs en tient compte.
