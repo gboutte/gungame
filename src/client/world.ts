@@ -34,7 +34,7 @@ export function paint(mesh: Mesh, hex: string, jitter = 0) {
 /** `dressing`: the dressing module (props.ts `loadDecor`, lazy chunk); without it the map is bare. */
 export function buildWorld(
   scene: Scene, amb: Ambiance = AMBIANCES.day, map: MapDef = getMap(undefined), dressing?: Decor,
-): { arena: Mesh; scenery: Mesh } {
+): { arena: Mesh; scenery: Mesh; dispose: () => void } {
   const parts: Mesh[] = [];
   const decor: Mesh[] = [];
   const theme = map.scenery;
@@ -113,13 +113,20 @@ export function buildWorld(
   arena.receiveShadows = true;
   const scenery = merge(decor, "scenery");
 
-  buildSky(scene, amb);
+  // everything made here, for `dispose` (the map changes between two matches)
+  const owned: Mesh[] = [arena, scenery, buildSky(scene, amb)];
   if (amb.lamps && map.lamps.length) {
     // sodium orange on the docks, warm tungsten elsewhere
-    buildLamps(scene, mat, map.lamps, theme === "harbor" ? new Color3(1, 0.62, 0.3) : new Color3(1, 0.72, 0.38));
+    owned.push(...buildLamps(scene, mat, map.lamps, theme === "harbor" ? new Color3(1, 0.62, 0.3) : new Color3(1, 0.72, 0.38)));
   }
 
-  return { arena, scenery };
+  /** Frees the meshes, materials and textures of this world. Compiled shaders stay cached for the next one. */
+  const dispose = () => {
+    const mats = new Set(owned.map((m) => m.material));
+    for (const m of owned) m.dispose();
+    for (const m of mats) m?.dispose(false, true);
+  };
+  return { arena, scenery, dispose };
 }
 
 /** Kinds that get the dark top cap. */
@@ -317,7 +324,7 @@ function palm(scene: Scene, deco: Deco, x: number, z: number, s: number, rand: (
 
 // ------------------------------------------------------------------------- sky
 // One unlit mesh: a vertex-coloured gradient dome + the sun/moon disc (+ stars at night).
-function buildSky(scene: Scene, amb: Ambiance) {
+function buildSky(scene: Scene, amb: Ambiance): Mesh {
   const R = 320;
   const parts: Mesh[] = [];
   const dome = CreateSphere("sky", { diameter: R * 2, segments: 16, sideOrientation: Mesh.BACKSIDE }, scene);
@@ -365,12 +372,13 @@ function buildSky(scene: Scene, amb: Ambiance) {
   sky.isPickable = false;
   sky.applyFog = false;
   sky.freezeWorldMatrix();
+  return sky;
 }
 
 // ---------------------------------------------------------------------- lamps
 // Night only. Wall lamps placed by the map, all baked: the fixtures are one mesh with the lit world
 // material, the light itself is additive quads (bulb glow, wall wash, floor pool) merged into one mesh.
-function buildLamps(scene: Scene, worldMat: StandardMaterial, lamps: readonly LampDef[], warm: Color3) {
+function buildLamps(scene: Scene, worldMat: StandardMaterial, lamps: readonly LampDef[], warm: Color3): Mesh[] {
   const fixtures: Mesh[] = [];
   const light: Mesh[] = [];
   const quad = (w: number, h: number, at: Vector3, normal: Vector3, k: number) => {
@@ -443,6 +451,7 @@ function buildLamps(scene: Scene, worldMat: StandardMaterial, lamps: readonly La
   glow.material = m;
   glow.isPickable = false;
   glow.freezeWorldMatrix();
+  return [fx, glow];
 }
 
 // ------------------------------------------------------------------- box details

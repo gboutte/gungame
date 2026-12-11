@@ -29,7 +29,8 @@ import type {
 } from "../shared/protocol";
 import { buildWorld } from "./world";
 import { getMap, setActiveMap } from "../shared/map";
-import { loadDecor } from "./props";
+import type { Mesh } from "@babylonjs/core/Meshes/mesh";
+import { loadDecor, type Decor } from "./props";
 import { pickAmbiance, applyAmbiance, type Ambiance } from "./ambiance";
 import { Avatar, GUN_SIZE, preloadCharacters, type Sample } from "./avatar";
 import { prewarmWeapons } from "./models";
@@ -72,6 +73,7 @@ interface PlayerView {
 }
 interface StateView {
   phase: string; winner: string; restartAt: number; ownerId: string; leaderId?: string; name?: string;
+  mapId?: string; mapSeq?: number; // map in play (missing on a server older than this client)
   settings: string; ladder: ArrayLike<number> & Iterable<number>; endsAt: number;
   dev: { closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean };
   move?: MoveParams;
@@ -88,6 +90,14 @@ export class Game {
   private camera: FreeCamera;
   private shadows: ShadowGenerator;
   private ambiance: Ambiance;
+  private hemi: HemisphericLight;
+  private sun: DirectionalLight;
+  // The map in play (state.mapId) and the world built from it; see syncMap.
+  private mapId = "";
+  private mapSeq = -1;
+  private world: { arena: Mesh; dispose: () => void } | null = null;
+  private decor: Decor | undefined; // dressing module (lazy chunk)
+  private decorReady = false;
   private weaponMat: StandardMaterial;
   private fx: Fx;
   private podium: Podium; // end-of-match celebration, built once and hidden until a match ends
@@ -181,8 +191,8 @@ export class Game {
     cam.fov = (settings.fov * Math.PI) / 180;
     cam.inputs.clear();
 
-    const hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene);
-    const sun = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene);
+    const hemi = (this.hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene));
+    const sun = (this.sun = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene));
     this.ambiance = pickAmbiance(room.roomId);
     applyAmbiance(scene, hemi, sun, this.ambiance);
 
@@ -192,21 +202,14 @@ export class Game {
     this.shadows.bias = 0.0015;
     this.shadows.normalBias = 0.02;
     this.shadows.darkness = this.ambiance.shadowDarkness;
-    // The map is a match setting: build it once the first state (settings) has arrived, with the
-    // dressing (lazy chunk, loaded meanwhile).
-    const decorReady = loadDecor().catch(() => undefined);
-    const buildMap = () => {
-      if (scene.isDisposed) return;
-      const map = getMap(this.cfg.map);
-      setActiveMap(map); // shared physics / grenades on this client now use this map
-      void decorReady.then((decor) => {
-        if (scene.isDisposed) return;
-        this.podium.place(map.podium); // async: runs after the constructor has built the podium
-        const { arena } = buildWorld(scene, this.ambiance, map, decor);
-        this.shadows.addShadowCaster(arena, false);
-      });
-    };
-    if (this.state?.settings) buildMap(); else room.onStateChange.once(buildMap);
+    // The map comes with the state (`mapId`) and may change between two matches: `syncMap` follows it.
+    // The world is built once the dressing (lazy chunk, loaded meanwhile) is there.
+    void loadDecor().catch(() => undefined).then((decor) => {
+      this.decor = decor;
+      this.decorReady = true;
+      if (!scene.isDisposed && this.mapId) this.buildMapWorld(); // async: runs after the constructor
+    });
+    if (this.state?.settings) this.syncMap(); else room.onStateChange.once(() => this.syncMap());
 
     this.weaponMat = new StandardMaterial("weaponMat", scene);
     this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
@@ -246,6 +249,56 @@ export class Game {
     this.hud.setCrosshair(s.crosshair, s.crosshairColor, s.crosshairSize);
     this.sfx.volume = s.volume;
     this.setPostFx(s.postfx);
+  }
+
+  // ------------------------------------------------------------- map
+
+  /**
+   * Follows the map in play: at the first state, then whenever the server puts another one in play
+   * (new match of a "random map" room, map changed in F2). The shared physics switch at once, with the
+   * spawn position of the same patch; the world is rebuilt in the same frame.
+   */
+  private syncMap() {
+    const state = this.state;
+    if (!state?.settings || this.scene.isDisposed) return;
+    const id = state.mapId || this.cfg.map, seq = state.mapSeq ?? 0;
+    if (id === this.mapId && seq === this.mapSeq) return;
+    this.mapId = id;
+    this.mapSeq = seq;
+    const map = getMap(id);
+    setActiveMap(map); // shared physics / grenades on this client now use this map
+    if (this.world) this.hud.toast("Nouvelle partie !", `Carte : ${map.name}`);
+    if (this.decorReady) this.buildMapWorld();
+  }
+
+  /**
+   * Builds the world of `mapId` in place of the previous one. The only place that creates meshes and
+   * materials after the start: it runs between two matches, never during a fight.
+   */
+  private buildMapWorld() {
+    const map = getMap(this.mapId);
+    if (this.world) {
+      this.shadows.removeShadowCaster(this.world.arena, false);
+      this.world.dispose();
+      this.world = null;
+      // what was left on the walls and in the air of the previous map
+      this.nades.clear();
+      this.fx.clearHoles();
+    }
+    // another map, another ambiance (the first one of the room keeps the one drawn from the room id)
+    const amb = pickAmbiance(this.mapSeq > 0 ? `${this.room.roomId}:${this.mapSeq}` : this.room.roomId);
+    if (amb !== this.ambiance) {
+      this.ambiance = amb;
+      applyAmbiance(this.scene, this.hemi, this.sun, amb);
+      this.shadows.darkness = amb.shadowDarkness;
+      if (this.pipeline) { this.pipeline.dispose(); this.pipeline = null; this.setPostFx(this.postFxWanted); } // grading
+    }
+    this.podium.place(map.podium);
+    // thousands of boxes are made and merged: no bookkeeping of the active meshes for each one
+    this.scene.blockfreeActiveMeshesAndRenderingGroups = true;
+    this.world = buildWorld(this.scene, this.ambiance, map, this.decor);
+    this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
+    this.shadows.addShadowCaster(this.world.arena, false);
   }
 
   // ------------------------------------------------------------- post-process
@@ -1088,6 +1141,7 @@ export class Game {
     const me = this.me;
     const state = this.state;
     if (!me || !state) return;
+    this.syncMap(); // before any movement: the map may have changed with this patch
 
     // Spawn fallback (if the state arrives before / without the spawn message).
     if (me.alive && me.life > this.life) this.applySpawn(me.life, me.x, me.y, me.z, me.yaw);
@@ -1280,7 +1334,7 @@ export class Game {
     // narrower: the card would hide the podium, so the podium has the screen alone for a few seconds first
     const podiumIntro = this.podium.sync(ended, rows, dt, this.camera, END_SCREEN_MS - (state.restartAt - this.serverNow()));
     this.hud.end(ended && (side || !podiumIntro), state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId, side);
-    this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg, ladder[0]) : "", only ? cfg.killTarget : 0);
+    this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg, ladder[0], true, state.mapId) : "", only ? cfg.killTarget : 0);
 
     const dev = state.dev;
     let dummies = 0, gods = 0, players = 0;

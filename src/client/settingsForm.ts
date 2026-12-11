@@ -37,7 +37,7 @@ const FIELDS: (Field | string)[] = [
 ];
 
 export function renderSettingsForm(values: GameSettings = DEFAULT_SETTINGS): string {
-  // the map is picked with chips (presets.ts) and cannot change during a match: carried as a hidden value
+  // the map is picked with chips (presets.ts): carried as a hidden value
   const map = `<input type="hidden" data-k="map" value="${String(values.map ?? DEFAULT_SETTINGS.map).replace(/[^a-z0-9_-]/gi, "")}" />`;
   return `<div class="settings-form">${map}${FIELDS.map((f) => {
     if (typeof f === "string") return `<div class="grp">${f}</div>`;

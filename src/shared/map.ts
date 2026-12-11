@@ -1,6 +1,6 @@
 // Map registry. Each map is a list of axis-aligned boxes used for rendering on the client and for
 // collisions / bullet raycasts / grenade bounces on both client and server (see maps/builder.ts).
-// The map is a match setting (`GameSettings.map`), chosen when the room is created.
+// The map is a match setting (`GameSettings.map`): one map, or MAP_RANDOM for another one each match.
 import { ARENA } from "./maps/arena";
 import { DOCKS } from "./maps/docks";
 import { DESERT } from "./maps/desert";
@@ -12,10 +12,18 @@ export type { BoxKind, MapBox, MapDef, SpawnPoint, LampDef, SceneryKind, DecorDe
 export const MAP_LIST: readonly MapDef[] = [ARENA, DOCKS, DESERT];
 export const MAP_IDS: readonly string[] = MAP_LIST.map((m) => m.id);
 export const DEFAULT_MAP_ID = ARENA.id;
+/** Value of the `map` setting that draws another map for each match (the one in play is `GameState.mapId`). */
+export const MAP_RANDOM = "random";
 
 /** Unknown or missing id (old saved settings) → the original arena. */
 export function getMap(id: string | undefined): MapDef {
   return MAP_LIST.find((m) => m.id === id) ?? ARENA;
+}
+
+/** A map id drawn at random, never `not` (the map just played). */
+export function drawMapId(not?: string, rand: () => number = Math.random): string {
+  const pool = MAP_IDS.filter((id) => id !== not);
+  return pool[Math.floor(rand() * pool.length)] ?? DEFAULT_MAP_ID;
 }
 
 // ------------------------------------------------------------------ active map (client)

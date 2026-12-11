@@ -12,7 +12,7 @@ import {
   sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
   REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings, grenadesEnabled, isOnlyWeapon, ONLY_RANDOM,
 } from "../shared/settings";
-import { getMap, type MapBox, type MapDef, type SpawnPoint } from "../shared/map";
+import { MAP_RANDOM, drawMapId, getMap, type MapBox, type MapDef, type SpawnPoint } from "../shared/map";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import { GRENADE_SELF_MULT, GRENADE_WEAPON, grenadeDamage, simulateGrenade } from "../shared/grenade";
 import { FEATURES } from "./features";
@@ -100,7 +100,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   /** After a movement tuning change, the previous (looser) limits stay valid for a moment. */
   private moveGrace = { until: 0, speed: 0, jumpV: 0 };
   private cfg: GameSettings = DEFAULT_SETTINGS;
-  /** Chosen at creation (`cfg.map`), never changes afterwards: collisions, raycasts, spawns. */
+  /** Map in play (`state.mapId`): collisions, raycasts, spawns. Changes only in `useMap`, between two matches. */
   private map: MapDef = getMap(DEFAULT_SETTINGS.map);
   /** Grenades in flight: they explode at `at` (server time) at the simulated point. */
   private nades: { owner: string; at: number; pos: [number, number, number]; radius: number; damage: number }[] = [];
@@ -295,15 +295,41 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private applySettings(s: GameSettings) {
     if (!FEATURES.faaah) s = { ...s, faaah: false };
     this.cfg = s;
-    this.map = getMap(s.map);
+    // a fixed map applies at once; "random" keeps the map in play until the next match start (restartMatch)
+    if (s.map !== MAP_RANDOM) this.useMap(s.map);
+    else if (!this.state.mapId) this.useMap(drawMapId());
     this.mpCache = null;
     this.state.settings = JSON.stringify(s);
     this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder, Math.random, s.onlyWeapon));
     this.maxClients = s.maxPlayers;
     void this.setMatchmaking({
       maxClients: s.maxPlayers,
-      metadata: { roomName: this.listingName, isPublic: this.listingPublic, summary: settingsSummary(s, this.state.ladder[0]) },
+      metadata: { roomName: this.listingName, isPublic: this.listingPublic, summary: this.summary() },
     });
+  }
+
+  /** Room list / invitation line: names the weapon and the map drawn for the match in play. */
+  private summary() {
+    return settingsSummary(this.cfg, this.state.ladder[0], true, this.state.mapId);
+  }
+
+  /** Puts a map in play. Only between two matches: positions, grenades and history belong to the old one. */
+  private useMap(id: string) {
+    const map = getMap(id);
+    if (map.id === this.state.mapId) return;
+    const first = !this.state.mapId;
+    if (!first) this.state.mapSeq = (this.state.mapSeq + 1) % 256;
+    this.map = map;
+    this.state.mapId = map.id;
+    this.history.length = 0;
+    // dummies stood where they were placed on the previous map
+    let n = 0;
+    this.state.players.forEach((p, id) => {
+      const r = this.rt.get(id);
+      if (p.dummy && r) r.home = map.closeSpawns[n++ % map.closeSpawns.length];
+    });
+    // the clients learn the map before the `spawn` messages that follow (messages do not wait for the patch)
+    if (!first) this.broadcastPatch();
   }
 
   private startClock() {
@@ -328,6 +354,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.nades = [];
     this.state.phase = "playing";
     this.state.winner = "";
+    // "Carte aléatoire": another map for each match, never the one just played
+    const mapWas = this.state.mapId, ladderWas = this.state.ladder[0];
+    if (this.cfg.map === MAP_RANDOM) this.useMap(drawMapId(mapWas));
     if (this.cfg.ladder === "random") this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder("random"));
     // "Une seule arme" with a random weapon: another one for each match
     if (isOnlyWeapon(this.cfg) && this.cfg.onlyWeapon === ONLY_RANDOM) {
@@ -335,9 +364,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       let next = prev;
       for (let i = 0; i < 8 && next === prev; i++) next = buildLadder("only")[0];
       this.state.ladder.splice(0, this.state.ladder.length, next);
-      // the room list names the weapon in play
-      void this.setMetadata({ roomName: this.listingName, isPublic: this.listingPublic, summary: settingsSummary(this.cfg, next) });
     }
+    // the room list names the weapon and the map in play
+    if (this.state.ladder[0] !== ladderWas || this.state.mapId !== mapWas) void this.setMetadata({ roomName: this.listingName, isPublic: this.listingPublic, summary: this.summary() });
     this.startClock();
     this.state.leaderId = "";
     this.state.players.forEach((p, id) => {
@@ -591,10 +620,10 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
         break;
       }
       case "settings": {
-        const s = sanitizeSettings({ ...this.cfg, ...(m.value ?? {}), map: this.cfg.map }); // the map is fixed
+        const s = sanitizeSettings({ ...this.cfg, ...(m.value ?? {}) });
         this.applySettings(s);
         this.restartMatch();
-        log(`Paramètres appliqués, partie relancée : ${settingsSummary(s)}`);
+        log(`Paramètres appliqués, partie relancée : ${this.summary()}`);
         break;
       }
       case "move": {
