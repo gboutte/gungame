@@ -21,7 +21,7 @@ import type { AnimationGroup } from "@babylonjs/core/Animations/animationGroup";
 import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGenerator";
 import type { Observer } from "@babylonjs/core/Misc/observable";
-import { GUN_SIZE, characterKits } from "./avatar";
+import { GUN_SIZE, characterKits, type Kit } from "./avatar";
 import { buildWeaponMesh } from "./models";
 import { PLAYER_COLORS, HEAD_TOP } from "../shared/constants";
 
@@ -61,6 +61,16 @@ interface Rig {
   hand: TransformNode | null;
   upperArm: TransformNode | null;
   lowerArm: TransformNode | null;
+  // on a model with its own skeleton: kit bone frame -> its bone frame (and back), for the winner's arm
+  upperFrame?: [Quaternion, Quaternion];
+  lowerFrame?: [Quaternion, Quaternion];
+}
+
+/** Turns a bone around one of the *kit bone's* axes (`frame`: see Rig), on top of its current rotation. */
+function turn(bone: TransformNode, frame: [Quaternion, Quaternion] | undefined, axis: Vector3, angle: number) {
+  Quaternion.RotationAxisToRef(axis, angle, TMP_Q);
+  if (frame) { frame[1].multiplyToRef(TMP_Q, TMP_Q2); TMP_Q2.multiplyToRef(frame[0], TMP_Q); }
+  bone.rotationQuaternion!.multiplyInPlace(TMP_Q);
 }
 
 interface Slot {
@@ -74,13 +84,15 @@ interface Slot {
   hand: TransformNode | null;
   upperArm: TransformNode | null;
   lowerArm: TransformNode | null;
+  upperFrame?: [Quaternion, Quaternion];
+  lowerFrame?: [Quaternion, Quaternion];
   weapon: Mesh | null;
   tag: Mesh;
   on: boolean;
 }
 
 const AXIS_X = Vector3.Right(), AXIS_Z = Vector3.Forward();
-const TMP_Q = new Quaternion();
+const TMP_Q = new Quaternion(), TMP_Q2 = new Quaternion();
 const TMP_V = new Vector3();
 const INV = new Matrix();
 
@@ -224,8 +236,9 @@ export class Podium {
 
   /** One outfit for each of the three slots, instantiated from the shared character asset, hidden
    * until the end of a match. Called once per outfit, in `Player.outfit` order. */
-  private buildSoldiers(k: { c: AssetContainer; main: string; scale: number; minY: number }) {
+  private buildSoldiers(k: Kit & { main: string }) {
     const main = k.c.materials.find((m) => m.name === k.main);
+    const frame = (bone: string): [Quaternion, Quaternion] | undefined => { const f = k.frames?.get(bone); return f && [f, Quaternion.Inverse(f)]; };
     this.slots.forEach((s, i) => {
       const tag = `pod${i}k${s.rigs.length}_`;
       const inst = k.c.instantiateModelsToScene((n) => tag + n, false, { doNotInstantiate: true });
@@ -249,6 +262,7 @@ export class Podium {
         hand: nodes.find((n) => n.name.endsWith("Index1.R")) ?? null,
         upperArm: nodes.find((n) => n.name.endsWith("UpperArm.R")) ?? null,
         lowerArm: nodes.find((n) => n.name.endsWith("LowerArm.R")) ?? null,
+        upperFrame: frame("UpperArm.R"), lowerFrame: frame("LowerArm.R"),
       });
       model.setEnabled(false);
     });
@@ -313,6 +327,7 @@ export class Podium {
       s.model = rig?.model ?? null; s.baseY = rig?.baseY ?? 0; s.mat = rig?.mat ?? null;
       s.anims = rig?.anims ?? new Map(); s.hand = rig?.hand ?? null;
       s.upperArm = rig?.upperArm ?? null; s.lowerArm = rig?.lowerArm ?? null;
+      s.upperFrame = rig?.upperFrame; s.lowerFrame = rig?.lowerFrame;
       if (s.weapon) { this.shadows?.removeShadowCaster(s.weapon); s.weapon.dispose(); s.weapon = null; }
       if (!e) return;
       const hex = PLAYER_COLORS[e.color % PLAYER_COLORS.length];
@@ -349,13 +364,13 @@ export class Podium {
         s.model.position.y = s.baseY + hop * 0.1;
         if (s.upperArm) {
           s.upperArm.rotationQuaternion ??= Quaternion.FromEulerVector(s.upperArm.rotation);
-          s.upperArm.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxisToRef(AXIS_Z, ARM.upZ, TMP_Q));
-          s.upperArm.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxisToRef(AXIS_X, ARM.upX + beat * 0.13, TMP_Q));
+          turn(s.upperArm, s.upperFrame, AXIS_Z, ARM.upZ);
+          turn(s.upperArm, s.upperFrame, AXIS_X, ARM.upX + beat * 0.13);
         }
         if (s.lowerArm) {
           s.lowerArm.rotationQuaternion ??= Quaternion.FromEulerVector(s.lowerArm.rotation);
-          s.lowerArm.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxisToRef(AXIS_X, ARM.lowX, TMP_Q));
-          s.lowerArm.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxisToRef(AXIS_Z, ARM.lowZ, TMP_Q));
+          turn(s.lowerArm, s.lowerFrame, AXIS_X, ARM.lowX);
+          turn(s.lowerArm, s.lowerFrame, AXIS_Z, ARM.lowZ);
         }
         gunPitch = ARM.gun + beat * 0.08;
       }

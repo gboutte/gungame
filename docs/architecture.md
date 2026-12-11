@@ -102,5 +102,10 @@ partagé). Voir `docs/perf-guidelines.md`.
   il donne la première libre. Un changement demandé par un joueur en vie attend sa prochaine réapparition, sauf s'il n'a ni bougé
   ni attaqué depuis son apparition (`Runtime.fresh`, écran « Prêt ? »)
   (`Runtime.pendingLook`, appliqué dans `spawn`, couleur revérifiée à ce moment). Quand l'un des deux change, `Game.redress` reconstruit le personnage.
+- **Tenue avec son propre squelette** (Bastien, `retarget: true` dans `KINDS`) : le modèle n'a aucun clip. Au
+  chargement, `client/retarget.ts` lui recalcule ceux du kit (mêmes noms) et renomme ses os comme ceux du kit
+  (`Torso`, `UpperArm.R`, `Index1.R`…), donc `avatar.ts`, `podium.ts` et le lab n'ont rien de particulier à
+  faire. Une rotation écrite pour un os du kit passe par `Kit.frames` (voir le bras levé du podium). Le fichier
+  se prépare avec `scripts/prep-bastien.mjs` ; la matière nommée dans `KINDS` est celle qui prend la couleur.
 - **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
   envoie un message ou classe les joueurs en tient compte.
