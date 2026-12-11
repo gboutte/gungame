@@ -102,10 +102,17 @@ const summaryOf = async (c: C) => ((await (await fetch(`${http}/api/rooms`)).jso
   }
   const played = st.mapId;
   check(st.phase === "ended" && c.log.win.length === 1, "match ended", `phase=${st.phase} kills=${c.me().kills}`);
+  const next = st.nextMapId;
+  check(MAP_IDS.includes(next) && next !== played, "end screen: the next map is named at once", next);
   await sleep(5000);
-  check(st.phase === "ended" && st.mapId === played, "end screen: still the map just played (podium)", st.mapId);
+  check(st.phase === "ended" && st.mapId === played && st.nextMapId === next, "end screen: still the map just played (podium)", st.mapId);
+  // a client that joins during the end screen sees both
+  const late = await join(undefined, "Zoé", c.room.roomId);
+  check(late.room.state.phase === "ended" && late.room.state.mapId === played && late.room.state.nextMapId === next, "joined during the end screen: map played and next map", `${late.room.state.mapId} / ${late.room.state.nextMapId}`);
   await sleep(6000);
-  check(st.phase === "playing" && st.mapId !== played, "automatic restart: another map", `${played} -> ${st.mapId}`);
+  check(st.phase === "playing" && st.mapId === next && st.nextMapId === "", "automatic restart: the map announced", `${played} -> ${st.mapId}`);
+  check(late.room.state.mapId === next && onSpawnOf(late.me(), next), "the client that joined during the end screen spawns on it");
+  await late.room.leave();
   check(onSpawnOf(c.me(), st.mapId) && c.me().alive, "spawned on the new map");
   await c.room.leave();
 }
@@ -116,6 +123,7 @@ const summaryOf = async (c: C) => ((await (await fetch(`${http}/api/rooms`)).jso
   const c = await join({ map: "docks" });
   const st = c.room.state;
   check(st.mapId === "docks" && st.mapSeq === 0, "fixed map in play", st.mapId);
+  check(st.nextMapId === "", "fixed map: no next map", st.nextMapId);
   for (let i = 0; i < 3; i++) { c.room.send("dev", { action: "restart" }); await sleep(200); }
   check(st.mapId === "docks" && st.mapSeq === 0, "restarts keep it");
   check((await summaryOf(c))?.startsWith("Quai 9") === true, "room list names it", await summaryOf(c));

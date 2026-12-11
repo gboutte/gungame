@@ -350,7 +350,7 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 .pod.p3 .bar { height: 65px; background: #d9965b; }
 .pod .pname { font-size: 16px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pod .pstats { font-size: 12px; color: var(--muted); }
-#restartIn { color: var(--muted); }
+#restartIn { color: var(--muted); white-space: pre-line; } /* second line: the next map (random map) */
 
 /* ---------------------------------------------------------------- debug (F1) */
 #debug {

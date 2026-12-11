@@ -18,6 +18,16 @@ export function createPostFx(engine: Engine, scene: Scene, camera: Camera, g: Gr
   p.fxaaEnabled = !webgl2;
 
   p.imageProcessingEnabled = true;
+  applyGrade(p, g);
+
+  // No bloom: in LDR the light walls reach full white and bloomed into big halos; the additive
+  // muzzle flash is bright enough on its own.
+  p.bloomEnabled = false;
+  return p;
+}
+
+/** Sets the colour grading of an ambiance on the pipeline (also on a live one: the ambiance changes with the map). */
+export function applyGrade(p: DefaultRenderingPipeline, g: Grade) {
   const ip = p.imageProcessing;
   ip.contrast = g.contrast;
   ip.exposure = g.exposure;
@@ -32,9 +42,4 @@ export function createPostFx(engine: Engine, scene: Scene, camera: Camera, g: Gr
   ip.vignetteStretch = 0.4;
   ip.vignetteColor = new Color4(0.05, 0.04, 0.06, 0);
   ip.vignetteBlendMode = ImageProcessingConfiguration.VIGNETTEMODE_MULTIPLY;
-
-  // No bloom: in LDR the light walls reach full white and bloomed into big halos; the additive
-  // muzzle flash is bright enough on its own.
-  p.bloomEnabled = false;
-  return p;
 }

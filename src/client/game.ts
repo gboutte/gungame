@@ -27,7 +27,7 @@ import type {
   InputMsg, ShootMsg, MeleeMsg, CookMsg, NadeBonusMsg, ThrowMsg, NadeMsg, BoomMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, WinMsg, EndStat,
   SpawnMsg, CorrectMsg, PongMsg, DevLogMsg, ProgressMsg, FaaahMsg, SpectateMsg,
 } from "../shared/protocol";
-import { buildWorld } from "./world";
+import { buildWorld, buildWorldSteps, type World } from "./world";
 import { getMap, setActiveMap } from "../shared/map";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { loadDecor, type Decor } from "./props";
@@ -48,6 +48,12 @@ import { ACTIONS, sameKey, keyLabel, type Action, type Binds } from "./binds";
 
 const KILLCAM_REPLAY_MS = 2200;
 const KILLCAM_HOLD_MS = 600;
+/**
+ * Time given each frame of the end screen to the world of the next map (random map), see `prebuild`:
+ * a few milliseconds, or that share of the frame on a machine that is slow anyway, and more in the
+ * last seconds so that the build is over when the match restarts.
+ */
+const PREBUILD_MS = 4, PREBUILD_SHARE = 0.25, PREBUILD_LATE_MS = 12, PREBUILD_LATE_AT = 3000;
 type Pose = Sample & { alive: boolean; moving: boolean; crouch: boolean; weapon: number };
 interface KcFrame { t: number; n: number; ids: string[]; poses: Pose[] }
 const KC_FRAMES = 120; // 4 s at 30 Hz
@@ -74,6 +80,7 @@ interface PlayerView {
 interface StateView {
   phase: string; winner: string; restartAt: number; ownerId: string; leaderId?: string; name?: string;
   mapId?: string; mapSeq?: number; // map in play (missing on a server older than this client)
+  nextMapId?: string; // end screen of a "random map" room: the map of the next match
   settings: string; ladder: ArrayLike<number> & Iterable<number>; endsAt: number;
   dev: { closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean };
   move?: MoveParams;
@@ -95,7 +102,9 @@ export class Game {
   // The map in play (state.mapId) and the world built from it; see syncMap.
   private mapId = "";
   private mapSeq = -1;
-  private world: { arena: Mesh; dispose: () => void } | null = null;
+  private world: World | null = null;
+  /** World of the next map, built hidden during the end screen (see `prebuild`). `world` is set once it is complete. */
+  private ahead: { id: string; seq: number; steps: Generator<void, World, void>; world: World | null } | null = null;
   private decor: Decor | undefined; // dressing module (lazy chunk)
   private decorReady = false;
   private weaponMat: StandardMaterial;
@@ -262,7 +271,7 @@ export class Game {
     const state = this.state;
     if (!state?.settings || this.scene.isDisposed) return;
     const id = state.mapId || this.cfg.map, seq = state.mapSeq ?? 0;
-    if (id === this.mapId && seq === this.mapSeq) return;
+    if (id === this.mapId && seq === this.mapSeq) { this.prebuild(state); return; }
     this.mapId = id;
     this.mapSeq = seq;
     const map = getMap(id);
@@ -277,6 +286,14 @@ export class Game {
    */
   private buildMapWorld() {
     const map = getMap(this.mapId);
+    // Built ahead during the end screen: only the swap is left. Anything else built ahead is of no use now.
+    let ready: World | null = null;
+    const a = this.ahead;
+    if (a) {
+      this.ahead = null;
+      if (a.id === this.mapId && a.seq === this.mapSeq) ready = a.world ?? this.finish(a.steps);
+      else this.dropAhead(a);
+    }
     if (this.world) {
       this.shadows.removeShadowCaster(this.world.arena, false);
       this.world.dispose();
@@ -286,19 +303,71 @@ export class Game {
       this.fx.clearHoles();
     }
     // another map, another ambiance (the first one of the room keeps the one drawn from the room id)
-    const amb = pickAmbiance(this.mapSeq > 0 ? `${this.room.roomId}:${this.mapSeq}` : this.room.roomId);
+    const amb = this.ambianceOf(this.mapSeq);
     if (amb !== this.ambiance) {
       this.ambiance = amb;
       applyAmbiance(this.scene, this.hemi, this.sun, amb);
       this.shadows.darkness = amb.shadowDarkness;
-      if (this.pipeline) { this.pipeline.dispose(); this.pipeline = null; this.setPostFx(this.postFxWanted); } // grading
+      // grading: set on the live pipeline (a new pipeline would compile its shaders again, in the restart frame)
+      if (this.pipeline) void import("./postfx").then(({ applyGrade }) => { if (this.pipeline) applyGrade(this.pipeline, this.ambiance.grade); });
     }
     this.podium.place(map.podium);
-    // thousands of boxes are made and merged: no bookkeeping of the active meshes for each one
-    this.scene.blockfreeActiveMeshesAndRenderingGroups = true;
-    this.world = buildWorld(this.scene, this.ambiance, map, this.decor);
-    this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
+    if (ready) {
+      ready.setEnabled(true);
+      this.world = ready;
+    } else {
+      // thousands of boxes are made and merged: no bookkeeping of the active meshes for each one
+      this.scene.blockfreeActiveMeshesAndRenderingGroups = true;
+      this.world = buildWorld(this.scene, this.ambiance, map, this.decor);
+      this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
+    }
     this.shadows.addShadowCaster(this.world.arena, false);
+  }
+
+  /** The first map of a room keeps the ambiance drawn from the room id; each map change draws another one. */
+  private ambianceOf(seq: number): Ambiance {
+    return pickAmbiance(seq > 0 ? `${this.room.roomId}:${seq}` : this.room.roomId);
+  }
+
+  /**
+   * End screen of a "random map" room: the server names the next map (`nextMapId`) and its world is
+   * built here, hidden, a few milliseconds per frame, so that the restart only has to swap the worlds.
+   * Called every frame while the map in play does not change; does nothing outside that end screen.
+   */
+  private prebuild(state: StateView) {
+    const id = state.phase === "ended" ? state.nextMapId ?? "" : "";
+    const a = this.ahead;
+    if (a && a.id !== id) { this.ahead = null; this.dropAhead(a); } // settings changed during the end screen
+    if (!id || !this.world || !this.decorReady) return;
+    if (!this.ahead) {
+      const seq = (this.mapSeq + 1) % 256; // what `useMap` will make of it on the server
+      this.ahead = { id, seq, steps: buildWorldSteps(this.scene, this.ambianceOf(seq), getMap(id), this.decor, true), world: null };
+      return; // starts on the next frame: this one already carries the cut to the podium
+    }
+    if (this.ahead.world) return;
+    const late = state.restartAt - this.serverNow() < PREBUILD_LATE_AT;
+    const steps = this.ahead.steps;
+    const until = performance.now() + Math.max(late ? PREBUILD_LATE_MS : PREBUILD_MS, Math.min(400, this.engine.getDeltaTime()) * PREBUILD_SHARE);
+    this.scene.blockfreeActiveMeshesAndRenderingGroups = true;
+    do {
+      const r = steps.next();
+      if (r.done) { this.ahead.world = r.value; break; }
+    } while (performance.now() < until);
+    this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
+  }
+
+  /** Runs what is left of a build in one go (the restart came before the end of the build ahead). */
+  private finish(steps: Generator<void, World, void>): World {
+    this.scene.blockfreeActiveMeshesAndRenderingGroups = true;
+    let r = steps.next();
+    while (!r.done) r = steps.next();
+    this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
+    return r.value;
+  }
+
+  /** Frees a world built ahead that will not be used, complete or not. */
+  private dropAhead(a: { steps: Generator<void, World, void>; world: World | null }) {
+    (a.world ?? this.finish(a.steps)).dispose();
   }
 
   // ------------------------------------------------------------- post-process
@@ -1333,7 +1402,7 @@ export class Game {
     this.podium.shift = side ? -0.4 : 0; this.podium.zoom = side ? 1.3 : 1;
     // narrower: the card would hide the podium, so the podium has the screen alone for a few seconds first
     const podiumIntro = this.podium.sync(ended, rows, dt, this.camera, END_SCREEN_MS - (state.restartAt - this.serverNow()));
-    this.hud.end(ended && (side || !podiumIntro), state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId, side);
+    this.hud.end(ended && (side || !podiumIntro), state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId, side, state.nextMapId ? getMap(state.nextMapId).name : "");
     this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg, ladder[0], true, state.mapId) : "", only ? cfg.killTarget : 0);
 
     const dev = state.dev;

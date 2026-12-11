@@ -296,7 +296,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (!FEATURES.faaah) s = { ...s, faaah: false };
     this.cfg = s;
     // a fixed map applies at once; "random" keeps the map in play until the next match start (restartMatch)
-    if (s.map !== MAP_RANDOM) this.useMap(s.map);
+    if (s.map !== MAP_RANDOM) { this.state.nextMapId = ""; this.useMap(s.map); }
     else if (!this.state.mapId) this.useMap(drawMapId());
     this.mpCache = null;
     this.state.settings = JSON.stringify(s);
@@ -354,9 +354,11 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.nades = [];
     this.state.phase = "playing";
     this.state.winner = "";
-    // "Carte aléatoire": another map for each match, never the one just played
-    const mapWas = this.state.mapId, ladderWas = this.state.ladder[0];
-    if (this.cfg.map === MAP_RANDOM) this.useMap(drawMapId(mapWas));
+    // "Carte aléatoire": another map for each match, never the one just played. It was drawn when the
+    // match ended (endMatch); a restart without an end screen (F2, nobody left) draws it here.
+    const mapWas = this.state.mapId, ladderWas = this.state.ladder[0], next = this.state.nextMapId;
+    this.state.nextMapId = "";
+    if (this.cfg.map === MAP_RANDOM) this.useMap(next && next !== mapWas ? next : drawMapId(mapWas));
     if (this.cfg.ladder === "random") this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder("random"));
     // "Une seule arme" with a random weapon: another one for each match
     if (isOnlyWeapon(this.cfg) && this.cfg.onlyWeapon === ONLY_RANDOM) {
@@ -988,6 +990,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.winner = w?.name ?? "?";
     this.state.restartAt = Date.now() + END_SCREEN_MS;
     this.state.leaderId = "";
+    // "Carte aléatoire": the next map is known from now on, the clients build it during the end screen
+    this.state.nextMapId = this.cfg.map === MAP_RANDOM ? drawMapId(this.state.mapId) : "";
     const stats: EndStat[] = [];
     this.state.players.forEach((p, id) => {
       const st = this.rt.get(id)?.stats;
