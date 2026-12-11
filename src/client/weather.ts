@@ -414,7 +414,9 @@ export class WeatherFx {
     if (this.wetDirty && this.def.wet > 0) this.applyWet();
     const d = this.def;
     if (d.sound && !this.stopSound && this.rig.noise) {
-      this.stopSound = d.sound === "rain" ? this.rig.noise(0.11, 5200, 700) : this.rig.noise(0.09, 520, 90);
+      // A soft bed under the footsteps (measured on an offline copy of audio.ts): below 1 kHz, where a
+      // footstep lives, both loops sit 3 to 4 dB under its loudest 20 ms. The rain keeps to the band above.
+      this.stopSound = d.sound === "rain" ? this.rig.noise(0.03, 5200, 1100) : this.rig.noise(0.024, 520, 90);
     }
     if (!this.dropMat) return;
     if (this.boxes !== MAP_BOXES) this.bakeHeights();
