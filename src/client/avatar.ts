@@ -150,7 +150,7 @@ function tinted(base: Material, hex: string): Material {
 // ----------------------------------------------------------------- shared shield bubble + crown
 // Built once per scene; each avatar gets an instance of the bubble (one draw call for all of them,
 // tinted per instance) and a clone of the crown (shared geometry and material).
-interface Shared { bubble: Mesh; bubbleMat: StandardMaterial; hexTex: DynamicTexture; crown: Mesh }
+interface Shared { bubble: Mesh; bubbleMat: StandardMaterial; hexTex: DynamicTexture; crown: Mesh; bars: Mesh[] }
 let shared: Shared | null = null;
 function getShared(scene: Scene): Shared {
   if (kitScene !== scene) loadKits(scene);
@@ -221,8 +221,71 @@ function getShared(scene: Scene): Shared {
   crown.isPickable = false;
   crown.setEnabled(false);
   void cm.forceCompilationAsync(crown).catch(() => undefined);
-  shared = { bubble, bubbleMat: mat, hexTex, crown };
+
+  // Health bar: a unit quad (left edge at x = 0) that every bar part instances, coloured per instance.
+  // Two sources: the world one, and one drawn over everything for the hunted leader (like their tag).
+  const bars = [0, 2].map((group) => {
+    const bm = new StandardMaterial("hpBarMat" + group, scene);
+    bm.disableLighting = true;
+    bm.diffuseColor = Color3.Black();
+    bm.emissiveColor = Color3.White(); // unlit: emissive × instance colour
+    bm.specularColor = Color3.Black();
+    bm.backFaceCulling = false;
+    bm.disableDepthWrite = true;
+    bm.fogEnabled = group === 0;
+    const q = CreatePlane("hpBar" + group, { size: 1 }, scene);
+    q.bakeTransformIntoVertices(Matrix.Translation(0.5, 0, 0));
+    q.material = bm;
+    q.registerInstancedBuffer("color", 4);
+    q.hasVertexAlpha = true;
+    q.instancedBuffers.color = new Color4(1, 1, 1, 1);
+    q.renderingGroupId = group;
+    q.isVisible = false;
+    q.isPickable = false;
+    q.alwaysSelectAsActiveMesh = true;
+    // compiled now, with instances: the first hit of the match must not hitch
+    void bm.forceCompilationAsync(q, { useInstances: true }).catch(() => undefined);
+    return q;
+  });
+  shared = { bubble, bubbleMat: mat, hexTex, crown, bars };
   return shared;
+}
+
+// Health bar under the name tag, shown only on a damaged, living player. Sizes in metres at close range;
+// further away it keeps a constant size on screen (see Avatar.stepBar).
+const BAR_W = 0.62, BAR_H = 0.05, BAR_PAD = 0.012;
+const BAR_TOP = -0.105;     // top edge, from the centre of the tag: right under the name
+const BAR_FAR_H = 9;        // m: beyond, the height stops shrinking on screen
+const BAR_FAR_W = 20;       // m: same for the width, later: it stays about as wide as the character
+const BAR_LOW = 0.3;        // at or under this fraction the fill turns red
+const BAR_GHOST_HOLD = 0.3; // s the lost chunk stays before draining
+const BAR_GHOST_RATE = 1.2; // fraction of the bar drained per second
+const BAR_BACK = new Color4(0.02, 0.03, 0.04, 0.6);
+const BAR_LIGHT = Color3.FromHexString("#f2eee3").toColor4(0.95);
+const BAR_RED = Color3.FromHexString("#ff4a3a").toColor4(0.95);
+const BAR_LIGHT_GHOST = Color3.FromHexString("#f2eee3").toColor4(0.7);
+const BAR_RED_GHOST = Color3.FromHexString("#ff4a3a").toColor4(0.8);
+interface Bar { node: TransformNode; ghost: InstancedMesh; fill: InstancedMesh }
+
+function makeBar(src: Mesh, parent: TransformNode, id: string): Bar {
+  const node = new TransformNode("hp_" + id, src.getScene());
+  node.parent = parent; // the tag: the bar turns to the camera with it
+  const part = (color: Color4) => {
+    const m = src.createInstance("hpi_" + id);
+    m.instancedBuffers.color = color;
+    m.parent = node;
+    m.isPickable = false;
+    return m;
+  };
+  // created (so drawn) back to front: backing, lost chunk, fill
+  const back = part(BAR_BACK);
+  back.position.x = -BAR_W / 2 - BAR_PAD;
+  back.scaling.set(BAR_W + BAR_PAD * 2, BAR_H + BAR_PAD * 2, 1);
+  const ghost = part(BAR_RED_GHOST);
+  const fill = part(BAR_LIGHT);
+  fill.position.x = -BAR_W / 2;
+  node.setEnabled(false);
+  return { node, ghost, fill };
 }
 
 type Clip = "Idle" | "Aim" | "Idle_Shoot" | "Run" | "Run_Gun" | "Run_Shoot" | "Walk" | "Crouch" | "Death";
@@ -280,6 +343,15 @@ export class Avatar {
   private bubblePop = -1; // >= 0: time since the protection ended (pop out)
   private shieldOn = false;
   private color: Color4;
+  // health bar (see stepBar)
+  private bars: Bar[] = [];
+  private barOn = false;
+  private hp = -1;     // fraction of the max health, as synced; < 0: unknown, no bar
+  private hpFill = 1;  // drawn fill
+  private hpGhost = 1; // right end of the chunk just lost
+  private hpHold = 0;
+  private hpDrawn = -1;
+  private ghostDrawn = -1;
   samples: Sample[] = [];
   muzzle: TransformNode;
 
@@ -308,6 +380,7 @@ export class Avatar {
     this.setName(name, color);
 
     const sh = getShared(scene);
+    this.bars = sh.bars.map((src) => makeBar(src, this.tag, id));
     const c3 = Color3.Lerp(Color3.FromHexString(color), Color3.White(), 0.3); // a bit lighter: reads as energy
     this.color = new Color4(c3.r, c3.g, c3.b, 1);
     this.bubble = sh.bubble.createInstance("shield_" + id);
@@ -465,6 +538,8 @@ export class Avatar {
     if (on === this.leader) return;
     this.leader = on;
     if (this.crown) this.crown.setEnabled(on);
+    for (const b of this.bars) b.node.setEnabled(false); // the other bar takes over at the next update
+    this.barOn = false;
     this.tag.renderingGroupId = on ? 2 : 0;
     (this.tag.material as StandardMaterial).fogEnabled = !on;
   }
@@ -500,6 +575,65 @@ export class Avatar {
   }
 
   setTagVisible(on: boolean) { this.tag.isVisible = on; }
+
+  /** Health as synced by the server, as a fraction of the match's max health. Below 1 on a living player,
+   * a bar shows under the name. A negative value hides it (killcam), and the next real one shows as is. */
+  setHealth(frac: number) {
+    if (frac === this.hp) return;
+    const prev = this.hp;
+    this.hp = frac;
+    if (prev < 0 || frac < 0 || this.deathT >= 0) {
+      // first value, or back from the dead: nothing to animate
+      this.hpFill = this.hpGhost = frac;
+      this.hpHold = 0;
+    } else if (frac < prev) {
+      // hit: the fill drops at once, the lost chunk stays a moment then drains
+      this.hpGhost = Math.max(this.hpGhost, this.hpFill);
+      this.hpFill = frac;
+      this.hpHold = BAR_GHOST_HOLD;
+    }
+  }
+
+  private stepBar(dt: number, alive: boolean, x: number, y: number, z: number) {
+    const b = this.bars[this.leader ? 1 : 0];
+    const on = alive && this.tag.isVisible && this.hp >= 0 && this.hp < 1;
+    if (!on) {
+      if (this.barOn) { b.node.setEnabled(false); this.barOn = false; }
+      return;
+    }
+    if (!this.barOn) { b.node.setEnabled(true); this.barOn = true; this.hpDrawn = -1; }
+    // healing (regeneration): the fill catches up smoothly
+    if (this.hpFill < this.hp) this.hpFill = Math.min(this.hp, this.hpFill + Math.max(0.01, (this.hp - this.hpFill) * 10) * dt);
+    if (this.hpHold > 0) this.hpHold -= dt;
+    else if (this.hpGhost > this.hpFill) this.hpGhost -= BAR_GHOST_RATE * dt;
+    if (this.hpGhost < this.hpFill) this.hpGhost = this.hpFill;
+
+    const f = this.hpFill, g = this.hpGhost;
+    if (f !== this.hpDrawn || g !== this.ghostDrawn) {
+      const low = this.hp <= BAR_LOW;
+      b.fill.instancedBuffers.color = low ? BAR_RED : BAR_LIGHT;
+      b.fill.scaling.x = Math.max(0.001, BAR_W * f);
+      b.fill.scaling.y = BAR_H;
+      const chunk = g - f > 0.004;
+      if (chunk !== b.ghost.isEnabled(false)) b.ghost.setEnabled(chunk);
+      if (chunk) {
+        b.ghost.instancedBuffers.color = low ? BAR_LIGHT_GHOST : BAR_RED_GHOST;
+        b.ghost.position.x = BAR_W * (f - 0.5);
+        b.ghost.scaling.x = BAR_W * (g - f);
+        b.ghost.scaling.y = BAR_H;
+      }
+      this.hpDrawn = f; this.ghostDrawn = g;
+    }
+    // constant size on screen from a distance, so it still reads when the name no longer does
+    const cam = this.scene.activeCamera;
+    if (cam) {
+      const c = cam.globalPosition;
+      const d = Math.hypot(c.x - x, c.y - y - 2.25, c.z - z);
+      const kh = Math.min(6, Math.max(1, d / BAR_FAR_H));
+      b.node.scaling.set(Math.min(3, Math.max(1, d / BAR_FAR_W)), kh, 1);
+      b.node.position.y = BAR_TOP - (BAR_H / 2 + BAR_PAD) * kh;
+    }
+  }
 
   /** Horizontal speed (m/s), smoothed, from the interpolated positions. */
   get speed(): number { return this.spd; }
@@ -584,6 +718,7 @@ export class Avatar {
       }
     }
     this.updateShield(dt, prot && alive);
+    this.stepBar(dt, alive, s.x, s.y, s.z);
   }
 
   /** Spawn protection: a tinted honeycomb shell that pops in, shimmers, and pops out when it ends. */

@@ -552,6 +552,7 @@ export class Game {
     if (this.killcam) return;
     a.setWeapon(p.weapon);
     a.setLeader(this.state.leaderId === id);
+    a.setHealth(p.hp / this.cfg.maxHp);
     a.update(this.fr.dt, smp, p.moving, p.alive, p.protected, p.crouch);
   };
 
@@ -597,6 +598,7 @@ export class Game {
       const pose = Game.poseOf(f, id);
       if (!pose) { a.hide(); continue; }
       a.setWeapon(pose.weapon);
+      a.setHealth(-1); // the replay has no health: no bar
       a.update(dt, pose, pose.moving, pose.alive, false, pose.crouch);
     }
     const mine = Game.poseOf(f, this.room.sessionId);
