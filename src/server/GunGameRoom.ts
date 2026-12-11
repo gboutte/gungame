@@ -3,7 +3,7 @@ import { GameState, Player } from "./state";
 import {
   MAX_PLAYERS, PATCH_RATE_MS, SERVER_TICK_MS, EYE_HEIGHT, STEP_HEIGHT, CROUCH_DROP,
   MAX_HP, RESPAWN_DELAY_MS, SPAWN_PROTECTION_MS, END_SCREEN_MS, MAX_LAG_COMPENSATION_MS,
-  PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS,
+  PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS, RECONNECT_GRACE_S, RECONNECT_BODY_S,
 } from "../shared/constants";
 import {
   WEAPONS, KNIFE_INDEX, QUICK_MELEE_COOLDOWN_MS, isBackstab, minShotGapMs, type WeaponDef,
@@ -56,6 +56,10 @@ interface Snapshot {
 
 const HISTORY_MS = 1000;
 
+// Reconnection timings, overridable for tests (scripts/test-reconnect.mjs).
+const GRACE_S = Number(process.env.RECONNECT_GRACE_S) || RECONNECT_GRACE_S;
+const BODY_MS = (Number(process.env.RECONNECT_BODY_S) || RECONNECT_BODY_S) * 1000;
+
 function sanitizeName(raw: unknown, fallback: string, max = 16): string {
   const s = typeof raw === "string" ? raw.replace(/[^\p{L}\p{N} _\-.!?']/gu, "").trim().slice(0, max) : "";
   return s || fallback;
@@ -104,6 +108,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
   private listingName = "";
   private listingPublic = true;
+  /** Dropped clients whose body is still in the world: session id -> time of the drop. */
+  private droppedAt = new Map<string, number>();
 
   onCreate(options: JoinOptions) {
     this.patchRate = PATCH_RATE_MS;
@@ -160,19 +166,49 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     else this.spawn(client.sessionId);
   }
 
+  /**
+   * Connection lost without "Quitter" (network drop, reload, closed tab). Colyseus holds the seat for the
+   * grace period: it counts in maxClients, keeps the room alive, and only the holder of the client's
+   * reconnection token (random, renewed at each connection) can take it back, with the same session id.
+   * The Player and its Runtime stay as they are, so score, stats, colour and owner rights need no copy.
+   * The body stays in the world for a short while (a network blip changes nothing), then it is parked.
+   * When the grace period runs out, Colyseus calls onLeave.
+   */
   onDrop(client: Client) {
-    this.allowReconnection(client, 15);
+    this.droppedAt.set(client.sessionId, Date.now());
+    this.allowReconnection(client, GRACE_S).catch(() => { /* never came back: onLeave follows */ });
   }
 
   onReconnect(client: Client) {
-    const r = this.rt.get(client.sessionId);
-    const p = this.state.players.get(client.sessionId);
-    if (r && p && p.alive) {
+    const id = client.sessionId;
+    this.droppedAt.delete(id);
+    const r = this.rt.get(id);
+    const p = this.state.players.get(id);
+    if (!r || !p) return;
+    if (!this.state.ownerId) this.state.ownerId = id; // the owner's seat expired while nobody else was connected
+    if (p.away) {
+      p.away = false;
+      if (!p.spectator) this.spawn(id);
+    } else if (p.alive) {
       client.send("spawn", { life: p.life, x: p.x, y: p.y, z: p.z, yaw: p.yaw } satisfies SpawnMsg);
     }
   }
 
+  /** Dropped for too long: out of the world (no target, no respawn, not the leader), seat and score kept. */
+  private park(id: string) {
+    this.droppedAt.delete(id);
+    const p = this.state.players.get(id);
+    const r = this.rt.get(id);
+    if (!p || !r) return;
+    p.away = true;
+    p.alive = false;
+    p.protected = false;
+    r.respawnAt = 0;
+    r.cookAt = 0;
+  }
+
   onLeave(client: Client) {
+    this.droppedAt.delete(client.sessionId);
     this.state.players.delete(client.sessionId);
     this.rt.delete(client.sessionId);
     if (this.state.ownerId === client.sessionId) {
@@ -194,6 +230,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, crouch: p.crouch }); });
     this.history.push({ t: now, pos });
     while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift();
+
+    if (this.droppedAt.size) this.droppedAt.forEach((at, id) => { if (now - at >= BODY_MS) this.park(id); });
 
     // cooked too long: the grenade goes off in the hand
     this.rt.forEach((r, id) => {
@@ -306,7 +344,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   private spawn(id: string, at?: SpawnPoint) {
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
-    if (!p || !r) return;
+    if (!p || !r || p.away) return; // parked players come back in onReconnect
     const now = Date.now();
     const pick = at ?? r.home ?? this.pickSpawn(id);
 
@@ -960,7 +998,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     let tie = false;
     const score = (p: Player) => p.level * 1000 + p.progress * 100 + Math.min(99, p.kills);
     this.state.players.forEach((p, id) => {
-      if (p.spectator) return;
+      if (p.spectator || p.away) return;
       if (!best || score(p) > score(best[1])) { best = [id, p]; tie = false; }
       else if (score(p) === score(best[1])) tie = true;
     });

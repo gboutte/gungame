@@ -24,6 +24,7 @@ export class Player extends Schema {
   @type("uint16") life = 0;
   @type("boolean") dummy = false;
   @type("boolean") god = false;
+  @type("boolean") away = false; // disconnected and parked: out of the world, seat and score kept
 }
 
 /** Testing options, editable by the room owner from the F2 menu. */

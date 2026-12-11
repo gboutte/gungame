@@ -257,7 +257,10 @@
     </div>
   </div>
 
-  <div id="connecting" class="screen hidden"><div class="spinner"></div><p>Connexion…</p></div>
+  <div id="connecting" class="screen hidden">
+    <div class="spinner"></div><p id="connectingText">Connexion…</p>
+    <button id="reconnectQuit" class="btn ghost hidden">Quitter la partie</button>
+  </div>
 
   <script type="module" src="./main.ts"></script>
 </body>

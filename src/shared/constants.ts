@@ -30,6 +30,10 @@ export const SPAWN_PROTECTION_MS = 1500;
 export const END_SCREEN_MS = 10000;
 export const MAX_LAG_COMPENSATION_MS = 300;
 
+// Reconnection (see GunGameRoom.onDrop)
+export const RECONNECT_GRACE_S = 120; // a dropped player's seat and score are kept this long
+export const RECONNECT_BODY_S = 15; // ...and their body stays in the world this long, then it is parked
+
 export const PLAYER_COLORS = [
   "#ff5a5f", "#3aa0ff", "#ffc93c", "#4cd97b",
   "#b86bff", "#ff8a3d", "#2ee6d6", "#ff6bd6",

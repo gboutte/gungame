@@ -1,5 +1,5 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { ROOM_NAME, PLAYER_COLORS } from "../shared/constants";
+import { ROOM_NAME, PLAYER_COLORS, RECONNECT_GRACE_S } from "../shared/constants";
 import { weaponAssetsReady } from "./models";
 import type { JoinOptions } from "../shared/protocol";
 import { Game, type Settings } from "./game";
@@ -229,18 +229,21 @@ nameInput.addEventListener("input", () => localStorage.setItem("gungame.name", n
 
 let inviteId = new URLSearchParams(location.search).get("r");
 
-async function showInvite() {
+async function showInvite(refresh = false) {
   if (!inviteId) { inviteBox.classList.add("hidden"); return; }
   inviteBox.classList.remove("hidden");
-  $("inviteName").textContent = "Partie privée";
-  $("inviteMeta").textContent = "Chargement…";
+  if (!refresh) {
+    $("inviteName").textContent = "Partie privée";
+    $("inviteMeta").textContent = "Chargement…";
+  }
+  const res = await fetch(`/api/rooms/${encodeURIComponent(inviteId)}`).catch(() => null);
+  if (!res || (res.status !== 404 && !res.ok)) { $("inviteMeta").textContent = "Serveur injoignable…"; return; } // retried by the lobby timer
   try {
-    const res = await fetch(`/api/rooms/${encodeURIComponent(inviteId)}`);
     if (!res.ok) throw new Error();
     const r: { name: string; clients: number; maxClients: number; summary: string } = await res.json();
     $("inviteName").textContent = r.name;
     $("inviteMeta").textContent = `${r.clients}/${r.maxClients} joueur${r.clients > 1 ? "s" : ""}${r.summary ? " · " + r.summary : ""}`;
-    $<HTMLButtonElement>("joinInviteBtn").disabled = r.clients >= r.maxClients;
+    $<HTMLButtonElement>("joinInviteBtn").disabled = r.clients >= r.maxClients && !seatFor(inviteId); // our held seat counts in `clients`
   } catch {
     $("inviteMeta").textContent = "Cette partie n'existe plus.";
     $<HTMLButtonElement>("joinInviteBtn").disabled = true;
@@ -297,7 +300,7 @@ async function refreshRooms() {
       btn.className = "btn";
       btn.textContent = r.clients >= r.maxClients ? "Pleine" : "Rejoindre";
       btn.disabled = r.clients >= r.maxClients;
-      btn.onclick = () => join(() => client.joinById(r.roomId, { name: playerName()! } satisfies JoinOptions), btn);
+      btn.onclick = () => join(enter(r.roomId, { name: playerName()! }), btn);
       const watch = document.createElement("button");
       watch.className = "btn ghost";
       watch.textContent = "Regarder";
@@ -321,7 +324,7 @@ function showLobby(error = "") {
   showInvite();
   refreshRooms();
   clearInterval(roomsTimer);
-  roomsTimer = window.setInterval(refreshRooms, 3000);
+  roomsTimer = window.setInterval(() => { refreshRooms(); if (inviteId) showInvite(true); }, 3000);
 }
 
 function createRoom(btn: HTMLElement, opts: { isPublic: boolean; settings: GameSettings; roomName?: string }) {
@@ -345,7 +348,7 @@ $("quickBtn").addEventListener("click", async (e) => {
   if (!playerName()) return;
   await refreshRooms();
   const best = publicRooms.filter((r) => r.clients < r.maxClients).sort((a, b) => b.clients - a.clients)[0];
-  if (best) join(() => client.joinById(best.roomId, { name: playerName()! } satisfies JoinOptions), btn);
+  if (best) join(enter(best.roomId, { name: playerName()! }), btn);
   else createRoom(btn, { isPublic: true, settings: PRESETS[0].settings });
 });
 
@@ -359,8 +362,7 @@ $("watchInviteBtn").addEventListener("click", (e) => {
 $("joinInviteBtn").addEventListener("click", (e) => {
   const name = playerName();
   if (!name || !inviteId) return;
-  const id = inviteId;
-  join(() => client.joinById(id, { name } satisfies JoinOptions), e.currentTarget as HTMLElement);
+  join(enter(inviteId, { name }), e.currentTarget as HTMLElement);
 });
 
 // Paste a link (…/?r=ID) or a bare room id.
@@ -372,7 +374,7 @@ $("codeForm").addEventListener("submit", (e) => {
   try { id = new URL(raw).searchParams.get("r") ?? raw; } catch { /* not a URL */ }
   id = id.replace(/[^A-Za-z0-9_-]/g, "");
   if (!id || !playerName()) return;
-  join(() => client.joinById(id, { name: playerName()! } satisfies JoinOptions), (e.target as HTMLFormElement).querySelector("button")!);
+  join(enter(id, { name: playerName()! }), (e.target as HTMLFormElement).querySelector("button")!);
 });
 
 nameInput.addEventListener("keydown", (e) => {
@@ -384,9 +386,99 @@ nameInput.addEventListener("keydown", (e) => {
 let game: Game | null = null;
 let room: Room | null = null;
 
+// ------------------------------------------------------------ reconnection
+// The server holds a dropped player's seat for RECONNECT_GRACE_S (GunGameRoom.onDrop). Taking it back needs
+// the room's reconnection token. It lives in sessionStorage for this tab (page reload) and in localStorage, so
+// the same browser can take the seat back from another tab, through the room list or an invite link.
+// A token in use by a live tab is never tried (seatInUse): the server would close that tab's connection.
+
+interface Seat { roomId: string; token: string; t: number }
+const SEAT_KEY = "gungame.seat"; // sessionStorage: this tab's seat
+const SEATS_KEY = "gungame.seats"; // localStorage: seats of all tabs, `t` = last time the tab was seen in the room
+const SEAT_GONE = "seat-gone";
+const seatChannel = "BroadcastChannel" in window ? new BroadcastChannel("gungame.seat") : null;
+
+function readStore<T>(store: () => Storage, key: string): T | null {
+  try { return JSON.parse(store().getItem(key) || "null"); } catch { return null; }
+}
+function writeStore(store: () => Storage, key: string, value: unknown) {
+  try { if (value == null) store().removeItem(key); else store().setItem(key, JSON.stringify(value)); } catch { /* storage blocked: no resume */ }
+}
+const tabSeat = () => readStore<Seat>(() => sessionStorage, SEAT_KEY);
+const storedSeats = () => (readStore<Seat[]>(() => localStorage, SEATS_KEY) ?? [])
+  .filter((s) => s && typeof s.token === "string" && Date.now() - s.t < RECONNECT_GRACE_S * 1000);
+const storeSeats = (seats: Seat[]) => writeStore(() => localStorage, SEATS_KEY, seats.slice(0, 8));
+function seatFor(roomId: string | null): Seat | null {
+  const mine = tabSeat();
+  if (mine && mine.roomId === roomId) return mine;
+  return storedSeats().find((s) => s.roomId === roomId) ?? null;
+}
+function saveSeat(r: Room) {
+  const old = tabSeat()?.token;
+  const seat: Seat = { roomId: r.roomId, token: r.reconnectionToken, t: Date.now() };
+  writeStore(() => sessionStorage, SEAT_KEY, seat);
+  storeSeats([seat, ...storedSeats().filter((s) => s.token !== old && s.token !== seat.token)]);
+}
+/** Still in the room: keeps the stored seat from looking expired. A closed tab cannot be relied on to say goodbye. */
+function touchSeat() {
+  const mine = tabSeat();
+  if (room && mine) storeSeats([{ ...mine, t: Date.now() }, ...storedSeats().filter((s) => s.token !== mine.token)]);
+}
+function forgetSeat(token = tabSeat()?.token) {
+  if (!token) return;
+  if (tabSeat()?.token === token) writeStore(() => sessionStorage, SEAT_KEY, null);
+  storeSeats(storedSeats().filter((s) => s.token !== token));
+}
+window.addEventListener("pagehide", touchSeat);
+seatChannel?.addEventListener("message", (e) => {
+  const ask = (e.data as { ask?: string } | null)?.ask;
+  if (ask && room && tabSeat()?.token === ask) seatChannel.postMessage({ used: ask });
+});
+/** Is another tab of this browser connected with this token (duplicated tab)? */
+function seatInUse(token: string): Promise<boolean> {
+  if (!seatChannel) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = (used: boolean) => { seatChannel.removeEventListener("message", on); clearTimeout(timer); resolve(used); };
+    const on = (e: MessageEvent) => { if ((e.data as { used?: string } | null)?.used === token) done(true); };
+    const timer = window.setTimeout(() => done(false), 500); // a busy or background tab answers late
+    seatChannel.addEventListener("message", on);
+    seatChannel.postMessage({ ask: token });
+  });
+}
+/** Our held seat in this room, if there is one and the server still accepts it. */
+async function takeSeat(roomId: string): Promise<Room | null> {
+  const seat = seatFor(roomId);
+  if (!seat) return null;
+  if (await seatInUse(seat.token)) {
+    if (tabSeat()?.token === seat.token) writeStore(() => sessionStorage, SEAT_KEY, null); // duplicated tab: not ours
+    return null;
+  }
+  try {
+    const r = await client.reconnect(seat.token);
+    storeSeats(storedSeats().filter((s) => s.token !== seat.token)); // used up: join() stores the new token
+    return r;
+  } catch (e) {
+    if (typeof (e as { code?: unknown }).code !== "number") throw e; // server unreachable: the seat may still be there
+    forgetSeat(seat.token); // refused: expired, or the room is gone
+    return null;
+  }
+}
+/** Join a room by id: back on our held seat if we have one, as a new player otherwise. */
+const enter = (roomId: string, opts: JoinOptions) => async () => (await takeSeat(roomId)) ?? client.joinById(roomId, opts);
+
+/** "Reconnexion…" over the game while the connection is down (reuses the "Connexion…" screen). */
+function showReconnecting(on: boolean) {
+  connecting.classList.toggle("hidden", !on);
+  $("connectingText").textContent = on ? "Connexion perdue. Reconnexion…" : "Connexion…";
+  $("reconnectQuit").classList.toggle("hidden", !on);
+}
+const STALE_MS = 6000; // no news from the server for this long: the link is dead even if the socket has not noticed
+// SDK retries: 0.2, 0.4, 0.8, 1.6, 3.2 s then every 5 s. Keep trying for as long as the server holds the seat.
+const RECONNECT_RETRIES = 5 + Math.ceil((RECONNECT_GRACE_S - 6) / 5);
+
 let joining = false;
-async function join(fn: () => Promise<Room>, btn?: HTMLElement) {
-  if (!playerName() || joining) return;
+async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) {
+  if ((!resume && !playerName()) || joining) return;
   joining = true;
   sfx.unlock();
   lobbyError.textContent = "";
@@ -399,7 +491,9 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement) {
     btn?.classList.remove("loading");
     connecting.classList.add("hidden");
     const msg = e instanceof Error ? e.message : String(e);
-    lobbyError.textContent = /not found|introuvable|locked|full/i.test(msg)
+    lobbyError.textContent = msg === SEAT_GONE
+      ? "Ta place dans cette partie n'est plus gardée. Tu peux la rejoindre à nouveau."
+      : /not found|introuvable|locked|full/i.test(msg)
       ? "Cette partie n'existe plus ou est pleine."
       : `Impossible de rejoindre : ${msg}`;
     return;
@@ -419,16 +513,64 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement) {
   if (new URLSearchParams(location.search).has("debug") || import.meta.env.DEV) (window as any).__game = game;
   setPaused(true, "Prêt ?");
 
-  room.onLeave((code) => {
-    if (!room) return;
+  const r = room;
+  saveSeat(r);
+  r.reconnection.maxRetries = RECONNECT_RETRIES;
+  let lastRx = performance.now();
+  const heard = () => { lastRx = performance.now(); };
+  r.onStateChange(heard);
+  r.onMessage("pong", heard);
+  document.addEventListener("visibilitychange", heard); // timers are throttled in a hidden tab: no false alarm when it comes back
+  let beat = 0;
+  const watch = window.setInterval(() => {
+    if (room !== r) { clearInterval(watch); document.removeEventListener("visibilitychange", heard); return; }
+    if (++beat % 10 === 0) touchSeat();
+    if (document.visibilityState !== "visible") return;
+    // own ping: the game's stops with the render loop (window covered, tab in the background)
+    if (beat % 2 === 0 && !r.reconnection.isReconnecting) r.send("ping", Date.now());
+    showReconnecting(r.reconnection.isReconnecting || performance.now() - lastRx > STALE_MS);
+  }, 1000);
+  r.onDrop(() => { if (room === r) showReconnecting(true); });
+  r.onReconnect(() => {
+    if (room !== r) return;
+    saveSeat(r); // the token changes at each connection
+    heard();
+    showReconnecting(false);
+  });
+
+  r.onLeave((code) => {
+    if (room !== r) return;
     room = null;
     game?.dispose();
     game = null;
-    history.replaceState(null, "", "/");
-    inviteId = null;
-    showLobby(code === 1000 || code === 4000 ? "" : "Connexion au serveur perdue.");
+    showReconnecting(false);
+    if (code === 1000 || code === 4000) {
+      forgetSeat();
+      history.replaceState(null, "", "/");
+      inviteId = null;
+      showLobby();
+      return;
+    }
+    // Connection lost for good on this page. The room stays in the lobby's invite card: "Rejoindre" takes the
+    // held seat back if the server still has it, and joins as a new player otherwise.
+    inviteId = r.roomId;
+    showLobby(`Connexion au serveur perdue. Ta place est gardée ${Math.round(RECONNECT_GRACE_S / 60)} minutes : clique sur « Rejoindre » pour reprendre.`);
   });
 }
+
+function quitRoom() {
+  const r = room;
+  room = null;
+  game?.dispose();
+  game = null;
+  showReconnecting(false);
+  forgetSeat();
+  history.replaceState(null, "", "/");
+  inviteId = null;
+  showLobby();
+  return r?.leave(true);
+}
+$("reconnectQuit").addEventListener("click", quitRoom);
 
 // ---------------------------------------------------------------------- pause
 
@@ -466,7 +608,7 @@ function renderPause() {
     n.textContent = p.name + (p.me ? " (toi)" : "");
     const w = document.createElement("span");
     w.className = "pw";
-    w.textContent = `${p.level + 1}. ${WEAPONS[p.weapon]?.name ?? "?"} · ${p.kills} kills`;
+    w.textContent = `${p.away ? "déconnecté · " : ""}${p.level + 1}. ${WEAPONS[p.weapon]?.name ?? "?"} · ${p.kills} kills`;
     li.append(dot, n);
     if (p.owner) { const c = document.createElement("span"); c.className = "crown"; c.title = "Créateur"; c.textContent = "👑"; li.append(c); }
     li.append(w);
@@ -545,14 +687,17 @@ $("quitBtn").addEventListener("click", async () => {
     return;
   }
   disarmQuit();
-  const r = room;
-  room = null;
-  game?.dispose();
-  game = null;
-  history.replaceState(null, "", "/");
-  inviteId = null;
-  showLobby();
-  await r?.leave(true);
+  await quitRoom();
 });
 
 showLobby();
+// Page reloaded while in a room: straight back on the same seat.
+const reloaded = tabSeat();
+if (reloaded) {
+  inviteId ??= reloaded.roomId;
+  void join(async () => {
+    const r = await takeSeat(reloaded.roomId);
+    if (!r) throw new Error(SEAT_GONE);
+    return r;
+  }, undefined, true).then(() => { if (!room) showInvite(); });
+}
