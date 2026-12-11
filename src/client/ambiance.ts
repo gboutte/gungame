@@ -6,6 +6,7 @@ import type { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import type { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { drawTime } from "../shared/weather";
 
 export type AmbianceId = "day" | "dusk" | "night";
 
@@ -65,15 +66,15 @@ export const AMBIANCES: Record<AmbianceId, Ambiance> = {
   },
 };
 
-const ORDER: AmbianceId[] = ["day", "dusk", "night"];
-
-/** Same seed → same ambiance. A `?amb=day|dusk|night` URL parameter overrides it (testing). */
-export function pickAmbiance(seed: string): Ambiance {
+/** `?amb=day|dusk|night` (testing): overrides the time of day drawn by the server. Null when absent or unknown. */
+export function ambianceFromUrl(): Ambiance | null {
   const forced = new URLSearchParams(location.search).get("amb");
-  if (forced && forced in AMBIANCES) return AMBIANCES[forced as AmbianceId];
-  let h = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 0x01000193);
-  return AMBIANCES[ORDER[(h >>> 0) % ORDER.length]];
+  return forced && forced in AMBIANCES ? AMBIANCES[forced as AmbianceId] : null;
+}
+
+/** Same seed → same ambiance (lab, lobby preview). The game follows the server (`state.amb`). */
+export function pickAmbiance(seed: string): Ambiance {
+  return ambianceFromUrl() ?? AMBIANCES[drawTime(seed)];
 }
 
 export function applyAmbiance(scene: Scene, hemi: HemisphericLight, sun: DirectionalLight, a: Ambiance) {

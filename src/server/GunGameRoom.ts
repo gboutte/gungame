@@ -13,6 +13,7 @@ import {
   REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings, grenadesEnabled, isOnlyWeapon, ONLY_RANDOM,
 } from "../shared/settings";
 import { MAP_RANDOM, drawMapId, getMap, type MapBox, type MapDef, type SpawnPoint } from "../shared/map";
+import { TIME_RANDOM, WEATHER_RANDOM, drawTime, drawWeather } from "../shared/weather";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import { GRENADE_SELF_MULT, GRENADE_WEAPON, grenadeDamage, simulateGrenade } from "../shared/grenade";
 import { FEATURES } from "./features";
@@ -349,10 +350,12 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
   private applySettings(s: GameSettings) {
     if (!FEATURES.faaah) s = { ...s, faaah: false };
+    const weatherWas = this.cfg?.weather;
     this.cfg = s;
     // a fixed map applies at once; "random" keeps the map in play until the next match start (restartMatch)
     if (s.map !== MAP_RANDOM) { this.state.nextMapId = ""; this.useMap(s.map); }
     else if (!this.state.mapId) this.useMap(drawMapId());
+    this.applySky(weatherWas);
     this.mpCache = null;
     this.state.settings = JSON.stringify(s);
     this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder, Math.random, s.onlyWeapon));
@@ -363,9 +366,27 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     });
   }
 
-  /** Room list / invitation line: names the weapon and the map drawn for the match in play. */
+  /** Room list / invitation line: names the weapon, the map, the weather and the time of day of the match in play. */
   private summary() {
-    return settingsSummary(this.cfg, this.state.ladder[0], true, this.state.mapId);
+    return settingsSummary(this.cfg, this.state.ladder[0], true, this.state.mapId, this.state);
+  }
+
+  /** Time of day of the map number `seq` of this room: the setting, or drawn from the room id (and `seq` after a map change). */
+  private timeFor(seq: number): string {
+    return this.cfg.time !== TIME_RANDOM ? this.cfg.time : drawTime(seq > 0 ? `${this.roomId}:${seq}` : this.roomId);
+  }
+
+  /**
+   * Puts the weather and the time of day of the settings in the state; the clients follow at once,
+   * without a restart. A "random" weather already in play stays (`weatherWas`: the setting before),
+   * `restartMatch` draws another one for each match.
+   */
+  private applySky(weatherWas?: string) {
+    const st = this.state;
+    if (this.cfg.weather !== WEATHER_RANDOM) st.weather = this.cfg.weather;
+    else if (!st.weather || weatherWas !== WEATHER_RANDOM) st.weather = drawWeather(st.mapId);
+    st.amb = this.timeFor(st.mapSeq);
+    if (st.nextMapId) st.nextAmb = this.timeFor((st.mapSeq + 1) % 256);
   }
 
   /** Puts a map in play. Only between two matches: positions, grenades and history belong to the old one. */
@@ -412,8 +433,12 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     // "Carte aléatoire": another map for each match, never the one just played. It was drawn when the
     // match ended (endMatch); a restart without an end screen (F2, nobody left) draws it here.
     const mapWas = this.state.mapId, ladderWas = this.state.ladder[0], next = this.state.nextMapId;
-    this.state.nextMapId = "";
+    const skyWas = this.state.weather + this.state.amb;
+    this.state.nextMapId = this.state.nextAmb = "";
     if (this.cfg.map === MAP_RANDOM) this.useMap(next && next !== mapWas ? next : drawMapId(mapWas));
+    // "Météo aléatoire": another draw for each match, among what the map in play allows
+    if (this.cfg.weather === WEATHER_RANDOM) this.state.weather = drawWeather(this.state.mapId);
+    this.state.amb = this.timeFor(this.state.mapSeq);
     if (this.cfg.ladder === "random") this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder("random"));
     // "Une seule arme" with a random weapon: another one for each match
     if (isOnlyWeapon(this.cfg) && this.cfg.onlyWeapon === ONLY_RANDOM) {
@@ -423,7 +448,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       this.state.ladder.splice(0, this.state.ladder.length, next);
     }
     // the room list names the weapon and the map in play
-    if (this.state.ladder[0] !== ladderWas || this.state.mapId !== mapWas) void this.setMetadata({ roomName: this.listingName, isPublic: this.listingPublic, summary: this.summary() });
+    if (this.state.ladder[0] !== ladderWas || this.state.mapId !== mapWas || this.state.weather + this.state.amb !== skyWas) void this.setMetadata({ roomName: this.listingName, isPublic: this.listingPublic, summary: this.summary() });
     this.startClock();
     this.state.leaderId = "";
     this.state.players.forEach((p, id) => {
@@ -709,6 +734,17 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       }
       case "settings": {
         const s = sanitizeSettings({ ...this.cfg, ...(m.value ?? {}) });
+        // only the weather and / or the time of day change: applied live, the match goes on
+        const rules = (c: GameSettings) => JSON.stringify({ ...c, weather: "", time: "", faaah: FEATURES.faaah && c.faaah });
+        if (rules(s) === rules(this.cfg) && (s.weather !== this.cfg.weather || s.time !== this.cfg.time)) {
+          const weatherWas = this.cfg.weather;
+          this.cfg = { ...this.cfg, weather: s.weather, time: s.time };
+          this.state.settings = JSON.stringify(this.cfg);
+          this.applySky(weatherWas);
+          void this.setMetadata({ roomName: this.listingName, isPublic: this.listingPublic, summary: this.summary() });
+          log(`Météo et heure changées : ${this.summary()}`);
+          break;
+        }
         this.applySettings(s);
         this.restartMatch();
         log(`Paramètres appliqués, partie relancée : ${this.summary()}`);
@@ -1086,6 +1122,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.leaderId = "";
     // "Carte aléatoire": the next map is known from now on, the clients build it during the end screen
     this.state.nextMapId = this.cfg.map === MAP_RANDOM ? drawMapId(this.state.mapId) : "";
+    this.state.nextAmb = this.state.nextMapId ? this.timeFor((this.state.mapSeq + 1) % 256) : "";
     const stats: EndStat[] = [];
     this.state.players.forEach((p, id) => {
       const st = this.rt.get(id)?.stats;

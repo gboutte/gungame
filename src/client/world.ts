@@ -36,6 +36,11 @@ export interface World {
   arena: Mesh; scenery: Mesh;
   /** Shows or hides the whole world (a world built ahead stays hidden until its match starts). */
   setEnabled(on: boolean): void;
+  /**
+   * Another time of day on the same map: new sky, night lamps added or removed, the land outside the
+   * walls tinted again. The arena itself is not rebuilt. Makes a few meshes: not for every frame.
+   */
+  setAmbiance(amb: Ambiance): void;
   dispose(): void;
 }
 
@@ -185,25 +190,45 @@ function* worldSteps(
   arena.receiveShadows = true;
   const scenery = yield* merge(decor, "scenery");
 
-  // everything made here, for `dispose` (the map changes between two matches)
-  const owned: Mesh[] = [arena, scenery, buildSky(scene, amb)];
-  if (hidden) owned[2].setEnabled(false);
+  // What depends on the time of day apart from the land tint: the sky and the night lamps.
+  let shown = !hidden;
+  const lampColor = theme === "harbor" ? new Color3(1, 0.62, 0.3) : new Color3(1, 0.72, 0.38); // sodium orange on the docks, warm tungsten elsewhere
+  const skyOf = (a: Ambiance): Mesh[] => {
+    const list = [buildSky(scene, a)];
+    if (a.lamps && map.lamps.length) list.push(...buildLamps(scene, mat, map.lamps, lampColor));
+    if (!shown) for (const m of list) m.setEnabled(false);
+    return list;
+  };
+  const free = (list: Mesh[]) => {
+    const mats = new Set(list.map((m) => m.material));
+    for (const m of list) m.dispose();
+    for (const m of mats) if (m !== mat) m?.dispose(false, true);
+  };
+  let sky = skyOf(amb);
   yield;
-  if (amb.lamps && map.lamps.length) {
-    // sodium orange on the docks, warm tungsten elsewhere
-    const lamps = buildLamps(scene, mat, map.lamps, theme === "harbor" ? new Color3(1, 0.62, 0.3) : new Color3(1, 0.72, 0.38));
-    if (hidden) for (const m of lamps) m.setEnabled(false);
-    owned.push(...lamps);
-  }
 
+  const setAmbiance = (next: Ambiance) => {
+    if (next === amb) return;
+    const was = Color3.FromHexString(amb.land), now = Color3.FromHexString(next.land);
+    const c = scenery.getVerticesData(VertexBuffer.ColorKind);
+    if (c) {
+      const r = now.r / was.r, g = now.g / was.g, b = now.b / was.b;
+      for (let i = 0; i < c.length; i += 4) { c[i] *= r; c[i + 1] *= g; c[i + 2] *= b; }
+      scenery.setVerticesData(VertexBuffer.ColorKind, c);
+    }
+    free(sky);
+    amb = next;
+    sky = skyOf(next);
+  };
   /** Frees the meshes, materials and textures of this world. Compiled shaders stay cached for the next one. */
   const dispose = () => {
-    const mats = new Set(owned.map((m) => m.material));
-    for (const m of owned) m.dispose();
-    for (const m of mats) m?.dispose(false, true);
+    free(sky);
+    arena.dispose();
+    scenery.dispose();
+    mat.dispose(false, true);
   };
-  const setEnabled = (on: boolean) => { for (const m of owned) m.setEnabled(on); };
-  return { arena, scenery, setEnabled, dispose };
+  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky]) m.setEnabled(on); };
+  return { arena, scenery, setEnabled, setAmbiance, dispose };
 }
 
 /** Kinds that get the dark top cap. */

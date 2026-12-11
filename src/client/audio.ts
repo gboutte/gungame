@@ -70,6 +70,26 @@ export class Sfx {
     return g;
   }
 
+  /** Looped filtered noise (weather: rain, wind). Returns its stop function; null while audio is locked. */
+  noiseLoop(gain: number, lowpass: number, highpass: number): (() => void) | null {
+    const ctx = this.ctx;
+    if (!ctx) return null;
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.gain.linearRampToValueAtTime(gain, ctx.currentTime + 1.5);
+    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = lowpass;
+    const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = highpass;
+    lp.connect(hp).connect(g).connect(this.master);
+    // two copies of the 1 s noise at different speeds, so the loop point is not heard
+    const srcs = [0.83, 1.21].map((rate) => {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noise; src.loop = true; src.playbackRate.value = rate;
+      src.connect(lp); src.start();
+      return src;
+    });
+    return () => { srcs.forEach((x) => x.stop()); g.disconnect(); };
+  }
+
   private noiseBurst(dest: AudioNode, t: number, dur: number, freq: number, q = 0.8, type: BiquadFilterType = "lowpass") {
     const ctx = this.ctx!;
     const src = ctx.createBufferSource();

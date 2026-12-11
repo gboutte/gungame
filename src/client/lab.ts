@@ -33,6 +33,7 @@ import { simulateGrenade, throwVelocity, type GrenadePath } from "../shared/gren
 import type { MapBox } from "../shared/map";
 import { buildWorld } from "./world";
 import { pickAmbiance, applyAmbiance } from "./ambiance";
+import { WeatherFx, weatherFromUrl } from "./weather";
 import { createPostFx } from "./postfx";
 import { getMap, setActiveMap } from "../shared/map";
 import { loadDecor } from "./props";
@@ -140,16 +141,22 @@ if (params.has("scene")) {
     vm.setColor("#3aa0ff");
     vm.setWeapon(WEAPONS.findIndex((w) => w.id === (params.get("w") ?? "ar")));
     if (!params.has("noav")) {
+      const avd = params.get("avd")?.split(",").map(Number); // &avd=15,30,45 : distances of the three players
       for (let i = 0; i < 3; i++) {
         const a = new Avatar(scene, "s" + i, "Joueur " + (i + 1), i + 1, (i + 1) % 3, weaponMat);
         a.setWeapon(i * 3);
-        const d = 6 + i * 3;
-        const s0 = { t: 0, x: sp.x + Math.sin(sp.yaw + (i - 1) * 0.25) * d, y: sp.y, z: sp.z + Math.cos(sp.yaw + (i - 1) * 0.25) * d, yaw: sp.yaw + Math.PI, pitch: 0 };
+        const d = avd?.[i] ?? 6 + i * 3;
+        // with &at and &avd: in front of the free camera (floor level), a little apart
+        const o = at && avd ? { x: at[0], y: 0, z: at[2], yaw: at[3] ?? 0 } : sp, da = avd ? (i - 1) * 0.07 : (i - 1) * 0.25;
+        const s0 = { t: 0, x: o.x + Math.sin(o.yaw + da) * d, y: o.y, z: o.z + Math.cos(o.yaw + da) * d, yaw: o.yaw + Math.PI, pitch: 0 };
         scene.onBeforeRenderObservable.add(() => a.update(0.016, s0, false, true, false));
       }
     }
   }
   const fx = new Fx(scene);
+  // &weather=rain|fog|snow|sand (prototype, see weather.ts)
+  const wdef = weatherFromUrl();
+  if (wdef && wdef.id !== "clear" && view !== "top") new WeatherFx(scene, cam, wdef, amb, { hemi: h, sun: sn, shadows });
   if (!params.has("nofx")) createPostFx(engine, scene, cam, amb.grade);
   // FX preview (fixed 60 Hz steps, so screenshots are reproducible):
   //   &run     a player sprinting across the view (running dust)
@@ -223,7 +230,7 @@ if (params.has("scene")) {
       pre.textContent = JSON.stringify({
         map: map.id, boxes: map.boxes.length, spawns: map.spawns.length,
         arenaTris: tris(arena), sceneryTris: tris(scenery), lampTris: lamps.reduce((n, m) => n + tris(m as Mesh), 0),
-        drawCalls: instr.drawCallsCounter.current, amb: amb.id,
+        drawCalls: instr.drawCallsCounter.current, amb: amb.id, weather: wdef?.id ?? "clear",
       });
       document.body.append(pre);
     }

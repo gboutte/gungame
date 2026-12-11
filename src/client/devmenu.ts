@@ -111,16 +111,24 @@ export class DevMenu {
     if (sKey !== this.lastSettings) {
       // only re-render the form when the applied settings change, so edits in progress are kept
       this.lastSettings = sKey;
-      this.settingsBox.innerHTML = `<div class="dm-title"><h3>Paramètres de la partie</h3><small>Appliqués en relançant la partie</small></div>
+      this.settingsBox.innerHTML = `<div class="dm-title"><h3>Paramètres de la partie</h3><small>Appliqués en relançant la partie (météo et heure : sans relancer)</small></div>
         <div class="dm-scroll"><div class="dm-presets"></div><div class="dm-form">${renderSettingsForm(v.settings)}</div></div>
         <button class="btn primary apply" data-a="applySettings">Appliquer et relancer la partie</button>`;
       const form = this.settingsBox.querySelector<HTMLElement>(".dm-form")!;
       const picker = mountPresetPicker(this.settingsBox.querySelector<HTMLElement>(".dm-presets")!, {
         get: () => readSettingsForm(form),
-        set: (s) => { form.innerHTML = renderSettingsForm(s); },
+        set: (s) => { form.innerHTML = renderSettingsForm(s); label(); },
         maps: true,
       });
-      form.addEventListener("change", () => picker.refresh());
+      // the server applies a change of weather / time of day alone without restarting the match: say so
+      const rules = (s: GameSettings) => JSON.stringify({ ...s, weather: "", time: "" });
+      const apply = this.settingsBox.querySelector<HTMLElement>(".apply")!;
+      const label = () => {
+        const s = readSettingsForm(form);
+        const skyOnly = rules(s) === rules(v.settings) && (s.weather !== v.settings.weather || s.time !== v.settings.time);
+        apply.textContent = skyOnly ? "Appliquer la météo et l'heure (sans relancer)" : "Appliquer et relancer la partie";
+      };
+      form.addEventListener("change", () => { picker.refresh(); label(); });
     }
     const pKey = JSON.stringify([v.move, v.settings.lowGravity, v.settings.fast]);
     if (pKey !== this.lastPhysics) {

@@ -605,8 +605,9 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
   lobby.classList.add("hidden");
   unmountPreview(); // its WebGL context is given back before the game takes one
   const keep = new URLSearchParams(location.search);
-  const amb = keep.get("amb"); // testing: force the ambiance (see ambiance.ts)
-  history.replaceState(null, "", `/?r=${room.roomId}${keep.has("debug") ? "&debug" : ""}${amb ? `&amb=${encodeURIComponent(amb)}` : ""}`);
+  // testing: `?amb=` and `?weather=` force the time of day and the weather on this client (game.ts `syncSky`)
+  const forced = ["amb", "weather"].map((k) => (keep.get(k) ? `&${k}=${encodeURIComponent(keep.get(k)!)}` : "")).join("");
+  history.replaceState(null, "", `/?r=${room.roomId}${keep.has("debug") ? "&debug" : ""}${forced}`);
   $<HTMLInputElement>("inviteLink").value = `${location.origin}/?r=${room.roomId}`;
 
   $("pauseRoom").textContent = "";
