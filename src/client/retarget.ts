@@ -36,6 +36,8 @@ const LEGS = [
 ];
 const REST_STRETCH = 0.985; // hip-to-ankle distance / leg length when the kit stands at rest: nearly straight
 const HOP = 0.4; // part of the kit's foot height kept for the lowest foot (hops of the run)
+const WALK_SQUAT = 0.48; // the Walk clip is only ever mixed into the crouch (avatar.ts): its legs stay that much bent
+const SQUAT = 1.15; // when both of the kit's legs bend (crouch), ours bend that much more: longer trunk, same hitbox
 const PELVIS_MIN = 0.13; // m, the hip joints never go lower (a body lying on the ground rests on it, not in it)
 // The kit has no hand bone: its fist is the end of the forearm, and the game takes the first finger bone
 // as the place of the grip. Bastien's wrist plays that part (the grip then sits in his palm).
@@ -133,6 +135,7 @@ export function retargetClips(kit: AssetContainer, own: AssetContainer): Map<str
     const tracks = g.targetedAnimations.filter((ta) => kitNodes.has(ta.target));
     const rotKeys = new Map<TransformNode, { frame: number; value: Quaternion }[]>();
     const hipsKeys: { frame: number; value: Vector3 }[] = [];
+    const walk = g.name === "Walk";
     const n = Math.max(1, Math.ceil((g.to - g.from) / STEP));
     for (let i = 0; i <= n; i++) {
       const frame = g.from + ((g.to - g.from) * i) / n;
@@ -163,6 +166,10 @@ export function retargetClips(kit: AssetContainer, own: AssetContainer): Map<str
       // legs: from each hip, the ankle goes where the kit's foot is seen from its own hip
       const hipsRot = solve(ownHips);
       let low = Infinity; // lowest ankle, from the hips node
+      // how bent the kit's straightest leg is: 0 while one leg carries the body (standing, running), more in a crouch
+      let bent = 1;
+      for (const l of legs) bent = Math.min(bent, 1 - Math.min(1, kw.pos.get(l.kFoot)!.subtract(kw.pos.get(l.kThigh)!).length() / l.kitLen / l.kitRestStretch));
+      const squat = walk ? 1 - WALK_SQUAT : 1 - SQUAT * Math.max(0, bent);
       for (const l of legs) {
         const toFoot = kw.pos.get(l.kFoot)!.subtract(kw.pos.get(l.kThigh)!);
         const kitStretch = Math.min(1, toFoot.length() / l.kitLen);
@@ -171,7 +178,7 @@ export function retargetClips(kit: AssetContainer, own: AssetContainer): Map<str
         const stretch = kitStretch <= l.kitRestStretch
           ? (kitStretch / l.kitRestStretch) * REST_STRETCH
           : REST_STRETCH + ((kitStretch - l.kitRestStretch) / (1 - l.kitRestStretch)) * (0.999 - REST_STRETCH);
-        const d = Math.max(Math.abs(l.upper - l.lower) + 0.01, stretch * (l.upper + l.lower));
+        const d = Math.max(Math.abs(l.upper - l.lower) + 0.01, stretch * squat * (l.upper + l.lower));
         const toKnee = kw.pos.get(l.kShin)!.subtract(kw.pos.get(l.kThigh)!);
         let pole = toKnee.subtract(along.scale(Vector3.Dot(toKnee, along)));
         if (pole.lengthSquared() < 1e-6) pole = Vector3.Forward().subtract(along.scale(along.z));
