@@ -487,10 +487,11 @@ export class Game {
   pausePlayers() {
     const st = this.state;
     if (!st?.players) return [];
-    const rows: { id: string; name: string; color: number; outfit: number; level: number; weapon: number; kills: number; me: boolean; owner: boolean; dummy: boolean; away: boolean }[] = [];
+    const rows: { id: string; name: string; color: number; outfit: number; level: number; weapon: number; kills: number; me: boolean; owner: boolean; dummy: boolean; away: boolean; alive: boolean; life: number }[] = [];
     st.players.forEach((p, id) => rows.push({
       id, name: p.name, color: p.color, outfit: p.outfit, level: p.level, weapon: p.weapon, kills: p.kills,
       me: id === this.room.sessionId, owner: id === st.ownerId, dummy: !!p.dummy, away: !!p.away,
+      alive: !!p.alive, life: p.life,
     }));
     return rows.sort((a, b) => b.level - a.level || b.kills - a.kills);
   }

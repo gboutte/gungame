@@ -47,6 +47,7 @@ interface Runtime {
   missedShots?: number; // shots in a row that hit nobody (faaah: whole magazine missed)
   cookAt?: number; // grenade pinned at (server ms), 0 = not cooking
   lookAt?: number; // last outfit / colour change (server ms)
+  pendingLook?: LookMsg; // chosen while alive: applied at the next spawn
 }
 
 interface SnapPos { x: number; y: number; z: number; yaw: number; crouch: boolean }
@@ -185,7 +186,10 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     return taken;
   }
 
-  /** Outfit / colour changed from the pause menu. A colour worn by another player is refused (state unchanged). */
+  /**
+   * Outfit / colour changed from the pause menu. Alive: kept for the next spawn (no change of look in the middle
+   * of a fight). Dead, spectating or parked: applied at once. A colour worn by another player is refused.
+   */
   private handleLook(client: Client, msg: LookMsg) {
     const p = this.state.players.get(client.sessionId);
     const r = this.rt.get(client.sessionId);
@@ -194,9 +198,20 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (now - (r.lookAt ?? 0) < LOOK_INTERVAL_MS) return; // every change rebuilds a character on each client
     r.lookAt = now;
     const outfit = lookIndex(msg.outfit, OUTFIT_COUNT);
-    if (outfit >= 0) p.outfit = outfit;
     const color = lookIndex(msg.color, PLAYER_COLORS.length);
-    if (color >= 0 && !this.colorTaken(color, client.sessionId)) p.color = color;
+    const want = (r.pendingLook ??= {});
+    if (outfit >= 0) want.outfit = outfit;
+    if (color >= 0) want.color = color;
+    if (!p.alive) this.applyLook(client.sessionId, p, r);
+  }
+
+  /** The colour is checked when it is applied: someone may have taken it since the click (the current one stays). */
+  private applyLook(id: string, p: Player, r: Runtime) {
+    const want = r.pendingLook;
+    if (!want) return;
+    r.pendingLook = undefined;
+    if (want.outfit !== undefined) p.outfit = want.outfit;
+    if (want.color !== undefined && !this.colorTaken(want.color, id)) p.color = want.color;
   }
 
   /**
@@ -389,6 +404,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (!p || !r || p.away) return; // parked players come back in onReconnect
     const now = Date.now();
     const pick = at ?? r.home ?? this.pickSpawn(id);
+    this.applyLook(id, p, r);
 
     p.x = pick.x; p.y = pick.y; p.z = pick.z; p.yaw = pick.yaw; p.pitch = 0;
     p.crouch = false;

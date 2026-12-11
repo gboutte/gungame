@@ -93,6 +93,7 @@ partagé). Voir `docs/perf-guidelines.md`.
   `Player.color` (index dans `PLAYER_COLORS`) sont deux choix du joueur, indépendants. Le client les garde dans
   `localStorage` (`gungame.look`), les envoie à l'entrée (`JoinOptions`) et en partie (message `look`, menu
   pause). Le serveur refuse une couleur portée par un autre joueur (les mannequins ne comptent pas) : à l'entrée
-  il donne la première libre. Quand l'un des deux change, `Game.redress` reconstruit le personnage.
+  il donne la première libre. Un changement demandé par un joueur en vie attend sa prochaine réapparition
+  (`Runtime.pendingLook`, appliqué dans `spawn`, couleur revérifiée à ce moment). Quand l'un des deux change, `Game.redress` reconstruit le personnage.
 - **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
   envoie un message ou classe les joueurs en tient compte.
