@@ -31,6 +31,10 @@ export interface MoveParams {
   nadeGravity: number;   // grenade gravity = world gravity * this
   nadeBounce: number;    // 0..1, bounciness
   nadeRecharge: number;  // s, before the next grenade
+  pcOn: number;          // collision between players: 1 = on, 0 = off (see shared/playerCollision.ts)
+  pcRadius: number;      // m, collision cylinder of a player (two players touch at twice this)
+  pcStiff: number;       // 1/s: closing speed allowed per meter of gap, and how fast an overlap resolves
+  pcLead: number;        // 0..1: how much of the network delay is compensated when placing the other players
 }
 
 export const DEFAULT_MOVE: MoveParams = {
@@ -58,15 +62,20 @@ export const DEFAULT_MOVE: MoveParams = {
   nadeGravity: 0.6,
   nadeBounce: 0.4,
   nadeRecharge: 15,
+  pcOn: 1,
+  pcRadius: 0.35,
+  pcStiff: 12,
+  pcLead: 1,
 };
 
-export type MoveGroup = "move" | "jump" | "slide" | "aim" | "nade";
+export type MoveGroup = "move" | "jump" | "slide" | "aim" | "nade" | "collide";
 export const MOVE_GROUPS: { id: MoveGroup; label: string }[] = [
   { id: "move", label: "Déplacement" },
   { id: "jump", label: "Saut et gravité" },
   { id: "slide", label: "Glissade" },
   { id: "aim", label: "Tir en mouvement et caméra" },
   { id: "nade", label: "Grenade" },
+  { id: "collide", label: "Collision entre joueurs" },
 ];
 
 /** Editable range of each parameter (F2 menu), also enforced by the server. */
@@ -95,6 +104,10 @@ export const MOVE_LIMITS: Record<keyof MoveParams, { min: number; max: number; s
   nadeGravity: { min: 0.2, max: 1.5, step: 0.05, label: "Gravité (× monde)", group: "nade" },
   nadeBounce: { min: 0, max: 0.8, step: 0.05, label: "Rebond", group: "nade" },
   nadeRecharge: { min: 2, max: 60, step: 1, label: "Recharge (s)", group: "nade" },
+  pcOn: { min: 0, max: 1, step: 1, label: "Activée (0 = non, 1 = oui)", group: "collide" },
+  pcRadius: { min: 0.2, max: 0.5, step: 0.01, label: "Rayon du corps (m)", group: "collide" },
+  pcStiff: { min: 5, max: 40, step: 1, label: "Fermeté du contact", group: "collide" },
+  pcLead: { min: 0, max: 1, step: 0.05, label: "Compensation du délai réseau", group: "collide" },
 };
 
 export const MOVE_KEYS = Object.keys(DEFAULT_MOVE) as (keyof MoveParams)[];

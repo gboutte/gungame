@@ -59,6 +59,12 @@ Le serveur le lit dans `this.cfg`, le client dans `this.cfg` de `Game`.
 par défaut et contrôle dans `client/main.ts`, stockage dans `localStorage` sous `gungame.settings`.
 Il s'applique à chaud par `Game.applySettings`.
 
+**Collision entre joueurs** : `shared/playerCollision.ts`. Chaque client écarte son propre joueur des
+autres juste après `stepMove` (`collidePlayers`), contre une position estimée des autres (`leadPosition`) ;
+le serveur ne refuse que l'entrée dans un joueur immobile (`entersPlayer` dans `handleInput`). Réglages
+`pc*` dans `MoveParams` (F2 → Physique). Ne sont pas solides : morts, spectateurs, joueurs sous protection
+de réapparition. `npx tsx scripts/test-player-collision.ts` rejoue les cas, avec latence simulée.
+
 **Fonction expérimentale** : derrière un drapeau, `shared/features.ts` + `server/features.ts`
 (`FEATURE_<NOM>=1`), éteint par défaut, et documenté dans le tableau du `README.md`.
 
