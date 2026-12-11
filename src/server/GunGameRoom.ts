@@ -47,6 +47,8 @@ interface Runtime {
   missedShots?: number; // shots in a row that hit nobody (faaah: whole magazine missed)
   cookAt?: number; // grenade pinned at (server ms), 0 = not cooking
   lookAt?: number; // last outfit / colour change (server ms)
+  pendingLook?: LookMsg; // chosen while alive: applied at the next spawn
+  fresh?: boolean; // has neither moved nor attacked since the last spawn (a look change still applies at once)
 }
 
 interface SnapPos { x: number; y: number; z: number; yaw: number; crouch: boolean }
@@ -185,7 +187,10 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     return taken;
   }
 
-  /** Outfit / colour changed from the pause menu. A colour worn by another player is refused (state unchanged). */
+  /**
+   * Outfit / colour changed from the pause menu. Alive: kept for the next spawn (no change of look in the middle
+   * of a fight). Dead, spectating, parked, or not moved nor attacked since the spawn ("Prêt ?" screen): at once. A colour worn by another player is refused.
+   */
   private handleLook(client: Client, msg: LookMsg) {
     const p = this.state.players.get(client.sessionId);
     const r = this.rt.get(client.sessionId);
@@ -194,9 +199,20 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (now - (r.lookAt ?? 0) < LOOK_INTERVAL_MS) return; // every change rebuilds a character on each client
     r.lookAt = now;
     const outfit = lookIndex(msg.outfit, OUTFIT_COUNT);
-    if (outfit >= 0) p.outfit = outfit;
     const color = lookIndex(msg.color, PLAYER_COLORS.length);
-    if (color >= 0 && !this.colorTaken(color, client.sessionId)) p.color = color;
+    const want = (r.pendingLook ??= {});
+    if (outfit >= 0) want.outfit = outfit;
+    if (color >= 0) want.color = color;
+    if (!p.alive || r.fresh) this.applyLook(client.sessionId, p, r);
+  }
+
+  /** The colour is checked when it is applied: someone may have taken it since the click (the current one stays). */
+  private applyLook(id: string, p: Player, r: Runtime) {
+    const want = r.pendingLook;
+    if (!want) return;
+    r.pendingLook = undefined;
+    if (want.outfit !== undefined) p.outfit = want.outfit;
+    if (want.color !== undefined && !this.colorTaken(want.color, id)) p.color = want.color;
   }
 
   /**
@@ -389,6 +405,8 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (!p || !r || p.away) return; // parked players come back in onReconnect
     const now = Date.now();
     const pick = at ?? r.home ?? this.pickSpawn(id);
+    this.applyLook(id, p, r);
+    r.fresh = true;
 
     p.x = pick.x; p.y = pick.y; p.z = pick.z; p.yaw = pick.yaw; p.pitch = 0;
     p.crouch = false;
@@ -444,6 +462,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const maxSpeed = Math.max(maxHorizSpeed(mp), grace ? this.moveGrace.speed : 0);
     const jumpV = Math.max(jumpVelocity(mp), grace ? this.moveGrace.jumpV : 0);
     const horiz = Math.hypot(m.x - p.x, m.z - p.z);
+    if (horiz > 0.05) r.fresh = false;
     const up = m.y - p.y;
     const okHoriz = horiz <= maxSpeed * dt * 1.5 + 0.6;
     const okUp = up <= jumpV * dt * 1.3 + STEP_HEIGHT + 0.3;
@@ -488,6 +507,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing") return;
     if (m.life !== p.life || m.level !== p.level) return;
+    r.fresh = false;
     if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum)) return;
 
     const now = Date.now();
@@ -741,6 +761,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    r.fresh = false;
     if (!grenadesEnabled(this.cfg) || r.cookAt) return;
     const now = Date.now();
     if (p.nadeAt && now < p.nadeAt - 300) return;
@@ -771,6 +792,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    r.fresh = false;
     if (!grenadesEnabled(this.cfg)) return;
     if (!Array.isArray(m.o) || !Array.isArray(m.v) || !m.o.every(isNum) || !m.v.every(isNum)) return;
     const now = Date.now();
@@ -836,6 +858,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const p = this.state.players.get(id);
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
+    r.fresh = false;
     if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum) || !m.d.every(isNum)) return;
     const now = Date.now();
     if (now - (r.lastMeleeAt ?? 0) < QUICK_MELEE_COOLDOWN_MS * 0.7) return;

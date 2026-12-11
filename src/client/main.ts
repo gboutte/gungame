@@ -288,11 +288,13 @@ function syncLook() {
 syncLook();
 
 // In a room: only what was clicked is sent (the server limits the rate, so the last choice goes out a bit later
-// if needed), and the pause menu shows the click at once, then what the server decided.
+// if needed), and the pause menu shows the click at once, then what the server decided. Alive, the server keeps
+// the change for the next spawn: the click stays shown, with a note, until that life ends.
 const LOOK_SEND_MS = 450;
 let lookOut: LookMsg = {};
 let lookShown: LookMsg = {};
 let lookShownUntil = 0;
+let lookLife = -1;
 let lookSentAt = 0;
 let lookTimer = 0;
 function sendLook() {
@@ -315,8 +317,10 @@ function onLookClick(e: Event) {
   Object.assign(lookOut, change);
   Object.assign(lookShown, change);
   lookShownUntil = performance.now() + 1500;
+  lookLife = game?.pausePlayers().find((p) => p.me)?.life ?? -1;
   sendLook();
   renderPause();
+  window.setTimeout(renderPause, 750); // by then the server has applied it, or is holding it
 }
 $("lobbyLook").addEventListener("click", onLookClick);
 $("pauseLook").addEventListener("click", onLookClick);
@@ -614,7 +618,7 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
   saveSeat(r);
   // The colour asked for is worn by someone else in this room: say which one we got instead.
   $("lookNotice").classList.add("hidden");
-  lookOut = {}; lookShown = {}; lookShownUntil = 0;
+  lookOut = {}; lookShown = {}; lookShownUntil = 0; lookLife = -1;
   const wanted = look.color;
   const checkColor = () => {
     if (room !== r || resume) return;
@@ -709,9 +713,14 @@ function renderPause() {
   $("specBtn").textContent = game.isSpectator ? "Revenir en jeu" : "Passer spectateur";
   const mine = players.find((p) => p.me);
   if (mine) {
-    const shown = performance.now() < lookShownUntil ? lookShown : (lookShown = {});
     const taken = new Set(players.filter((p) => !p.me && !p.dummy).map((p) => p.color));
-    renderLook($("pauseLook"), { outfit: shown.outfit ?? mine.outfit, color: shown.color ?? mine.color }, taken);
+    if (lookShown.outfit === mine.outfit) delete lookShown.outfit;
+    if (lookShown.color === mine.color || taken.has(lookShown.color!)) delete lookShown.color;
+    const waiting = mine.alive && mine.life === lookLife; // same life as the click: the server is holding it
+    if (!waiting && performance.now() >= lookShownUntil) lookShown = {};
+    renderLook($("pauseLook"), { outfit: lookShown.outfit ?? mine.outfit, color: lookShown.color ?? mine.color }, taken);
+    const settled = performance.now() >= lookShownUntil - 800; // not before the server had time to apply it
+    $("lookPending").classList.toggle("hidden", !waiting || !settled || !Object.keys(lookShown).length);
   }
   const list = $("pausePlayers");
   list.replaceChildren(...players.map((p) => {
