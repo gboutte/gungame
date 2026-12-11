@@ -71,6 +71,12 @@ de réapparition. `npx tsx scripts/test-player-collision.ts` rejoue les cas, ave
 **Nouvel effet visuel** : dans `client/fx.ts` ou sur son modèle (pool créé au démarrage, plafond, matériau
 partagé). Voir `docs/perf-guidelines.md`.
 
+**Météo** (prototype, `client/weather.ts`, chunk chargé à la demande) : données pures dans `WEATHERS`, comme
+`AMBIANCES`. Pour l'instant seulement `?weather=rain|fog|snow|sand|clear` (jeu et `lab.html?scene`) et
+`Game.setWeather(id)`. Une météo ne crée que deux meshes (voile de ciel, particules) et modifie des valeurs
+existantes : brouillard, les deux lumières, `shadows.darkness`, matériau `worldMat`. Après un `applyAmbiance`,
+rappeler `weather.setAmbiance(amb)`. Elle suit `MAP_BOXES` (abris) et retrouve seule un `worldMat` reconstruit.
+
 **Élément de HUD** : nœud dans `index.html`, style dans `style.css`, méthode dans `Hud` qui passe par
 `changed()` pour n'écrire dans le DOM que si la valeur a changé. Tout texte venant d'un joueur passe par `esc()`.
 

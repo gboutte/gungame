@@ -31,6 +31,7 @@ import { buildWorld } from "./world";
 import { getMap, setActiveMap } from "../shared/map";
 import { loadDecor } from "./props";
 import { pickAmbiance, applyAmbiance, type Ambiance } from "./ambiance";
+import type { Weather, WeatherFx, WeatherRig } from "./weather";
 import { Avatar, GUN_SIZE, preloadCharacters, type Sample } from "./avatar";
 import { prewarmWeapons } from "./models";
 import { Fx } from "./fx";
@@ -240,6 +241,10 @@ export class Game {
     this.vm = new ViewModel(scene, cam, this.weaponMat);
     prewarmWeapons(scene, this.weaponMat, [1, GUN_SIZE]);
 
+    // Weather prototype: only through `?weather=rain|fog|snow|sand` for now (lazy chunk).
+    this.weatherRig = { hemi, sun, shadows: this.shadows, noise: (g, lp, hp) => this.sfx.noiseLoop(g, lp, hp) };
+    this.setWeather(new URLSearchParams(location.search).get("weather"));
+
     this.setPostFx(settings.postfx);
     this.bindInput();
     this.hud.setCrosshair(settings.crosshair, settings.crosshairColor, settings.crosshairSize);
@@ -266,6 +271,26 @@ export class Game {
     this.hud.setCrosshair(s.crosshair, s.crosshairColor, s.crosshairSize);
     this.sfx.volume = s.volume;
     this.setPostFx(s.postfx);
+  }
+
+  // ------------------------------------------------------------- weather
+
+  private weather: WeatherFx | null = null;
+  private weatherRig!: WeatherRig;
+  private weatherWanted = "clear";
+
+  /** Swaps the weather at once (id of WEATHERS; anything else = clear). Not a setting yet. */
+  setWeather(id: string | null) {
+    this.weatherWanted = id ?? "clear";
+    this.weather?.dispose();
+    this.weather = null;
+    if (this.weatherWanted === "clear") return;
+    void import("./weather").then(({ WEATHERS, WeatherFx }) => {
+      const def = (WEATHERS as Record<string, Weather>)[this.weatherWanted];
+      if (!def || def.id === "clear" || this.weather?.def === def || this.scene.isDisposed) return;
+      this.weather?.dispose();
+      this.weather = new WeatherFx(this.scene, this.camera, def, this.ambiance, this.weatherRig);
+    });
   }
 
   // ------------------------------------------------------------- post-process
@@ -1428,6 +1453,7 @@ export class Game {
     this.debug.dispose();
     this.podium.dispose(); // also gives the HUD back if we leave during the celebration
     this.nades.dispose();
+    this.weather?.dispose();
     this.devMenu.dispose();
     if (document.pointerLockElement) document.exitPointerLock();
     for (const a of this.avatars.values()) a.dispose();
