@@ -68,6 +68,7 @@ const escHtml = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<":
 export type CrosshairStyle = "auto" | "cross" | "crossdot" | "dot" | "circle";
 export interface Settings {
   sens: number; volume: number; fov: number;
+  music: number; // 0..1, background music, independent of `volume` (applied by main.ts)
   aimSens: number; // multiplier while aiming
   crosshair: CrosshairStyle; crosshairColor: string; crosshairSize: number;
   killcam: boolean;

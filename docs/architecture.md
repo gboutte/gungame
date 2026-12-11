@@ -59,6 +59,13 @@ Le serveur le lit dans `this.cfg`, le client dans `this.cfg` de `Game`.
 par défaut et contrôle dans `client/main.ts`, stockage dans `localStorage` sous `gungame.settings`.
 Il s'applique à chaud par `Game.applySettings`.
 
+**Musique de fond** : `client/music.ts`, chargé à la demande par `main.ts` au premier clic ou à la première
+touche (jamais au chargement de la page). Un seul morceau, en boucle au lobby comme en partie : deux lecteurs
+`<audio>` du même fichier, fondus sur une mesure au point de boucle. Le réglage `music` (0 à 1) est appliqué
+par `main.ts`, pas par `Game`. Les effets forts appellent `Sfx.onLoud`, qui baisse la musique un instant.
+Changer de morceau : fichier Ogg/Opus à -20 LUFS dans `assets/music`, durée en mesures entières (`LOOP_S`
+= une mesure), licence CC0 notée dans `assets/CREDITS.md`.
+
 **Collision entre joueurs** : `shared/playerCollision.ts`. Chaque client écarte son propre joueur des
 autres juste après `stepMove` (`collidePlayers`), contre une position estimée des autres (`leadPosition`) ;
 le serveur ne refuse que l'entrée dans un joueur immobile (`entersPlayer` dans `handleInput`). Réglages

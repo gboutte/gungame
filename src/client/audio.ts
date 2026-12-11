@@ -9,6 +9,11 @@ export class Sfx {
   private _volume = 0.6;
   private faaahBuf: AudioBuffer | null = null;
   private faaahLoading = false;
+  /** Called when a loud effect plays (shot, explosion, hit taken): the music ducks. */
+  onLoud: (() => void) | null = null;
+
+  /** Null until the first user gesture. */
+  get context() { return this.ctx; }
 
   get volume() { return this._volume; }
   set volume(v: number) {
@@ -125,6 +130,7 @@ export class Sfx {
   shot(w: WeaponDef, gain = 1, pan = 0) {
     const dest = this.out(w.sound.gain * gain, pan);
     if (!dest) return;
+    if (gain > 0.3) this.onLoud?.();
     const t = this.ctx!.currentTime;
     if (w.melee) {
       this.noiseBurst(dest, t, 0.12, 3000, 2, "bandpass");
@@ -149,6 +155,7 @@ export class Sfx {
   hurt() {
     const dest = this.out(0.5, 0);
     if (!dest) return;
+    this.onLoud?.();
     const t = this.ctx!.currentTime;
     this.tone(dest, t, 0.18, 180, 70, "sawtooth", 0.5);
     this.noiseBurst(dest, t, 0.1, 500);
@@ -196,6 +203,7 @@ export class Sfx {
   explosion(gain = 1, pan = 0) {
     const dest = this.out(0.9 * gain, pan);
     if (!dest) return;
+    if (gain > 0.3) this.onLoud?.();
     const t = this.ctx!.currentTime;
     this.noiseBurst(dest, t, 0.7, 500, 0.8);
     this.tone(dest, t, 0.5, 120, 30, "triangle", 1);

@@ -34,7 +34,7 @@ const inviteBox = $("inviteBox");
 
 const SETTINGS_KEY = "gungame.settings";
 const DEFAULT_PREFS: Settings = {
-  sens: 1, volume: 0.6, fov: 95, aimSens: 1,
+  sens: 1, volume: 0.6, music: 0.3, fov: 95, aimSens: 1,
   crosshair: "auto", crosshairColor: "#ffffff", crosshairSize: 1, killcam: true, postfx: true, binds: { ...DEFAULT_BINDS },
 };
 const settings: Settings = (() => {
@@ -44,16 +44,36 @@ const settings: Settings = (() => {
   s.binds = sanitizeBinds(raw.binds);
   if (!["auto", "cross", "crossdot", "dot", "circle"].includes(s.crosshair)) s.crosshair = "auto";
   if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = "#ffffff";
+  if (!(s.music >= 0 && s.music <= 1)) s.music = DEFAULT_PREFS.music;
   return s;
 })();
 sfx.volume = settings.volume;
 
+// Background music: its code and files are a separate chunk, fetched after the first click or key press
+// (browsers refuse sound before that anyway), so it costs nothing at page load.
+let music: import("./music").Music | null = null;
+let musicAsked = false;
+function startMusic() {
+  sfx.unlock();
+  const ctx = sfx.context;
+  if (musicAsked || !ctx) return;
+  musicAsked = true;
+  import("./music").then((m) => {
+    music = new m.Music(ctx, settings.music);
+    sfx.onLoud = () => music!.duck();
+    if (import.meta.env.DEV) (window as any).__music = music;
+  }).catch(() => { musicAsked = false; });
+}
+addEventListener("pointerdown", startMusic, { once: true });
+addEventListener("keydown", startMusic, { once: true });
+
 function saveSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   game?.applySettings(settings);
+  music?.setVolume(settings.music);
 }
 
-type NumKey = "sens" | "volume" | "fov" | "aimSens" | "crosshairSize";
+type NumKey = "sens" | "volume" | "music" | "fov" | "aimSens" | "crosshairSize";
 function bindSlider(id: string, valId: string, key: NumKey, fmt: (v: number) => string) {
   const s = $<HTMLInputElement>(id);
   const v = $(valId);
@@ -69,6 +89,7 @@ function bindSlider(id: string, valId: string, key: NumKey, fmt: (v: number) => 
 bindSlider("sensSlider", "sensVal", "sens", (v) => v.toFixed(2));
 bindSlider("aimSensSlider", "aimSensVal", "aimSens", (v) => `x${v.toFixed(2)}`);
 bindSlider("volSlider", "volVal", "volume", (v) => `${Math.round(v * 100)}%`);
+bindSlider("musicSlider", "musicVal", "music", (v) => (v > 0 ? `${Math.round(v * 100)}%` : "coupée"));
 bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
 bindSlider("chSizeSlider", "chSizeVal", "crosshairSize", (v) => `x${v.toFixed(1)}`);
 
@@ -612,6 +633,7 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
 
   $("pauseRoom").textContent = "";
   game = new Game(canvas, room, settings, sfx, (paused) => setPaused(paused));
+  startMusic(); // joined by pressing Enter after a reload: the listeners above may not have run yet
   if (new URLSearchParams(location.search).has("debug") || import.meta.env.DEV) (window as any).__game = game;
   setPaused(true, "Prêt ?");
 
