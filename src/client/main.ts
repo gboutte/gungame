@@ -320,6 +320,7 @@ function onLookClick(e: Event) {
   lookLife = game?.pausePlayers().find((p) => p.me)?.life ?? -1;
   sendLook();
   renderPause();
+  window.setTimeout(renderPause, 750); // by then the server has applied it, or is holding it
 }
 $("lobbyLook").addEventListener("click", onLookClick);
 $("pauseLook").addEventListener("click", onLookClick);
@@ -718,7 +719,8 @@ function renderPause() {
     const waiting = mine.alive && mine.life === lookLife; // same life as the click: the server is holding it
     if (!waiting && performance.now() >= lookShownUntil) lookShown = {};
     renderLook($("pauseLook"), { outfit: lookShown.outfit ?? mine.outfit, color: lookShown.color ?? mine.color }, taken);
-    $("lookPending").classList.toggle("hidden", !waiting || !Object.keys(lookShown).length);
+    const settled = performance.now() >= lookShownUntil - 800; // not before the server had time to apply it
+    $("lookPending").classList.toggle("hidden", !waiting || !settled || !Object.keys(lookShown).length);
   }
   const list = $("pausePlayers");
   list.replaceChildren(...players.map((p) => {
