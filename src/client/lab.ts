@@ -141,7 +141,7 @@ if (params.has("scene")) {
     vm.setWeapon(WEAPONS.findIndex((w) => w.id === (params.get("w") ?? "ar")));
     if (!params.has("noav")) {
       for (let i = 0; i < 3; i++) {
-        const a = new Avatar(scene, "s" + i, "Joueur " + (i + 1), i + 1, weaponMat);
+        const a = new Avatar(scene, "s" + i, "Joueur " + (i + 1), i + 1, (i + 1) % 3, weaponMat);
         a.setWeapon(i * 3);
         const d = 6 + i * 3;
         const s0 = { t: 0, x: sp.x + Math.sin(sp.yaw + (i - 1) * 0.25) * d, y: sp.y, z: sp.z + Math.cos(sp.yaw + (i - 1) * 0.25) * d, yaw: sp.yaw + Math.PI, pitch: 0 };
@@ -158,7 +158,7 @@ if (params.has("scene")) {
   //   &sprint &lvlhud[=final] &dmg &spawnhud   screen overlays (HUD), &pause=<s> pauses their animation at s seconds
   const fwdX = Math.sin(sp.yaw), fwdZ = Math.cos(sp.yaw), rtX = Math.cos(sp.yaw), rtZ = -Math.sin(sp.yaw);
   const ahead = (d: number, side: number) => new Vector3(sp.x + fwdX * d + rtX * side, sp.y, sp.z + fwdZ * d + rtZ * side);
-  const runner = params.has("run") ? new Avatar(scene, "run", "Coureur", 5, weaponMat) : null;
+  const runner = params.has("run") ? new Avatar(scene, "run", "Coureur", 5, 2, weaponMat) : null;
   runner?.setWeapon(2);
   const freezeK = params.has("k") ? Number(params.get("k")) : Infinity;
   let hud: Hud | null = null;
@@ -279,7 +279,7 @@ if (params.has("scene")) {
   const podium = new Podium(scene, weaponMat);
   podium.place(map.podium);
   const all = [
-    { name: "Greg", color: 1, weapon: WEAPONS.length - 1 }, { name: "Mannequin 2", color: 0, weapon: 7 }, { name: "xX_Sniper_Xx", color: 3, weapon: 4 },
+    { name: "Greg", color: 1, outfit: 1, weapon: WEAPONS.length - 1 }, { name: "Mannequin 2", color: 0, outfit: 0, weapon: 7 }, { name: "xX_Sniper_Xx", color: 3, outfit: 0, weapon: 4 },
   ];
   const ws = (params.get("w") ?? "").split(",").filter(Boolean).map(Number);
   ws.forEach((w, i) => { if (all[i]) all[i].weapon = w; });
@@ -296,8 +296,8 @@ if (params.has("scene")) {
       <div id="podium"></div><div id="endStats"></div><div id="restartIn"></div></div><div id="dmgDir"></div>`;
     document.body.append(h);
     const hud = new Hud();
-    const rows = all.map((p, i) => ({ id: "p" + i, name: p.name, color: p.color, level: 9 - i * 2, weapon: p.weapon, kills: 14 - i * 3, deaths: 3 + i * 2, alive: true }));
-    rows.push({ id: "p3", name: "Mannequin 4", color: 4, level: 3, weapon: 3, kills: 5, deaths: 11, alive: true });
+    const rows = all.map((p, i) => ({ id: "p" + i, name: p.name, color: p.color, outfit: p.outfit, level: 9 - i * 2, weapon: p.weapon, kills: 14 - i * 3, deaths: 3 + i * 2, alive: true }));
+    rows.push({ id: "p3", name: "Mannequin 4", color: 4, outfit: 1, level: 3, weapon: 3, kills: 5, deaths: 11, alive: true });
     const stats = rows.map((r, i) => ({ id: r.id, name: r.name, color: r.color, level: r.level, kills: r.kills, deaths: r.deaths,
       shots: 180 - i * 20, hits: 70 - i * 12, heads: 6 - i, bestStreak: 5 - i, dmg: 1900 - i * 300, knifeKills: i === 0 ? 1 : 0, leaderKills: i === 1 ? 2 : 0, favWeapon: 4 - i }));
     card = () => {
@@ -350,7 +350,7 @@ if (params.has("scene")) {
   const n = states.length;
   const DX = n > 8 ? 1.25 : 1.6;
   const avs = states.map((st, i) => {
-    const a = new Avatar(scene, "lab" + i, st.label, i, weaponMat);
+    const a = new Avatar(scene, "lab" + i, st.label, i, i % 3, weaponMat);
     a.setWeapon(st.level ?? [0, 4, 3, 7, 6, 2, 5, 9][i % 8]);
     if (st.leader) a.setLeader(true);
     const x = (i - (n - 1) / 2) * DX;
