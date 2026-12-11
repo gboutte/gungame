@@ -86,5 +86,8 @@ partagé). Voir `docs/perf-guidelines.md`.
   monde `RECONNECT_BODY_S` puis le joueur est parqué (`away = true`, `alive = false`). Toute boucle qui fait
   réapparaître, cible ou classe « les joueurs présents » tient compte de `away`. Côté client, le jeton de
   reconnexion est gardé par `main.ts` (`gungame.seat`, `gungame.seats`). Tests : `scripts/test-reconnect*.mjs`.
+- **Mode « Une seule arme »** (`ladder: "only"`, `isOnlyWeapon(cfg)`) : le parcours ne contient qu'une arme et
+  tout le monde reste au niveau 0 ; on gagne à `killTarget` kills. Tout code qui lit « dernière arme » par
+  `level === ladder.length - 1` (victoire, arme dorée, effets, toasts) exclut ce mode.
 - **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
   envoie un message ou classe les joueurs en tient compte.

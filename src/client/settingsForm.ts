@@ -1,9 +1,11 @@
 // Match settings form, used in the lobby ("Créer une partie") and in the F2 menu.
-import { DEFAULT_SETTINGS, sanitizeSettings, type GameSettings } from "../shared/settings";
+import { DEFAULT_SETTINGS, KILL_TARGETS, ONLY_RANDOM, sanitizeSettings, type GameSettings } from "../shared/settings";
+import { WEAPONS } from "../shared/weapons";
 import { MAX_PLAYERS } from "../shared/constants";
 import { NO_FEATURES, type Features } from "../shared/features";
 
-type Field = { key: keyof GameSettings; label: string; hint?: string; feature?: keyof Features } & (
+/** `when`: shown only in "Une seule arme" mode ("only") or only with a weapon ladder ("ladder"); see .settings-form in style.css. */
+type Field = { key: keyof GameSettings; label: string; hint?: string; feature?: keyof Features; when?: "only" | "ladder" } & (
   | { kind: "select"; options: [string | number, string][] }
   | { kind: "bool" });
 
@@ -13,10 +15,12 @@ export function setFeatures(f: Features) { features = f; }
 
 const FIELDS: (Field | string)[] = [
   "Règles",
-  { key: "ladder", label: "Parcours", kind: "select", options: [["normal", "Normal (10 armes)"], ["short", "Court (5 armes)"], ["random", "Aléatoire (10, ordre au hasard)"], ["reverse", "Inversé (du Magnum au pistolet)"]] },
-  { key: "killsPerWeapon", label: "Kills par arme", kind: "select", options: [[1, "1"], [2, "2"]] },
-  { key: "knifeDemote", label: "Rétrogradation au couteau", hint: "Tué au couteau = une arme en moins (actif avec le couteau permanent, à venir)", kind: "bool" },
-  { key: "timeLimitMin", label: "Limite de temps", hint: "Le plus avancé gagne à la fin", kind: "select", options: [[0, "Aucune"], [5, "5 min"], [10, "10 min"], [15, "15 min"]] },
+  { key: "ladder", label: "Parcours", kind: "select", options: [["normal", "Normal (10 armes)"], ["short", "Court (5 armes)"], ["random", "Aléatoire (10, ordre au hasard)"], ["reverse", "Inversé (du Magnum au pistolet)"], ["only", "Une seule arme (pas de parcours)"]] },
+  { key: "onlyWeapon", label: "Arme", hint: "Tout le monde la garde toute la partie", kind: "select", when: "only", options: [...WEAPONS.map((w) => [w.id, w.name] as [string, string]), [ONLY_RANDOM, "Aléatoire (tirée au sort à chaque partie)"]] },
+  { key: "killTarget", label: "Kills pour gagner", kind: "select", when: "only", options: KILL_TARGETS.map((n) => [n, String(n)] as [number, string]) },
+  { key: "killsPerWeapon", label: "Kills par arme", when: "ladder", kind: "select", options: [[1, "1"], [2, "2"]] },
+  { key: "knifeDemote", label: "Rétrogradation au couteau", when: "ladder", hint: "Tué au couteau = une arme en moins (actif avec le couteau permanent, à venir)", kind: "bool" },
+  { key: "timeLimitMin", label: "Limite de temps", hint: "Le plus avancé (ou celui qui a le plus de kills) gagne à la fin", kind: "select", options: [[0, "Aucune"], [5, "5 min"], [10, "10 min"], [15, "15 min"]] },
   "Joueurs",
   { key: "maxHp", label: "PV max", kind: "select", options: [[50, "50"], [100, "100"], [150, "150"]] },
   { key: "regen", label: "Régénération", hint: "Après 4 s sans dégâts", kind: "bool" },
@@ -28,7 +32,7 @@ const FIELDS: (Field | string)[] = [
   { key: "instagib", label: "One-shot", hint: "Toute touche tue", kind: "bool" },
   { key: "lowGravity", label: "Gravité lunaire", kind: "bool" },
   { key: "fast", label: "Vitesse x1.5", kind: "bool" },
-  { key: "leaderHunt", label: "Chasse au leader", hint: "Le 1er est visible à travers les murs ; le tuer fait avancer de 2 armes", kind: "bool" },
+  { key: "leaderHunt", label: "Chasse au leader", hint: "Le 1er est visible à travers les murs ; le tuer fait avancer de 2 armes (ou compte 2 kills en mode une seule arme)", kind: "bool" },
   { key: "faaah", label: "Mode faaah", feature: "faaah", hint: "« Faaah » à chaque mort, chargeur vidé dans le vide, dernier de la partie…", kind: "bool" },
 ];
 
@@ -44,7 +48,7 @@ export function renderSettingsForm(values: GameSettings = DEFAULT_SETTINGS): str
       ? `<input type="checkbox" data-k="${f.key}" ${v ? "checked" : ""} />`
       : `<select data-k="${f.key}">${f.options.map(([ov, ol]) =>
           `<option value="${ov}" ${String(ov) === String(v) ? "selected" : ""}>${ol}</option>`).join("")}</select>`;
-    return `<label class="row"><span>${f.label}${hint}</span>${input}</label>`;
+    return `<label class="row${f.when ? " when-" + f.when : ""}"><span>${f.label}${hint}</span>${input}</label>`;
   }).join("")}</div>`;
 }
 
@@ -53,7 +57,7 @@ export function readSettingsForm(root: HTMLElement): GameSettings {
   root.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-k]").forEach((el) => {
     const k = el.dataset.k!;
     if (el instanceof HTMLInputElement && el.type === "checkbox") raw[k] = el.checked;
-    else raw[k] = k === "ladder" || k === "map" ? el.value : Number(el.value);
+    else raw[k] = k === "ladder" || k === "map" || k === "onlyWeapon" ? el.value : Number(el.value);
   });
   return sanitizeSettings(raw);
 }

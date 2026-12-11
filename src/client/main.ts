@@ -592,6 +592,7 @@ function setPaused(paused: boolean, title = "En pause") {
 function renderPause() {
   if (!game || !room) return;
   const players = game.pausePlayers();
+  const killTarget = game.killTarget; // "Une seule arme" mode: no ladder position to show
   const st = room.state as { name?: string };
   $("pauseRoom").textContent = `${st.name || "Partie"} · ${players.filter((p) => !p.dummy).length} joueur${players.filter((p) => !p.dummy).length > 1 ? "s" : ""}`;
   $("ownerBtn").classList.toggle("hidden", !game.isOwner);
@@ -608,7 +609,7 @@ function renderPause() {
     n.textContent = p.name + (p.me ? " (toi)" : "");
     const w = document.createElement("span");
     w.className = "pw";
-    w.textContent = `${p.away ? "déconnecté · " : ""}${p.level + 1}. ${WEAPONS[p.weapon]?.name ?? "?"} · ${p.kills} kills`;
+    w.textContent = `${p.away ? "déconnecté · " : ""}${killTarget ? `${Math.min(p.kills, killTarget)}/${killTarget} kills` : `${p.level + 1}. ${WEAPONS[p.weapon]?.name ?? "?"} · ${p.kills} kills`}`;
     li.append(dot, n);
     if (p.owner) { const c = document.createElement("span"); c.className = "crown"; c.title = "Créateur"; c.textContent = "👑"; li.append(c); }
     li.append(w);

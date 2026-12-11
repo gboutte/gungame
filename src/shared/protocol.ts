@@ -86,7 +86,7 @@ export interface SpectateMsg { on: boolean; at?: [number, number, number, number
 
 export interface KillMsg {
   killer: string; victim: string; weapon: number; head: boolean; killerName: string; victimName: string;
-  killerOnLast: boolean; // the killer just reached the last weapon
+  killerOnLast: boolean; // the killer just reached the last weapon ("Une seule arme": is one kill away from winning)
   demoted: boolean; // knife kill made the victim go down one weapon
   leaderKill?: boolean; // "leader hunt": the victim was the leader (bonus weapon)
 }

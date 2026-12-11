@@ -18,7 +18,7 @@ import {
 import {
   WEAPONS, KNIFE_INDEX, QUICK_MELEE_MS, QUICK_MELEE_COOLDOWN_MS, type WeaponDef,
 } from "../shared/weapons";
-import { DEFAULT_SETTINGS, grenadesEnabled, settingsSummary, type GameSettings } from "../shared/settings";
+import { DEFAULT_SETTINGS, grenadesEnabled, isOnlyWeapon, settingsSummary, type GameSettings } from "../shared/settings";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import {
   DEFAULT_MOVE, MOVE_KEYS, applyModifiers, newMoveState, resetMoveState, stepMove, type MoveParams, type MoveState,
@@ -406,7 +406,7 @@ export class Game {
     const smp = this.sample(a.samples, this.fr.renderT) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
     if (f) this.putPose(f, id, smp.x, smp.y, smp.z, smp.yaw, smp.pitch, p.alive, p.moving, p.crouch, p.weapon);
     // DA: running dust, death burst, spawn-in, level-up (fx derives speed / grounding itself)
-    this.fx.remote(id, smp.x, smp.y, smp.z, p.alive, p.level, p.level >= this.state.ladder.length - 1, this.fr.dt, this.moveParams.walkSpeed, !this.killcam);
+    this.fx.remote(id, smp.x, smp.y, smp.z, p.alive, p.level, !isOnlyWeapon(this.cfg) && p.level >= this.state.ladder.length - 1, this.fr.dt, this.moveParams.walkSpeed, !this.killcam);
     if (this.killcam) return;
     a.setWeapon(p.weapon);
     a.setLeader(this.state.leaderId === id);
@@ -477,6 +477,9 @@ export class Game {
   }
 
   get isOwner() { return this.state?.ownerId === this.room.sessionId; }
+
+  /** Kills needed to win in "Une seule arme" mode, 0 in a ladder match. */
+  get killTarget() { return isOnlyWeapon(this.cfg) ? this.cfg.killTarget : 0; }
 
   openOwnerMenu() { if (!this.devMenu.open) this.toggleDevMenu(); }
 
@@ -696,13 +699,17 @@ export class Game {
           this.killcam = { killer: m.killer, name: m.killerName, start: now, from: now - KILLCAM_REPLAY_MS, to: now };
         }
       }
+      const only = isOnlyWeapon(this.cfg); // no ladder: kills toward cfg.killTarget
       if (m.killer !== me && m.killerOnLast) {
-        this.hud.toast(`${m.killerName} a la dernière arme !`, "Attention…");
+        if (only) this.hud.toast(`${m.killerName} n'a plus qu'un kill à faire !`, "Attention…");
+        else this.hud.toast(`${m.killerName} a la dernière arme !`, "Attention…");
+      } else if (only && m.killer === me && m.killerOnLast) {
+        this.hud.toast("Plus qu'un kill pour gagner !", m.leaderKill ? "Leader abattu : 2 kills" : "");
       }
       if (m.leaderKill) {
-        if (m.killer === me) this.leaderBonus = true;
+        if (m.killer === me) { if (only) { if (!m.killerOnLast) this.hud.toast("Leader abattu !", "Ça compte pour 2 kills"); } else this.leaderBonus = true; }
         else if (m.victim === me) this.hud.toast("Le leader est tombé", `${m.killerName} t'a chassé`);
-        else this.hud.toast(`${m.killerName} a abattu le leader`, "+1 arme bonus");
+        else this.hud.toast(`${m.killerName} a abattu le leader`, only ? "+1 kill bonus" : "+1 arme bonus");
       }
       if (m.victim === me && m.demoted && !this.cfg.faaah) this.hud.toast("Rétrogradé !", `Tué au couteau par ${m.killerName}`);
     });
@@ -1096,8 +1103,9 @@ export class Game {
       this.nextFireAt = now + 250;
     }
     if (me.color !== this.myColor) { this.myColor = me.color; this.vm.setColor(PLAYER_COLORS[me.color % PLAYER_COLORS.length]); }
-    this.vm.setWeapon(this.weapon, false, this.level === state.ladder.length - 1);
     const cfg = this.cfg;
+    const only = isOnlyWeapon(cfg); // one weapon for the whole match: no "last weapon" look
+    this.vm.setWeapon(this.weapon, false, !only && this.level === state.ladder.length - 1);
     const w = WEAPONS[this.weapon];
 
     const alive = this.isAlive();
@@ -1228,7 +1236,10 @@ export class Game {
     // --- HUD
     this.hud.setHp(alive ? me.hp : 0, cfg.maxHp);
     const ladder = this.ladderView(state.ladder);
-    this.hud.setLadder(ladder, this.level, me.progress, cfg.killsPerWeapon);
+    if (only) {
+      const lead = this.onlyLeader();
+      this.hud.setOnlyWeapon(this.weapon, me.kills, cfg.killTarget, lead && lead !== me ? lead.name : "", lead ? lead.kills : 0);
+    } else this.hud.setLadder(ladder, this.level, me.progress, cfg.killsPerWeapon);
     this.hud.setTimer(state.endsAt && state.phase === "playing" ? Math.max(0, state.endsAt - this.serverNow()) : -1);
     this.hud.setAmmo(this.ammo, w.magSize, !!this.reloadUntil);
     if (this.cookStart) {
@@ -1269,7 +1280,7 @@ export class Game {
     // narrower: the card would hide the podium, so the podium has the screen alone for a few seconds first
     const podiumIntro = this.podium.sync(ended, rows, dt, this.camera, END_SCREEN_MS - (state.restartAt - this.serverNow()));
     this.hud.end(ended && (side || !podiumIntro), state.winner, rows, Math.max(0, Math.ceil((state.restartAt - this.serverNow()) / 1000)), this.endStats, this.room.sessionId, side);
-    this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg) : "");
+    this.hud.scoreboard(showScores, rows, this.room.sessionId, showScores ? settingsSummary(cfg, ladder[0]) : "", only ? cfg.killTarget : 0);
 
     const dev = state.dev;
     let dummies = 0, gods = 0, players = 0;
@@ -1344,6 +1355,17 @@ export class Game {
     if (!same) this.ladderCache = Array.from(src);
     return this.ladderCache;
   }
+
+  /** "Une seule arme": the player with the most kills (first found on a tie), without allocating. */
+  private onlyLeader(): PlayerView | null {
+    this.leadBest = null;
+    this.state.players.forEach(this.leadPick);
+    return this.leadBest;
+  }
+  private leadBest: PlayerView | null = null;
+  private leadPick = (p: PlayerView) => {
+    if (!p.spectator && !p.dummy && (!this.leadBest || p.kills > this.leadBest.kills)) this.leadBest = p;
+  };
 
   private scoreRows(): ScoreRow[] {
     const rows: ScoreRow[] = [];

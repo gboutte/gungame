@@ -24,6 +24,10 @@ export const PRESETS: Preset[] = [
     settings: { ...DEFAULT_SETTINGS, ladder: "reverse" },
   },
   {
+    id: "only", label: "Une seule arme", desc: "Tout le monde au fusil de précision, premier à 20 kills. Change l'arme dans les réglages.",
+    settings: { ...DEFAULT_SETTINGS, ladder: "only", onlyWeapon: "sniper", killTarget: 20 },
+  },
+  {
     id: "hunt", label: "Chasse au leader", desc: "Le 1er est visible à travers les murs ; l'abattre fait avancer de 2 armes.",
     settings: { ...DEFAULT_SETTINGS, leaderHunt: true },
   },
@@ -33,15 +37,14 @@ export const PRESETS: Preset[] = [
   },
 ];
 
-// the map, player count and faaah are chosen apart from the mode: ignored when matching a preset
-const IGNORED = new Set<keyof GameSettings>(["maxPlayers", "faaah", "map"]);
-const same = (a: GameSettings, b: GameSettings) =>
-  (Object.keys(DEFAULT_SETTINGS) as (keyof GameSettings)[]).every((k) => IGNORED.has(k) || a[k] === b[k]);
+// the map, player count and faaah are chosen apart from the mode; the "only weapon" fields count only in that mode
+const norm = (s: GameSettings) => JSON.stringify({ ...s, maxPlayers: 0, faaah: false, map: "", ...(s.ladder === "only" ? {} : { onlyWeapon: "", killTarget: 0 }) });
+const same = (a: GameSettings, b: GameSettings) => norm(a) === norm(b);
 
 function allPresets(): (Preset & { mine?: boolean })[] {
   return [
     ...PRESETS,
-    ...loadPresets().map((p) => ({ id: "u:" + p.id, label: p.name, desc: settingsSummary(p.settings, false), settings: p.settings, mine: true })),
+    ...loadPresets().map((p) => ({ id: "u:" + p.id, label: p.name, desc: settingsSummary(p.settings, undefined, false), settings: p.settings, mine: true })),
   ];
 }
 
@@ -72,7 +75,7 @@ export function mountPresetPicker(root: HTMLElement, opts: {
     root.innerHTML = `${maps}<div class="chips">${list.map((p) => `<span class="chip-wrap${p.mine ? " mine" : ""}"><button type="button" data-p="${esc(p.id)}" class="${match?.id === p.id ? "on" : ""}" title="${esc(p.desc)}">${p.mine ? "★ " : ""}${esc(p.label)}</button>${
         p.mine ? `<button type="button" class="del" data-del="${esc(p.id)}" title="Supprimer ce préréglage" aria-label="Supprimer ${esc(p.label)}">×</button>` : ""}</span>`).join("")}<button type="button" data-p="custom" class="${match ? "" : "on"}">Perso</button>
       </div>
-      <p class="muted small pdesc">${esc(match ? match.desc : "Réglages personnalisés : " + settingsSummary(cur, false))}</p>
+      <p class="muted small pdesc">${esc(match ? match.desc : "Réglages personnalisés : " + settingsSummary(cur, undefined, false))}</p>
       <form class="save-preset">
         <input maxlength="24" placeholder="Nom de mon préréglage" aria-label="Nom du préréglage" />
         <button type="submit" class="btn">★ Enregistrer</button>
@@ -87,7 +90,7 @@ export function mountPresetPicker(root: HTMLElement, opts: {
     const b = t.closest<HTMLElement>("[data-p]");
     if (!b) return;
     const p = allPresets().find((x) => x.id === b.dataset.p);
-    if (p) { const cur = opts.get(); opts.set({ ...p.settings, maxPlayers: cur.maxPlayers, faaah: cur.faaah, map: cur.map }); } // keep player count, faaah & map
+    if (p) { const cur = opts.get(); opts.set({ ...p.settings, maxPlayers: cur.maxPlayers, faaah: cur.faaah, map: cur.map }); if (p.id === "only") opts.onCustom?.(); } // keep player count, faaah & map; "only": show the weapon choice
     else opts.onCustom?.();
     render();
   });
