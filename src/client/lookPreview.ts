@@ -81,10 +81,25 @@ export class LookPreview {
     return { root, mat: c.materials.find((m) => m.name === kind.main) ?? null };
   }
 
+  /**
+   * The scene and the engine are freed once nothing is in flight any more. A model still loading, or
+   * Babylon still decoding the BRDF lookup texture of the PBR materials (fire-and-forget: a dynamic
+   * import, then a shader), would otherwise finish on a disposed engine: Babylon then counts the
+   * decode shader as ready, draws with it and throws "Cannot read properties of null (reading
+   * 'program')", through the post-process manager of the last scene created, which is the game's.
+   */
   dispose() {
+    if (this.disposed) return;
     this.disposed = true;
     this.engine.stopRenderLoop();
-    this.scene.dispose();
-    this.engine.dispose();
+    const free = () => { this.scene.dispose(); this.engine.dispose(); };
+    const decoding = () => { const t = this.scene.environmentBRDFTexture; return !!t && !t.isReady(); };
+    const loading = [...this.models, this.kit].filter((p) => !!p);
+    if (!loading.length && !decoding()) { free(); return; }
+    void Promise.allSettled(loading).then(async () => {
+      const t0 = performance.now();
+      while (decoding() && performance.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 50));
+      free();
+    });
   }
 }
