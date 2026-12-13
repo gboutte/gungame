@@ -77,7 +77,8 @@ for (const [id, cfg] of Object.entries(WEAPONS)) {
   const zMax = (max[2] - oz) * s;
   let my = 0, n = 0;
   for (let i = 0; i < pos.length; i += 3) if (pos[i + 2] / 1e4 > zMax - 0.01) { my += pos[i + 1] / 1e4; n++; }
-  // sight line height: centre of the scope glass if any, else just over the highest point (iron sights)
+  // sight line height: centre of the scope glass if any, else the highest point (iron sights: the tip of
+  // the sights sits exactly on the crosshair, so a shot lands where the sights point)
   const zMin = (min[2] - oz) * s;
   let sy = -1e9;
   const glass = mats.indexOf("Glass");
@@ -87,7 +88,6 @@ for (const [id, cfg] of Object.entries(WEAPONS)) {
     sy = a / b;
   } else {
     for (let i = 0; i < pos.length; i += 3) sy = Math.max(sy, pos[i + 1] / 1e4);
-    sy += 0.012;
   }
   out[id] = {
     p: pos, i: idx, m: mi, mats, muzzle: [0, +(my / n).toFixed(4), +zMax.toFixed(4)],
