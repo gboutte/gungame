@@ -8,6 +8,10 @@ export type LadderMode = "normal" | "short" | "random" | "reverse" | "only";
 
 /** "Une seule arme" mode (ladder "only"): first to this many kills wins. */
 export const KILL_TARGETS = [10, 15, 20, 25, 30, 50] as const;
+export const KILLS_PER_WEAPON_MIN = 1;
+export const KILLS_PER_WEAPON_MAX = 20;
+export const MAX_HP_OPTIONS = [50, 100, 150, 200] as const;
+
 export type KillTarget = (typeof KILL_TARGETS)[number];
 /** Value of `onlyWeapon` that draws one weapon for each match. */
 export const ONLY_RANDOM = "random";
@@ -19,10 +23,11 @@ export interface GameSettings {
   /** Time of day, or TIME_RANDOM: drawn from the room id, then again at each map change. */
   time: TimeId | typeof TIME_RANDOM;
   ladder: LadderMode;
-  killsPerWeapon: 1 | 2;
+  /** Kills needed on each weapon to move to the next (free field, KILLS_PER_WEAPON_MIN..MAX). */
+  killsPerWeapon: number;
   knifeDemote: boolean;
   timeLimitMin: 0 | 5 | 10 | 15;
-  maxHp: 50 | 100 | 150;
+  maxHp: (typeof MAX_HP_OPTIONS)[number];
   regen: boolean;
   respawnSec: 0 | 3 | 5;
   spawnProtectionSec: 0 | 1.5 | 3;
@@ -44,10 +49,10 @@ export const DEFAULT_SETTINGS: GameSettings = {
   weather: WEATHER_RANDOM,
   time: TIME_RANDOM,
   ladder: "normal",
-  killsPerWeapon: 1,
+  killsPerWeapon: 2,
   knifeDemote: false,
   timeLimitMin: 0,
-  maxHp: 100,
+  maxHp: 150,
   regen: false,
   respawnSec: 3,
   spawnProtectionSec: 1.5,
@@ -83,15 +88,16 @@ export function sanitizeSettings(raw: unknown): GameSettings {
   const d = DEFAULT_SETTINGS;
   const bool = (k: keyof GameSettings) => (typeof r[k] === "boolean" ? (r[k] as boolean) : (d[k] as boolean));
   const mp = Math.round(Number(r.maxPlayers));
+  const kpw = Math.round(Number(r.killsPerWeapon));
   return {
     map: pick(r.map, [...MAP_IDS, MAP_RANDOM], d.map),
     weather: pick(r.weather, [...WEATHER_IDS, WEATHER_RANDOM], d.weather),
     time: pick(r.time, [...TIME_IDS, TIME_RANDOM], d.time),
     ladder: pick(r.ladder, ["normal", "short", "random", "reverse", "only"] as const, d.ladder),
-    killsPerWeapon: pick(r.killsPerWeapon, [1, 2] as const, d.killsPerWeapon),
+    killsPerWeapon: r.killsPerWeapon != null && Number.isFinite(kpw) ? Math.max(KILLS_PER_WEAPON_MIN, Math.min(KILLS_PER_WEAPON_MAX, kpw)) : d.killsPerWeapon,
     knifeDemote: bool("knifeDemote"),
     timeLimitMin: pick(r.timeLimitMin, [0, 5, 10, 15] as const, d.timeLimitMin),
-    maxHp: pick(r.maxHp, [50, 100, 150] as const, d.maxHp),
+    maxHp: pick(r.maxHp, MAX_HP_OPTIONS, d.maxHp),
     regen: bool("regen"),
     respawnSec: pick(r.respawnSec, [0, 3, 5] as const, d.respawnSec),
     spawnProtectionSec: pick(r.spawnProtectionSec, [0, 1.5, 3] as const, d.spawnProtectionSec),
@@ -153,10 +159,10 @@ export function settingsSummary(s: GameSettings, drawn?: number, withMap = true,
     parts.push(`Une seule arme : ${w ? w.name : "aléatoire"}`, `${s.killTarget} kills pour gagner`);
   } else parts.push(({ normal: "Parcours normal", short: "Parcours court", random: "Armes aléatoires", reverse: "Parcours inversé" } as const)[s.ladder as Exclude<LadderMode, "only">]);
   if (s.leaderHunt) parts.push("Chasse au leader");
-  if (!only && s.killsPerWeapon > 1) parts.push(`${s.killsPerWeapon} kills/arme`);
+  if (!only && s.killsPerWeapon !== DEFAULT_SETTINGS.killsPerWeapon) parts.push(s.killsPerWeapon > 1 ? `${s.killsPerWeapon} kills/arme` : "1 kill/arme");
   if (!only && s.knifeDemote) parts.push("Rétrogradation au couteau");
   if (s.timeLimitMin) parts.push(`${s.timeLimitMin} min`);
-  if (s.maxHp !== 100) parts.push(`${s.maxHp} PV`);
+  if (s.maxHp !== DEFAULT_SETTINGS.maxHp) parts.push(`${s.maxHp} PV`);
   if (s.regen) parts.push("Régénération");
   if (s.instagib) parts.push("One-shot");
   if (s.headshotOnly) parts.push("Headshots uniquement");
