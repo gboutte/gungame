@@ -414,10 +414,9 @@ export class WeatherFx {
     if (this.wetDirty && this.def.wet > 0) this.applyWet();
     const d = this.def;
     if (d.sound && !this.stopSound && this.rig.noise) {
-      // A soft bed under the footsteps (measured on an offline copy of audio.ts): below 1 kHz, where a
-      // footstep lives, the rain sits about 2.5 dB and the wind about 1 dB under its loudest 20 ms (mean of
-      // eight draws; footsteps vary by 3 dB). The rain keeps to the band above.
-      this.stopSound = d.sound === "rain" ? this.rig.noise(0.008, 5200, 1100) : this.rig.noise(0.024, 520, 90);
+      // A soft bed under the footsteps: the wind sits about 1 dB under a footstep's loudest 20 ms below 1 kHz.
+      // The rain keeps to 1.1-4 kHz and stays barely audible (Greg found the earlier, ~20 dB louder bed tiring).
+      this.stopSound = d.sound === "rain" ? this.rig.noise(0.003, 4000, 1100) : this.rig.noise(0.024, 520, 90);
     }
     if (!this.dropMat) return;
     if (this.boxes !== MAP_BOXES) this.bakeHeights();
