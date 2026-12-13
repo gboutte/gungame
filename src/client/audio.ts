@@ -2,6 +2,9 @@
 import type { WeaponDef } from "../shared/weapons";
 import faaahUrl from "./assets/sounds/faaah.mp3";
 
+/** The faaah sample is mastered very loud (-12 LUFS, peaks at -0.6 dBFS): about -10 dB brings it near a gunshot. */
+const FAAAH_GAIN = 0.32;
+
 export class Sfx {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -51,7 +54,7 @@ export class Sfx {
 
   /** Plays the "faaah" sample. rate > 1 = higher and faster. Several can overlap. */
   faaah(gain = 1, pan = 0, rate = 1) {
-    const dest = this.out(gain, pan);
+    const dest = this.out(gain * FAAAH_GAIN, pan);
     if (!dest || !this.faaahBuf) return;
     const src = this.ctx!.createBufferSource();
     src.buffer = this.faaahBuf;
