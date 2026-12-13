@@ -213,6 +213,10 @@ export class Game {
     this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 1.5));
     const scene = (this.scene = new Scene(this.engine));
     scene.skipPointerMovePicking = true;
+    // Babylon prevents the default of every pointerdown on the canvas; Firefox then drops the mousedown /
+    // mouseup the game listens to (fire and aim never registered there). Nothing here needs that default blocked.
+    scene.preventDefaultOnPointerDown = false;
+    scene.preventDefaultOnPointerUp = false;
     scene.skipFrustumClipping = false;
     scene.setRenderingAutoClearDepthStencil(1, true, true, false);
 
@@ -222,6 +226,10 @@ export class Game {
     cam.fovMode = Camera.FOVMODE_HORIZONTAL_FIXED;
     cam.fov = (settings.fov * Math.PI) / 180;
     cam.inputs.clear();
+    // Babylon rebuilds the up vector from the whole rotation (yaw and pitch included) only when rotation.z
+    // changes, then keeps it: a sprint sway or death tilt while looking down left a tilted up vector, and the
+    // view rolled as the player turned. Rebuilt every frame, the roll is exactly rotation.z.
+    cam.updateUpVectorFromRotation = true;
 
     const hemi = (this.hemi = new HemisphericLight("hemi", new Vector3(0.2, 1, 0.1), scene));
     const sun = (this.sun = new DirectionalLight("sun", new Vector3(-0.45, -1, -0.3), scene));
