@@ -90,6 +90,29 @@ bindSlider("sensSlider", "sensVal", "sens", (v) => v.toFixed(2));
 bindSlider("aimSensSlider", "aimSensVal", "aimSens", (v) => `x${v.toFixed(2)}`);
 bindSlider("volSlider", "volVal", "volume", (v) => `${Math.round(v * 100)}%`);
 bindSlider("musicSlider", "musicVal", "music", (v) => (v > 0 ? `${Math.round(v * 100)}%` : "coupée"));
+// Big music on/off buttons (lobby top right, pause menu): off remembers the level to come back to
+const MUSIC_LAST_KEY = "gungame.musicLast";
+const NOTE_SVG = '<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M9 18.5a3 3 0 1 1-2-2.83V5l12-2.5v12a3 3 0 1 1-2-2.83V6.9L9 8.6z"/></svg>';
+const MUTE_SLASH = '<svg class="slash" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M3 3l18 18"/></svg>';
+function refreshMusicButtons() {
+  const on = settings.music > 0;
+  document.querySelectorAll<HTMLButtonElement>("[data-music-toggle]").forEach((b) => {
+    b.setAttribute("aria-pressed", String(on));
+    b.classList.toggle("off", !on);
+    b.innerHTML = `<span class="ico">${NOTE_SVG}${on ? "" : MUTE_SLASH}</span>${on ? "Musique" : "Musique coupée"}`;
+    b.title = on ? "Couper la musique" : "Remettre la musique";
+  });
+}
+document.querySelectorAll<HTMLButtonElement>("[data-music-toggle]").forEach((b) => b.addEventListener("click", (e) => {
+  e.stopPropagation(); // the pause backdrop resumes on click
+  if (settings.music > 0) { localStorage.setItem(MUSIC_LAST_KEY, String(settings.music)); settings.music = 0; }
+  else { const last = Number(localStorage.getItem(MUSIC_LAST_KEY)); settings.music = last > 0 && last <= 1 ? last : DEFAULT_PREFS.music; }
+  const slider = $<HTMLInputElement>("musicSlider");
+  slider.value = String(settings.music);
+  slider.dispatchEvent(new Event("input")); // label, save and live volume, as if the slider moved
+}));
+$("musicSlider").addEventListener("input", refreshMusicButtons);
+refreshMusicButtons();
 bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
 bindSlider("chSizeSlider", "chSizeVal", "crosshairSize", (v) => `x${v.toFixed(1)}`);
 

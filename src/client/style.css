@@ -571,6 +571,11 @@ kbd {
 .pause-titles { flex: 1; min-width: 0; }
 .pause-titles h2 { margin: 0; font-size: 24px; }
 .pause-titles p { margin: 4px 0 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-toggle { display: inline-flex; align-items: center; gap: 10px; font-size: 16px; padding: 12px 18px; min-height: 52px; white-space: nowrap; }
+.music-toggle .ico { position: relative; display: inline-flex; width: 22px; height: 22px; }
+.music-toggle .ico svg { position: absolute; inset: 0; }
+.music-toggle.off { color: var(--muted); }
+#lobbyMusicBtn { position: fixed; top: 16px; right: 16px; z-index: 5; }
 .pause-head .btn.big { width: auto; min-width: 170px; }
 .pause-hint { margin: -4px 0 0; font-size: 13px; color: var(--muted); transition: color 0.2s; }
 .pause-hint.flash { color: var(--accent); animation: nudge 0.35s; }
