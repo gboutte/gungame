@@ -463,8 +463,18 @@ function createRoom(btn: HTMLElement, opts: { isPublic: boolean; settings: GameS
   } satisfies JoinOptions), btn);
 }
 
+/** The creation form's settings. Before /api/features has answered, the faaah box is not in the form yet:
+ *  the player's saved choice is sent if there is one, otherwise nothing (the server applies its default). */
+function formSettings(): GameSettings {
+  const s = readSettingsForm(createSettings);
+  if (createSettings.querySelector("[data-k=faaah]")) return s;
+  const { faaah: _, ...rest } = s;
+  const saved = localStorage.getItem(FAAAH_DEFAULT_KEY) ? (JSON.parse(localStorage.getItem(MATCH_KEY) || "{}") as Partial<GameSettings>).faaah : undefined;
+  return (saved === undefined ? rest : { ...rest, faaah: saved }) as GameSettings;
+}
+
 $("createBtn").addEventListener("click", (e) => createRoom(e.currentTarget as HTMLElement, {
-  isPublic, settings: readSettingsForm(createSettings), roomName: roomNameInput.value.trim(),
+  isPublic, settings: formSettings(), roomName: roomNameInput.value.trim(),
 }));
 
 // Quick play: the fullest public room with a free slot, otherwise a new public room with the default rules.
@@ -474,7 +484,7 @@ $("quickBtn").addEventListener("click", async (e) => {
   await refreshRooms();
   const best = publicRooms.filter((r) => r.clients < r.maxClients).sort((a, b) => b.clients - a.clients)[0];
   if (best) join(enter(best.roomId, { name: playerName()!, ...look }), btn);
-  else createRoom(btn, { isPublic: true, settings: PRESETS[0].settings });
+  else { const { faaah: _, ...rules } = PRESETS[0].settings; createRoom(btn, { isPublic: true, settings: rules as GameSettings }); } // no faaah choice: the server's default (on where the flag is)
 });
 
 $("watchInviteBtn").addEventListener("click", (e) => {
