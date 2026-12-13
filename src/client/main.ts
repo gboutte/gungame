@@ -156,6 +156,7 @@ postfxToggle.addEventListener("change", () => { settings.postfx = postfxToggle.c
 
 const createSettings = $("createSettings");
 const MATCH_KEY = "gungame.match";
+const FAAAH_DEFAULT_KEY = "gungame.faaahDefault"; // set once faaah has been turned on by default
 
 function setMatchSettings(v: GameSettings) {
   createSettings.innerHTML = renderSettingsForm(v);
@@ -223,7 +224,10 @@ fetch("/api/features")
     const next = { ...NO_FEATURES, ...f };
     setFeatures(next);
     if (Object.values(next).some(Boolean)) {
-      setMatchSettings(sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}")));
+      const saved = sanitizeSettings(JSON.parse(localStorage.getItem(MATCH_KEY) || "{}"));
+      // faaah is on by default where the flag is: turned on once per browser, then the player's choice is kept
+      if (next.faaah && !localStorage.getItem(FAAAH_DEFAULT_KEY)) { saved.faaah = true; localStorage.setItem(FAAAH_DEFAULT_KEY, "1"); }
+      setMatchSettings(saved);
       picker.refresh();
     }
   })

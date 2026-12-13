@@ -57,7 +57,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   lowGravity: false,
   fast: false,
   leaderHunt: false,
-  faaah: false, // behind the FEATURE_FAAAH flag
+  faaah: false, // behind the FEATURE_FAAAH flag; where the flag is on, new rooms and new browsers get it on
   onlyWeapon: "sniper",
   killTarget: 20,
 };

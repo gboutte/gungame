@@ -136,7 +136,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.state.name = roomName;
     this.listingPublic = isPublic;
     if (!isPublic) this.setPrivate(true);
-    this.applySettings(sanitizeSettings(options?.settings));
+    const asked = options?.settings as Partial<GameSettings> | undefined;
+    // faaah is on by default where the flag is (a client that sent no choice gets it)
+    this.applySettings(sanitizeSettings(FEATURES.faaah && asked?.faaah === undefined ? { ...asked, faaah: true } : asked));
     this.startClock();
 
     this.onMessage("input", (client, msg: InputMsg) => this.handleInput(client, msg));
