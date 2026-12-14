@@ -81,9 +81,13 @@ c20(-46.1, -13.4, C.blue); // the way out to the street
   m.box(49, (Z0 + Z1) / 2 + 2, 2.44, 12.2, 2.6, C.orange, "container");
 }
 
-// ------------------------------------------------------------------ office building (closed)
+// ------------------------------------------------------------------ office building
+// Closed, except the ground floor of the east unit (x SX..BX1, the Pétanque Shop), see "shop interior".
 const BX0 = -37, BX1 = 23, BZ0 = -3, BZ1 = 15, BH = 7.6;
-m.rect(BX0, BZ0, BX1, BZ1, BH, C.brick, "block");
+const SX = 10, CEIL = 3; // west wall of the shop unit, its ceiling
+const SHOP_DOOR: [number, number] = [10.4, 13.6], EAST_DOOR: [number, number] = [5.1, 6.9];
+m.rect(BX0, BZ0, SX, BZ1, BH, C.brick, "block");
+m.rect(SX, BZ0, BX1, BZ1, BH - CEIL, C.brick, "block", CEIL);
 // bands all around: beige render at the floor line, blue cladding on the top storey, light coping
 const ring = (y0: number, h: number, out: number, color: string) => {
   m.vbox((BX0 + BX1) / 2, BZ0 - out / 2, BX1 - BX0 + 2 * out, out, h, color, y0);
@@ -91,7 +95,16 @@ const ring = (y0: number, h: number, out: number, color: string) => {
   m.vbox(BX0 - out / 2, (BZ0 + BZ1) / 2, out, BZ1 - BZ0, h, color, y0);
   m.vbox(BX1 + out / 2, (BZ0 + BZ1) / 2, out, BZ1 - BZ0, h, color, y0);
 };
-ring(0, 0.3, 0.05, "#7c4231");
+ring(0.3, 0.001, 0.05, "#7c4231");
+{ // plinth, cut at the two open doors of the shop
+  const P = "#7c4231", o = 0.05;
+  m.vbox((BX0 + BX1) / 2, BZ1 + o / 2, BX1 - BX0 + 2 * o, o, 0.3, P);
+  m.vbox(BX0 - o / 2, (BZ0 + BZ1) / 2, o, BZ1 - BZ0, 0.3, P);
+  m.vbox((BX0 + SHOP_DOOR[0]) / 2, BZ0 - o / 2, SHOP_DOOR[0] - BX0, o, 0.3, P);
+  m.vbox((SHOP_DOOR[1] + BX1) / 2, BZ0 - o / 2, BX1 - SHOP_DOOR[1], o, 0.3, P);
+  m.vbox(BX1 + o / 2, (BZ0 + EAST_DOOR[0]) / 2, o, EAST_DOOR[0] - BZ0, 0.3, P);
+  m.vbox(BX1 + o / 2, (EAST_DOOR[1] + BZ1) / 2, o, BZ1 - EAST_DOOR[1], 0.3, P);
+}
 ring(3.2, 0.6, 0.06, C.render);
 ring(5.9, 1.7, 0.1, C.clad);
 ring(BH - 0.14, 0.2, 0.16, C.coping);
@@ -143,15 +156,33 @@ for (let x = -34; x <= 20; x += 4) {
 for (const x of SOUTH_DOORS) door("s", x, 2.4, 2.5);
 for (const c of SOUTH_PORCHES) {
   const F = BZ0 - 0.2; // face of the frame
-  m.vbox(c, BZ0 - 0.1, 9, 0.2, 6.4, C.render);
+  const open = c === 10; // the right-hand doors of this entrance are open: the shop
+  if (!open) m.vbox(c, BZ0 - 0.1, 9, 0.2, 6.4, C.render);
+  else {
+    m.vbox((c - 4.5 + SHOP_DOOR[0]) / 2, BZ0 - 0.1, SHOP_DOOR[0] - (c - 4.5), 0.2, 6.4, C.render);
+    m.vbox((SHOP_DOOR[1] + c + 4.5) / 2, BZ0 - 0.1, c + 4.5 - SHOP_DOOR[1], 0.2, 6.4, C.render);
+    m.vbox((SHOP_DOOR[0] + SHOP_DOOR[1]) / 2, BZ0 - 0.1, SHOP_DOOR[1] - SHOP_DOOR[0], 0.2, 6.4 - 2.3, C.render, 2.3);
+  }
   for (const side of [-1, 1]) {
     m.deco({ t: "box", x: c + side * 2.25, y: 6.95, z: BZ0 - 0.1, w: 4.75, h: 0.5, d: 0.2, color: C.render, rz: -side * 0.3 });
     // a pair of glazed doors with a transom, tall windows above
     const x = c + side * 2;
-    m.vbox(x, F - 0.02, 3.3, 0.05, 2.8, C.frame);
-    m.vbox(x, F - 0.04, 3.1, 0.05, 2.1, C.glassDark, 0.05);
-    m.vbox(x, F - 0.04, 3.1, 0.05, 0.45, C.glass, 2.25);
-    for (const dx of [-0.78, 0, 0.78]) m.vbox(x + dx, F - 0.06, 0.07, 0.05, 2.15, C.frame, 0.05);
+    if (open && side === 1) {
+      // open doorway: frame, transom, the two leaves swung outwards
+      m.vbox(x, F - 0.02, 3.3, 0.05, 0.5, C.frame, 2.3);
+      m.vbox(x, F - 0.04, 3.1, 0.05, 0.4, C.glass, 2.35);
+      for (const dx of [-1.6, 1.6]) {
+        m.vbox(x + dx, F - 0.02, 0.1, 0.06, 2.3, C.frame);
+        m.vbox(x + dx * 1.02, F - 0.85, 0.05, 1.55, 2.2, C.glassDark, 0.05);
+        m.vbox(x + dx * 1.02, F - 0.85, 0.07, 1.6, 0.06, C.frame, 2.22);
+        m.vbox(x + dx * 1.02, F - 1.62, 0.07, 0.06, 2.25, C.frame);
+      }
+    } else {
+      m.vbox(x, F - 0.02, 3.3, 0.05, 2.8, C.frame);
+      m.vbox(x, F - 0.04, 3.1, 0.05, 2.1, C.glassDark, 0.05);
+      m.vbox(x, F - 0.04, 3.1, 0.05, 0.45, C.glass, 2.25);
+      for (const dx of [-0.78, 0, 0.78]) m.vbox(x + dx, F - 0.06, 0.07, 0.05, 2.15, C.frame, 0.05);
+    }
     m.vbox(x, F - 0.02, 3.3, 0.05, 2.4, C.frame, 3.75);
     m.vbox(x, F - 0.04, 3.1, 0.05, 2.2, C.glass, 3.85);
     for (const dx of [-0.52, 0.52]) m.vbox(x + dx, F - 0.06, 0.07, 0.05, 2.2, C.frame, 3.85);
@@ -161,7 +192,7 @@ for (const c of SOUTH_PORCHES) {
   m.vbox(c, F - 0.07, 7.4, 0.08, 0.85, C.white, 2.88); // sign band
   if (c === 10) { // the two companies of this entrance
     m.deco({ t: "sign", img: "fichepaie", x: c - 2, y: 3.305, z: F - 0.12, w: 2.15, h: 0.78 });
-    m.deco({ t: "sign", img: "petanqueshop", x: c + 2, y: 3.305, z: F - 0.12, w: 2.6, h: 0.74 });
+    m.deco({ t: "sign", img: "petanqueshop", x: c + 2, y: 3.305, z: F - 0.12, w: 2.9, h: 0.47 });
   }
   m.vbox(c, F - 0.1, 0.3, 0.2, 0.22, "#3a3d42", 6.25); // floodlight
   // clipped hedges either side of the path, from the pavement to the car park
@@ -193,7 +224,10 @@ for (const side of [-1, 1]) {
 // east gable
 for (const z of [1, 6, 11]) win("e", z, 4.9);
 win("e", 1, 1.75); win("e", 11, 1.75);
-door("e", 6);
+// the east door (end of the shop's corridor) is open: frame and one leaf swung out
+m.vbox(BX1 + 0.03, 6, 0.06, 2, 0.12, C.frame, 2.2);
+for (const z of EAST_DOOR) m.vbox(BX1 + 0.03, z, 0.06, 0.1, 2.3, C.frame);
+m.vbox(BX1 + 0.85, EAST_DOOR[1] + 0.05, 1.6, 0.05, 2.15, "#55606b", 0.03);
 // downpipes, roof skylights and units (out of reach)
 for (const x of [-28, -12, 6, 18]) { m.vbox(x + 2, BZ0 - 0.07, 0.12, 0.12, 5.9, "#8d9499"); m.vbox(x, BZ1 + 0.07, 0.12, 0.12, 5.9, "#8d9499"); }
 for (const [x, z] of [[-24, 4], [-19, 9], [-13, 5], [-7, 10], [-1, 4], [5, 9], [11, 5]]) m.vbox(x, z, 1.2, 1.2, 0.35, C.skylight, BH);
@@ -202,6 +236,112 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
 m.rect(-40.2, 11.2, -37.6, 13.4, 2.3, C.hut, "block");
 m.vbox(-38.9, 12.3, 2.8, 2.4, 0.1, "#b9b9b3", 2.3);
 m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
+
+// ------------------------------------------------------------------ shop interior (ground floor of the east unit)
+// Reception behind the right-hand doors of the east entrance, with its counter; behind the counter a
+// double door to the boules warehouse (north) and its engraving machine; a corridor to the east door;
+// an office in the south-east corner, entered from the corridor.
+{
+  const IN = "#e9e6dc", IN2 = "#d9d6cc", T = 0.3;
+  /** A wall piece: something to look at, an invisible box to collide with. */
+  const wall = (x0: number, z0: number, x1: number, z1: number, color = IN, y0 = 0, h = CEIL - y0) => {
+    m.rect(x0, z0, x1, z1, h, "#000000", "prop", y0);
+    m.vbox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0), Math.abs(z1 - z0), h, color, y0);
+  };
+  const X1 = BX1 - T, Z0 = BZ0 + T, Z1 = BZ1 - T, XW = SX + T; // inner faces
+  // shell: brick outside, a light lining inside
+  wall(SX, BZ0, SHOP_DOOR[0], Z0, C.brick); wall(SHOP_DOOR[1], BZ0, BX1, Z0, C.brick);
+  wall(SHOP_DOOR[0], BZ0, SHOP_DOOR[1], Z0, C.brick, 2.3);
+  wall(X1, BZ0, BX1, EAST_DOOR[0], C.brick); wall(X1, EAST_DOOR[1], BX1, BZ1, C.brick);
+  wall(X1, EAST_DOOR[0], BX1, EAST_DOOR[1], C.brick, 2.2);
+  wall(SX, Z1, BX1, BZ1, C.brick);
+  wall(SX, BZ0, XW, BZ1, C.brick);
+  m.vbox(XW + 0.01, 6, 0.02, 17.4, CEIL, IN); m.vbox(16.5, Z1 - 0.01, 12.4, 0.02, CEIL, IN);
+  m.vbox(X1 - 0.01, (BZ0 + EAST_DOOR[0]) / 2, 0.02, EAST_DOOR[0] - BZ0 - T, CEIL, IN);
+  m.vbox(X1 - 0.01, (EAST_DOOR[1] + BZ1) / 2, 0.02, BZ1 - EAST_DOOR[1] - T, CEIL, IN);
+  m.vbox(X1 - 0.01, 6, 0.02, 1.8, 0.8, IN, 2.2);
+  m.vbox((XW + SHOP_DOOR[0]) / 2, Z0 + 0.01, SHOP_DOOR[0] - XW, 0.02, CEIL, IN);
+  m.vbox((SHOP_DOOR[1] + X1) / 2, Z0 + 0.01, X1 - SHOP_DOOR[1], 0.02, CEIL, IN);
+  m.vbox(12, Z0 + 0.01, 3.2, 0.02, 0.7, IN, 2.3);
+  m.vbox(16.5, 6, 12.4, 17.4, 0.06, "#f1efe8", CEIL - 0.06); // ceiling
+  // partitions
+  const WZ = 7, OZ = 5, OX = 16; // warehouse wall, office north wall, office west wall
+  wall(XW, WZ - 0.1, 10.8, WZ + 0.1); wall(13.2, WZ - 0.1, X1, WZ + 0.1); wall(10.8, WZ - 0.1, 13.2, WZ + 0.1, IN, 2.2);
+  wall(OX - 0.1, Z0, OX + 0.1, OZ + 0.1);
+  wall(OX + 0.1, OZ - 0.1, 16.6, OZ + 0.1); wall(18, OZ - 0.1, X1, OZ + 0.1); wall(16.6, OZ - 0.1, 18, OZ + 0.1, IN, 2.2);
+  // open door leaves (visual): the warehouse double door, the office door
+  m.vbox(10.85, WZ + 0.7, 0.05, 1.2, 2.15, "#8d9499", 0.02); m.vbox(13.15, WZ + 0.7, 0.05, 1.2, 2.15, "#8d9499", 0.02);
+  m.vbox(17.95, OZ - 0.75, 0.05, 1.3, 2.15, "#b08a5a", 0.02);
+  // floors: light tiles in the reception and the corridor, bare concrete in the warehouse, carpet in the office
+  m.deco({ t: "paint", x: 16.5, z: 2, w: 12.4, d: 9.8, y: 0.004, color: "#cfcbbd" });
+  m.deco({ t: "paint", x: 16.5, z: 10.9, w: 12.4, d: 7.6, y: 0.004, color: "#8e9093" });
+  m.deco({ t: "paint", x: 19.4, z: 1.1, w: 6.6, d: 7.6, y: 0.008, color: "#5d6f86" });
+  m.deco({ t: "paint", x: 12, z: -2, w: 2.2, d: 1.1, y: 0.012, color: "#3a3d42" }); // doormat
+  // inside faces of the windows
+  const pane = (x: number, z: number, alongX: boolean, w = 2.2) => {
+    m.vbox(x, z, alongX ? w + 0.2 : 0.04, alongX ? 0.04 : w + 0.2, 1.7, C.frame, 0.9);
+    m.vbox(x, z, alongX ? w : 0.06, alongX ? 0.06 : w, 1.5, "#bcd6e6", 1);
+  };
+  pane(18, Z0 + 0.03, true); pane(X1 - 0.03, 1, false); pane(X1 - 0.03, 11, false); pane(16, Z1 - 0.03, true); pane(12, Z1 - 0.03, true);
+  for (const [x, z] of [[13, 1], [13, 4.6], [19.5, 1], [13.5, 11], [19.5, 11], [19.5, 6]]) m.vbox(x, z, 1.2, 0.3, 0.05, "#fffdf2", CEIL - 0.12); // ceiling lights
+
+  // --- reception: counter (east-west, in front of the warehouse door), display of boules, a bench
+  m.box(12.2, 5.3, 3.8, 0.7, 1.05, "#9a3b2e", "block");
+  m.vbox(12.2, 5.3, 4, 0.9, 0.06, "#e9e6dc", 1.05);
+  m.vbox(11.2, 5.4, 0.5, 0.35, 0.4, "#2a2d31", 1.11); m.vbox(11.2, 5.22, 0.44, 0.03, 0.3, "#7fb6d6", 1.18); // till
+  m.vbox(13.2, 5.3, 0.3, 0.3, 0.08, "#b9bdc0", 1.11); m.vbox(13.2, 5.3, 0.16, 0.16, 0.16, "#8d9499", 1.19); // a boule on its stand
+  const boules = (x: number, z: number, y: number, n: number, alongX: boolean, steel = "#a9aeb3") => {
+    for (let i = 0; i < n; i++) m.vbox(x + (alongX ? i * 0.22 : 0), z + (alongX ? 0 : i * 0.22), 0.15, 0.15, 0.15, i % 4 === 3 ? "#c9a24a" : steel, y);
+  };
+  m.rect(XW, -2.2, XW + 0.45, 2.6, 1.9, "#000000", "prop");
+  m.vbox(XW + 0.03, 0.2, 0.05, 4.8, 1.9, "#6b4f38");
+  for (const y of [0.1, 0.7, 1.3, 1.85]) m.vbox(XW + 0.22, 0.2, 0.44, 4.8, 0.05, "#8a6a4a", y);
+  for (const y of [0.15, 0.75, 1.35]) { boules(XW + 0.22, -2, y, 8, false); boules(XW + 0.22, 0.4, y, 9, false, "#7d8388"); }
+  m.box(15.5, -0.6, 0.5, 1.8, 0.45, C.wood, "block");
+  // --- warehouse: racks of cartons of boules, pallets, the engraving machine
+  const rack = (x0: number, z0: number, len: number) => {
+    m.rect(x0, z0, x0 + len, z0 + 0.8, 2.4, "#000000", "prop");
+    for (const dx of [0.04, len / 2, len - 0.04]) for (const dz of [0.05, 0.75]) m.vbox(x0 + dx, z0 + dz, 0.08, 0.08, 2.4, "#2f5f9e");
+    for (const y of [0.12, 0.9, 1.65, 2.34]) m.vbox(x0 + len / 2, z0 + 0.4, len, 0.8, 0.06, "#c8752f", y);
+    for (const y of [0.18, 0.96, 1.71]) for (let x = x0 + 0.4; x < x0 + len - 0.3; x += 0.75) {
+      const k = Math.round(x * 7 + y * 13) % 5;
+      if (k === 0) boules(x - 0.2, z0 + 0.4, y, 3, true);
+      else m.vbox(x, z0 + 0.4, 0.6, 0.62, k > 2 ? 0.5 : 0.36, k % 2 ? "#b08a5a" : "#a07a4c", y);
+    }
+  };
+  rack(10.6, 13.8, 5.4); rack(16.6, 13.8, 5.4); rack(13.8, 10.4, 3.4); rack(13.8, 11.2, 3.4);
+  m.prop("pallet", 11.4, 9.6, { r: 0.1, solid: false }); m.prop("cartonStack", 11.4, 9.6, { y: 0.12 });
+  m.prop("pallet", 21.6, 13, { r: 1.5, solid: false }); m.prop("cartons", 21.6, 13, { y: 0.12, r: 0.4 });
+  m.prop("cartons", 15, 8.2, { r: 0.7 });
+  {
+    // engraving machine: cabinet with a glazed hood, the laser gantry over a boule held in a chuck, control desk
+    const X = 20.2, Z = 9.6, B = "#3d6a8a", D = "#2a2d31";
+    m.box(X, Z, 3, 1.5, 1, B, "block");
+    m.rect(X - 1.5, Z - 0.75, X + 1.5, Z + 0.75, 1.3, "#000000", "prop", 1);
+    m.vbox(X, Z, 3.04, 1.54, 0.08, D, 1);
+    for (const dx of [-1.45, 1.45]) for (const dz of [-0.7, 0.7]) m.vbox(X + dx, Z + dz, 0.1, 0.1, 1.2, D, 1.08);
+    m.vbox(X, Z, 3, 1.5, 0.08, D, 2.2);
+    m.vbox(X, Z + 0.72, 2.8, 0.03, 1.12, "#9fc4d8", 1.08); m.vbox(X + 1.47, Z, 0.03, 1.3, 1.12, "#9fc4d8", 1.08); m.vbox(X - 1.47, Z, 0.03, 1.3, 1.12, "#9fc4d8", 1.08);
+    m.vbox(X, Z, 2.7, 0.14, 0.14, "#c9ccd0", 1.9); // gantry rail
+    m.vbox(X - 0.3, Z, 0.3, 0.3, 0.45, "#c8452f", 1.5); m.vbox(X - 0.3, Z, 0.06, 0.06, 0.12, "#f1c232", 1.38); // laser head
+    m.vbox(X - 0.3, Z, 0.5, 0.5, 0.1, "#6c7075", 1.08); m.vbox(X - 0.3, Z, 0.2, 0.2, 0.2, "#b9bdc0", 1.18); // chuck and boule
+    m.vbox(X + 0.9, Z - 0.1, 0.6, 0.5, 0.3, "#6c7075", 1.08);
+    m.vbox(X, Z - 0.76, 1.2, 0.03, 0.3, "#f1c232", 0.5); // warning stripe
+    m.box(X - 2.1, Z - 0.3, 0.6, 0.6, 1.1, "#c9ccd0", "block"); // control desk
+    m.vbox(X - 2.1, Z - 0.3, 0.5, 0.06, 0.4, D, 1.15); m.vbox(X - 2.1, Z - 0.34, 0.42, 0.02, 0.3, "#6fd08a", 1.2);
+    m.vbox(X - 2.1, Z - 0.5, 0.12, 0.12, 0.08, "#c8452f", 1.1);
+    m.vbox(X + 1.1, Z + 0.3, 0.3, 0.3, 0.75, "#8d9499", 2.28); // extraction duct to the ceiling
+  }
+  // --- office: desk with two screens, chair, filing cabinets, a plant
+  m.box(20.6, -1.2, 2.2, 0.9, 0.75, C.wood, "block"); m.box(21.9, 0.4, 0.9, 2.2, 0.75, C.wood, "block");
+  for (const x of [20.2, 21]) { m.vbox(x, -1.45, 0.08, 0.08, 0.2, "#2a2d31", 0.75); m.vbox(x, -1.47, 0.7, 0.04, 0.42, "#2a2d31", 0.92); m.vbox(x, -1.44, 0.62, 0.02, 0.34, "#7fb6d6", 0.96); }
+  m.vbox(20.6, -1, 0.5, 0.16, 0.03, "#3a3d42", 0.75);
+  m.box(20.4, 0.1, 0.55, 0.55, 0.48, "#3a3d42", "block"); m.vbox(20.4, 0.38, 0.55, 0.08, 0.6, "#3a3d42", 0.48); // chair
+  m.box(16.5, 0.5, 0.6, 2.4, 1.3, "#8d9499", "block");
+  for (const z of [-0.3, 0.5, 1.3]) for (const y of [0.25, 0.68, 1.1]) m.vbox(16.82, z, 0.02, 0.7, 0.34, "#a3a9ae", y - 0.17);
+  m.box(22.2, 4.3, 0.5, 0.5, 0.5, "#b0603a", "block"); m.vbox(22.2, 4.3, 0.7, 0.7, 0.8, "#4e7a40", 0.5); m.vbox(22.15, 4.35, 0.4, 0.4, 0.35, "#5c8a47", 1.3);
+  m.vbox(19.5, OZ - 0.12, 1.6, 0.03, 1, "#f4f2ea", 1.2); m.vbox(19.5, OZ - 0.14, 1.4, 0.02, 0.08, "#c8452f", 1.9); // whiteboard
+}
 
 // ------------------------------------------------------------------ helpers
 /** A tree: thin trunk to walk around, crown out of reach. */
