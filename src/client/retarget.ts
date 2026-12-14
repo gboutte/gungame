@@ -1,4 +1,4 @@
-// Gives a character with its own skeleton (Bastien: humanoid rig, Unity-like bone names, no usable clip)
+// Gives a character with its own skeleton (Bastien, Théophile: humanoid rig, Unity-like bone names, no usable clip)
 // the animation clips of the Quaternius kit, so every outfit moves with the same set.
 // Done once per scene when the model is loaded (this file is a separate chunk); the new clips are added to
 // the model's asset container, so each player's copy gets them like clips read from the file.

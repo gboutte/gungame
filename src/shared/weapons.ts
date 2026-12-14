@@ -87,7 +87,7 @@ export const WEAPONS: WeaponDef[] = [
   {
     id: "knife", name: "Couteau", damage: 55, headshotMult: 1, fireIntervalMs: 420, auto: true,
     pellets: 1, spread: 0, aimSpread: 0, moveSpreadMult: 1, magSize: 0, reloadMs: 0,
-    range: 2.3, recoil: 0, aimFov: 70 * DEG, melee: true, color: "#cfd6df", accent: "#2b2b2b",
+    range: 2.5, recoil: 0, aimFov: 70 * DEG, melee: true, color: "#cfd6df", accent: "#2b2b2b",
     sound: { freq: 2400, decay: 0.08, noise: 0.5, gain: 0.25 },
   },
 ];
@@ -113,6 +113,25 @@ export const QUICK_MELEE_COOLDOWN_MS = 650;
 export const BACKSTAB_HALF_ANGLE = Math.PI / 4;
 
 /** Is the attacker (ax, az) behind a victim at (vx, vz) looking towards `victimYaw`? */
+/**
+ * Knife reach: one ray was easy to slip past. Rays fanned around the view direction (yaw, pitch offsets in
+ * radians, centre first so the target under the crosshair wins) make a swing near a player connect.
+ */
+const MELEE_FAN: readonly [number, number][] = [
+  [0, 0], [0.14, 0], [-0.14, 0], [0, 0.14], [0, -0.14], [0.28, 0], [-0.28, 0],
+  [0.14, 0.14], [-0.14, 0.14], [0.14, -0.14], [-0.14, -0.14], [0, 0.28], [0, -0.28],
+];
+export function meleeDirs(dx: number, dy: number, dz: number): [number, number, number][] {
+  const yaw = Math.atan2(dx, dz), pitch = Math.asin(Math.max(-1, Math.min(1, -dy)));
+  return MELEE_FAN.map(([a, b]) => {
+    const y = yaw + a, p = Math.max(-1.55, Math.min(1.55, pitch + b)), cp = Math.cos(p);
+    return [Math.sin(y) * cp, -Math.sin(p), Math.cos(y) * cp];
+  });
+}
+
+/** Knife damage follows the match's max HP, so it always takes two stabs from the front (55 at 100 HP). */
+export const meleeDamage = (maxHp: number): number => Math.ceil(WEAPONS[KNIFE_INDEX].damage * maxHp / 100);
+
 export function isBackstab(victimYaw: number, vx: number, vz: number, ax: number, az: number): boolean {
   const dx = ax - vx, dz = az - vz;
   const len = Math.hypot(dx, dz);

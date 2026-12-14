@@ -161,6 +161,7 @@ if (params.has("scene")) {
   // FX preview (fixed 60 Hz steps, so screenshots are reproducible):
   //   &run     a player sprinting across the view (running dust)
   //   &death / &spawnfx / &lvl / &hit  3D effect fired at frame 20 in front of the camera
+  //   &blood   hits shot straight ahead (splatters on what is behind) and a pool under a body
   //   &k=N     freeze the 3D effects N frames after they fired (default: never)
   //   &sprint &lvlhud[=final] &dmg &spawnhud   screen overlays (HUD), &pause=<s> pauses their animation at s seconds
   const fwdX = Math.sin(sp.yaw), fwdZ = Math.cos(sp.yaw), rtX = Math.cos(sp.yaw), rtZ = -Math.sin(sp.yaw);
@@ -200,6 +201,12 @@ if (params.has("scene")) {
       if (params.has("spawnfx")) { const p = ahead(5, 1.5); fx.spawnIn(p.x, p.y, p.z); }
       if (params.has("lvl")) { const p = ahead(7, -1.2), q = ahead(7, 1.2); fx.levelUp(p.x, p.y, p.z, false); fx.levelUp(q.x, q.y, q.z, true); }
       if (params.has("hit")) for (let i = 0; i < 3; i++) fx.impact(ahead(4 + i, -1 + i).addInPlaceFromFloats(0, 1.2, 0), null, true);
+      if (params.has("blood")) {
+        const dir = new Vector3(fwdX, -0.08, fwdZ).normalize();
+        for (let i = 0; i < 4; i++) fx.impact(ahead(3 + i, -1.2 + i * 0.8).addInPlaceFromFloats(0, 1.3, 0), null, true, dir);
+        const b = ahead(3.2, -0.6);
+        fx.deathBurst(b.x, b.y, b.z); fx.pool("lab", b.x, b.y, b.z);
+      }
     }
     if (runner) {
       runS += 0.016 * 9.5;

@@ -1,5 +1,5 @@
 // Remote player: animated low-poly character (Quaternius "Toon Shooter Game Kit", CC0: soldier, enemy,
-// hazmat; plus "Bastien", a model with its own skeleton that borrows the kit's clips, see retarget.ts)
+// hazmat; plus "Bastien" and "Théophile", models with their own skeleton that borrow the kit's clips, see retarget.ts)
 // tinted with the player's colour, holding the current gun model, with a name tag.
 //
 // Animation is a small weighted blend of the kit's clips, cross-faded per frame:
@@ -39,6 +39,7 @@ import soldierUrl from "./assets/characters/soldier.glb?url";
 import enemyUrl from "./assets/characters/enemy.glb?url";
 import hazmatUrl from "./assets/characters/hazmat.glb?url";
 import bastienUrl from "./assets/characters/bastien.glb?url";
+import theophileUrl from "./assets/characters/theophile.glb?url";
 
 export interface Sample { t: number; x: number; y: number; z: number; yaw: number; pitch: number }
 
@@ -51,6 +52,7 @@ export const KINDS: { url: string; main: string; retarget?: boolean }[] = [
   { url: enemyUrl, main: "Enemy_Red" },
   { url: hazmatUrl, main: "Hazmat_Main" },
   { url: bastienUrl, main: "Bastien_Main", retarget: true },
+  { url: theophileUrl, main: "Theophile_Main", retarget: true },
 ];
 
 /** `frames`: on a retargeted model, what turns a rotation written for a kit bone into one for its bone. */

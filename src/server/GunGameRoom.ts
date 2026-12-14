@@ -6,7 +6,7 @@ import {
   PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS, OUTFIT_COUNT, RECONNECT_GRACE_S, RECONNECT_BODY_S,
 } from "../shared/constants";
 import {
-  WEAPONS, KNIFE_INDEX, QUICK_MELEE_COOLDOWN_MS, isBackstab, minShotGapMs, type WeaponDef,
+  WEAPONS, KNIFE_INDEX, QUICK_MELEE_COOLDOWN_MS, isBackstab, meleeDamage, meleeDirs, minShotGapMs, type WeaponDef,
 } from "../shared/weapons";
 import {
   sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
@@ -635,7 +635,20 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const ends: [number, number, number][] = [];
     const hitPlayer: boolean[] = [];
 
-    for (const dir of pellets) {
+    if (w.melee) {
+      const dir = pellets[0];
+      if (Array.isArray(dir) && dir.every(isNum) && Math.hypot(dir[0], dir[1], dir[2]) > 1e-6) {
+        const hit = this.meleeHit(id, ox, oy, oz, dir[0], dir[1], dir[2], w.range, snap);
+        ends.push(hit ? hit.end : [ox, oy, oz]);
+        hitPlayer.push(!!hit);
+        if (hit) {
+          const v = this.state.players.get(hit.victim)!;
+          const base = this.cfg.instagib ? 999 : meleeDamage(this.cfg.maxHp);
+          damage.set(hit.victim, { dmg: hit.back ? Math.max(base, v.hp) : base, head: false, back: hit.back });
+        }
+      }
+    }
+    for (const dir of w.melee ? [] : pellets) {
       if (!Array.isArray(dir) || !dir.every(isNum)) continue;
       let [dx, dy, dz] = dir;
       const len = Math.hypot(dx, dy, dz);
@@ -954,6 +967,29 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     for (const [vid, dmg] of hits) this.applyDamage(n.owner, vid, dmg, false, x, z, false, GRENADE_WEAPON);
   }
 
+  /** Knife hit: the closest player along a fan of rays around the view (centre ray first), walls included. */
+  private meleeHit(id: string, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, range: number,
+    snap: ReturnType<GunGameRoom["snapshotAt"]>): { victim: string; dist: number; end: [number, number, number]; back: boolean } | null {
+    for (const [rx, ry, rz] of meleeDirs(dx, dy, dz)) {
+      const wall = raycastMap(ox, oy, oz, rx, ry, rz, range, this.map.boxes);
+      let best = wall ? wall.dist : range;
+      let victim: string | null = null;
+      this.state.players.forEach((o, oid) => {
+        if (oid === id || !o.alive || o.protected) return;
+        const sp = snap?.get(oid) ?? { x: o.x, y: o.y, z: o.z, yaw: o.yaw, crouch: o.crouch };
+        const hit = rayPlayer(ox, oy, oz, rx, ry, rz, sp.x, sp.y, sp.z, best, sp.crouch);
+        if (hit && hit.dist < best) { best = hit.dist; victim = oid; }
+      });
+      if (victim) {
+        const v = this.state.players.get(victim)!;
+        const sp = snap?.get(victim) ?? { x: v.x, z: v.z, yaw: v.yaw };
+        const p = this.state.players.get(id)!;
+        return { victim, dist: best, end: [ox + rx * best, oy + ry * best, oz + rz * best], back: isBackstab(sp.yaw, sp.x, sp.z, p.x, p.z) };
+      }
+    }
+    return null;
+  }
+
   /** Quick knife attack (V): available with any weapon, one-shot in the back. */
   private handleMelee(client: Client, m: MeleeMsg) {
     const id = client.sessionId;
@@ -978,24 +1014,14 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     const target = Math.max(now - MAX_LAG_COMPENSATION_MS, Math.min(now, isNum(m.t) ? m.t : now));
     const snap = this.snapshotAt(target);
-    const wall = raycastMap(ox, oy, oz, dx, dy, dz, knife.range, this.map.boxes);
-    let best = wall ? wall.dist : knife.range;
-    let victim: string | null = null;
-    let back = false;
-    this.state.players.forEach((o, oid) => {
-      if (oid === id || !o.alive || o.protected) return;
-      const sp = snap?.get(oid) ?? { x: o.x, y: o.y, z: o.z, yaw: o.yaw, crouch: o.crouch };
-      const hit = rayPlayer(ox, oy, oz, dx, dy, dz, sp.x, sp.y, sp.z, best, sp.crouch);
-      if (hit && hit.dist < best) { best = hit.dist; victim = oid; back = isBackstab(sp.yaw, sp.x, sp.z, p.x, p.z); }
-    });
-
-    const hitP = victim !== null;
+    const hit = this.meleeHit(id, ox, oy, oz, dx, dy, dz, knife.range, snap);
     this.broadcast("shot", {
-      id, w: KNIFE_INDEX, o: [ox, oy, oz], e: hitP ? [[ox + dx * best, oy + dy * best, oz + dz * best]] : [], hitPlayer: hitP ? [true] : [],
+      id, w: KNIFE_INDEX, o: [ox, oy, oz], e: hit ? [hit.end] : [], hitPlayer: hit ? [true] : [],
     } satisfies ShotFxMsg, { except: client });
-    if (!victim) return;
+    if (!hit) return;
+    const { victim, back } = hit;
     const v = this.state.players.get(victim)!;
-    const dmg = back || this.cfg.instagib ? Math.max(v.hp, knife.damage) : knife.damage;
+    const dmg = back || this.cfg.instagib ? Math.max(v.hp, meleeDamage(this.cfg.maxHp)) : meleeDamage(this.cfg.maxHp);
     this.applyDamage(id, victim, dmg, false, ox, oz, true, KNIFE_INDEX, back);
   }
 

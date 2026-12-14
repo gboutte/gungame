@@ -1,5 +1,5 @@
-// Pooled visual effects: tracers, impact particles, bullet holes, muzzle flashes, shell casings,
-// soft sprites (dust, smoke, glows, rings) for running, hits, deaths, spawns and level-ups.
+// Pooled visual effects: tracers, impact particles, bullet holes, blood splatters and pools, muzzle flashes,
+// shell casings, soft sprites (dust, smoke, glows, rings) for running, hits, deaths, spawns and level-ups.
 // Everything is created once and reused; materials are shared.
 import type { Scene } from "@babylonjs/core/scene";
 import { Mesh } from "@babylonjs/core/Meshes/mesh";
@@ -13,10 +13,15 @@ import { PointLight } from "@babylonjs/core/Lights/pointLight";
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { raycastMap } from "../shared/physics";
 
 interface Particle { m: InstancedMesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; spin: number }
 interface Tracer { m: InstancedMesh; from: Vector3; dir: Vector3; len: number; d: number }
 interface Decal { m: InstancedMesh; life: number }
+/** Blood splatter on a wall or the floor: shrinks away over its last second. */
+interface Splat { m: InstancedMesh; life: number; size: number }
+/** Blood pool under a body: spreads, then shrinks away when its player is back or after a while. */
+interface Pool { m: InstancedMesh; id: string; t: number; life: number; size: number }
 interface Flash { m: Mesh; life: number }
 /** Soft sprite (dust, smoke, glow, ring), tinted and faded through its instance colour. */
 interface Sprite {
@@ -38,6 +43,12 @@ const TRACER_LEN = 2.4; // m
 const MAX_PUFFS = 80; // alpha-blended dust / smoke / blood mist
 const MAX_GLOWS = 40; // additive soft glows (hit pop, death flash, spawn and level-up motes)
 const MAX_RINGS = 8; // additive rings (spawn-in on the ground, level-up above the head)
+const MAX_SPLATS = 40; // blood splatters on walls and floors (alpha-tested, one draw call)
+const MAX_POOLS = 8; // blood pools under the bodies (alpha-tested, one draw call)
+const SPLAT_LIFE = 12; // s
+const SPLAT_REACH = 2.6; // m behind the victim where a wall still gets blood
+const POOL_SPREAD = 2.2; // s for a pool to reach its full size
+const POOL_LIFE = 12; // s at most (its player usually respawns first)
 const MAX_FLASHES_LOCAL = 2; // muzzle flashes of our own gun
 const MAX_FLASHES_WORLD = 10; // muzzle flashes of other players
 const Z_AXIS = new Vector3(0, 0, 1);
@@ -118,6 +129,8 @@ export class Fx {
   private tracers: Tracer[] = [];
   private particles: Particle[] = [];
   private decals: Decal[] = [];
+  private splats: Splat[] = [];
+  private pools: Pool[] = [];
   private flashes: Flash[] = [];
   private dustBase: Mesh;
   private bloodBase: Mesh;
@@ -195,7 +208,7 @@ export class Fx {
     this.holeBase = CreatePlane("hole", { size: 0.13 }, scene);
     const hm = new StandardMaterial("holem", scene);
     hm.diffuseTexture = holeTex;
-    hm.useAlphaFromDiffuseTexture = false;
+    hm.useAlphaFromDiffuseTexture = true; // Babylon 9 tests alpha after all alpha computations: the texture's must count
     hm.specularColor = Color3.Black();
     hm.transparencyMode = 1; // ALPHATEST
     hm.alphaCutOff = 0.25;
@@ -203,6 +216,55 @@ export class Fx {
     this.holeBase.material = hm;
     this.holeBase.isVisible = false;
     this.holeBase.isPickable = false;
+
+    // blood: a splatter (blob, streaks and drops) on walls and floors, a rounder pool under the bodies
+    const decal = (name: string, draw: (ctx: CanvasRenderingContext2D) => void, n: number) => {
+      const tex = new DynamicTexture(name + "Tex", { width: 128, height: 128 }, scene, true);
+      const ctx = tex.getContext() as CanvasRenderingContext2D;
+      ctx.clearRect(0, 0, 128, 128);
+      draw(ctx);
+      tex.update();
+      tex.hasAlpha = true;
+      const b = CreatePlane(name, { size: 1 }, scene);
+      const m = new StandardMaterial(name + "m", scene);
+      m.diffuseTexture = tex;
+      m.useAlphaFromDiffuseTexture = true; // see the bullet hole
+      m.diffuseColor = new Color3(0.9, 0.9, 0.9);
+      m.specularColor = new Color3(0.25, 0.12, 0.12); // a little wet
+      m.specularPower = 48;
+      m.transparencyMode = 1; // ALPHATEST: no sorting, no blending
+      m.alphaCutOff = 0.4;
+      m.zOffset = -3;
+      b.material = m;
+      b.isVisible = false;
+      b.isPickable = false;
+      const out: InstancedMesh[] = [];
+      for (let i = 0; i < n; i++) {
+        const inst = b.createInstance(name + i);
+        inst.isPickable = false;
+        inst.isVisible = false;
+        out.push(inst);
+      }
+      return out;
+    };
+    const RED = "rgb(112,10,14)", DARK = "rgb(78,4,8)";
+    const blob = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number, c: string) => { ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); };
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    this.splats = decal("splat", (ctx) => {
+      for (let i = 0; i < 9; i++) { const a = rnd() * Math.PI * 2, d = rnd() * 16; blob(ctx, 64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 10 + rnd() * 12, i < 3 ? DARK : RED); }
+      for (let i = 0; i < 7; i++) { // streaks thrown outwards, ending in a drop
+        const a = rnd() * Math.PI * 2, len = 26 + rnd() * 30;
+        ctx.strokeStyle = RED; ctx.lineCap = "round"; ctx.lineWidth = 3 + rnd() * 4;
+        ctx.beginPath(); ctx.moveTo(64, 64); ctx.lineTo(64 + Math.cos(a) * len, 64 + Math.sin(a) * len); ctx.stroke();
+        blob(ctx, 64 + Math.cos(a) * len, 64 + Math.sin(a) * len, 3 + rnd() * 3, RED);
+      }
+      for (let i = 0; i < 14; i++) { const a = rnd() * Math.PI * 2, d = 30 + rnd() * 30; blob(ctx, 64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 1.5 + rnd() * 3, RED); }
+    }, MAX_SPLATS).map((m) => ({ m, life: 0, size: 1 }));
+    this.pools = decal("bloodPool", (ctx) => {
+      for (let i = 0; i < 10; i++) { const a = rnd() * Math.PI * 2, d = rnd() * 22; blob(ctx, 64 + Math.cos(a) * d, 64 + Math.sin(a) * d * 0.8, 18 + rnd() * 16, i < 4 ? DARK : RED); }
+      for (let i = 0; i < 6; i++) { const a = rnd() * Math.PI * 2, d = 46 + rnd() * 10; blob(ctx, 64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 2 + rnd() * 4, RED); }
+    }, MAX_POOLS).map((m) => ({ m, id: "", t: 0, life: 0, size: 1 }));
 
     // muzzle flash pools, built now (merging meshes mid-fight would stutter)
     for (let i = 0; i < MAX_FLASHES_LOCAL + MAX_FLASHES_WORLD; i++) this.flashes.push(this.makeFlash(i < MAX_FLASHES_LOCAL ? 1 : 0));
@@ -292,13 +354,15 @@ export class Fx {
     t.m.lookAt(this.tmp);
   }
 
-  impact(p: Vector3, normal: [number, number, number] | null, blood: boolean) {
+  /** `dir`: the shot's direction, for a hit on a player: blood lands on what is behind the victim. */
+  impact(p: Vector3, normal: [number, number, number] | null, blood: boolean, dir?: Vector3) {
     if (blood) {
       // hit on a player: a short bright pop, a red mist and a few drops
       this.sprite(this.glows, p.x, p.y, p.z, 1, 0.45, 0.35, 0.9, 0.09, 0.25, 0.5);
       const mist = this.sprite(this.puffs, p.x, p.y, p.z, 0.55, 0.05, 0.06, 0.6, 0.35, 0.12, 0.45);
       if (mist) { mist.vy = 0.2; mist.drag = 4; }
       for (let i = 0; i < 7; i++) this.spawnParticle(this.bloodBase, p, normal, 2.6, 0.5, 0, 0);
+      if (dir) this.spray(p, dir);
       return;
     }
     for (let i = 0; i < 5; i++) this.spawnParticle(this.sparkBase, p, normal, 6, 0.18, 0, 0);
@@ -341,9 +405,48 @@ export class Fx {
     return part;
   }
 
-  /** Removes every bullet hole at once (the map changed). */
+  /** Removes every bullet hole and every blood stain at once (the map changed). */
   clearHoles() {
     for (const d of this.decals) { d.life = 0; d.m.isVisible = false; }
+    for (const d of this.splats) { d.life = 0; d.m.isVisible = false; }
+    for (const d of this.pools) { d.life = 0; d.m.isVisible = false; }
+  }
+
+  /** Blood thrown through the victim: on the wall behind it if one is close, and a few drops on the floor. */
+  private spray(p: Vector3, dir: Vector3) {
+    const wall = raycastMap(p.x, p.y, p.z, dir.x, dir.y, dir.z, SPLAT_REACH);
+    if (wall) this.splat(p.x + dir.x * wall.dist, p.y + dir.y * wall.dist, p.z + dir.z * wall.dist, wall.normal, 0.75 + 0.6 * (1 - wall.dist / SPLAT_REACH));
+    // the floor, a little further along the shot
+    const ahead = 0.35 + Math.random() * 0.5;
+    const fx = p.x + dir.x * ahead, fz = p.z + dir.z * ahead;
+    const floor = raycastMap(fx, p.y, fz, 0, -1, 0, 2.2);
+    if (floor && floor.normal[1] > 0.7) this.splat(fx, p.y - floor.dist, fz, floor.normal, 0.45 + Math.random() * 0.3);
+  }
+
+  private splat(x: number, y: number, z: number, n: readonly number[], size: number) {
+    let d = this.splats.find((s) => s.life <= 0);
+    if (!d) d = this.splats.reduce((a, b) => (a.life < b.life ? a : b)); // all in use: the oldest goes
+    d.life = SPLAT_LIFE;
+    d.size = size * (0.85 + Math.random() * 0.3);
+    d.m.isVisible = true;
+    d.m.position.set(x + n[0] * 0.008, y + n[1] * 0.008, z + n[2] * 0.008);
+    this.tmp.set(x - n[0], y - n[1], z - n[2]); // planes face -Z: look away from the surface
+    d.m.lookAt(this.tmp);
+    d.m.rotate(Z_AXIS, Math.random() * Math.PI * 2);
+    d.m.scaling.setAll(d.size);
+  }
+
+  /** A pool spreading under a body lying at (x, y, z) (feet height). */
+  pool(id: string, x: number, y: number, z: number) {
+    const floor = raycastMap(x, y + 0.4, z, 0, -1, 0, 3);
+    if (!floor || floor.normal[1] < 0.7) return;
+    let d = this.pools.find((p) => p.id === id && p.life > 0) ?? this.pools.find((p) => p.life <= 0);
+    if (!d) d = this.pools.reduce((a, b) => (a.life < b.life ? a : b));
+    d.id = id; d.t = 0; d.life = POOL_LIFE; d.size = 1.1 + Math.random() * 0.4;
+    d.m.isVisible = true;
+    d.m.position.set(x, y + 0.4 - floor.dist + 0.012, z);
+    d.m.rotation.set(Math.PI / 2, Math.random() * Math.PI * 2, 0);
+    d.m.scaling.setAll(0.01);
   }
 
   private hole(p: Vector3, n: [number, number, number]) {
@@ -459,13 +562,20 @@ export class Fx {
       }
     }
     if (emit && t.seen) {
-      if (alive !== t.alive) { if (alive) t.pend = 0; else this.deathBurst(x, y, z); }
+      if (alive !== t.alive) {
+        if (alive) { t.pend = 0; this.dryPool(id); } else { this.deathBurst(x, y, z); this.pool(id, x, y, z); }
+      }
       else if (alive && level > t.level) this.levelUp(x, y, z, last);
     }
     t.x = x; t.y = y; t.z = z; t.alive = alive; t.level = level; t.seen = true;
   }
 
-  forget(id: string) { this.tracks.delete(id); }
+  forget(id: string) { this.tracks.delete(id); this.dryPool(id); }
+
+  /** Its player is back (or gone): the pool shrinks away. */
+  private dryPool(id: string) {
+    for (const p of this.pools) if (p.id === id && p.life > 1) p.life = 1;
+  }
 
   /** Someone died: a warm flash at the chest, a few drops, and a ring of dust at the feet. */
   deathBurst(x: number, y: number, z: number) {
@@ -537,6 +647,20 @@ export class Fx {
       if (d.life <= 0) continue;
       d.life -= dt;
       if (d.life <= 0) d.m.isVisible = false;
+    }
+    for (const d of this.splats) {
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      if (d.life <= 0) d.m.isVisible = false;
+      else if (d.life < 1) d.m.scaling.setAll(d.size * d.life);
+    }
+    for (const d of this.pools) {
+      if (d.life <= 0) continue;
+      d.life -= dt;
+      d.t += dt;
+      if (d.life <= 0) { d.m.isVisible = false; continue; }
+      const k = Math.min(1, d.t / POOL_SPREAD);
+      d.m.scaling.setAll(d.size * (1 - (1 - k) * (1 - k)) * Math.min(1, d.life)); // eases out, shrinks at the end
     }
     for (const f of this.flashes) {
       if (f.life <= 0) continue;

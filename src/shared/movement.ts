@@ -38,9 +38,9 @@ export interface MoveParams {
 }
 
 export const DEFAULT_MOVE: MoveParams = {
-  walkSpeed: 7,
+  walkSpeed: 8,
   sprintMult: 1.4,
-  crouchSpeed: 3.5,
+  crouchSpeed: 4,
   groundAccel: 80,
   airControl: 0.6,
   gravity: 30,

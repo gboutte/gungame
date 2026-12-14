@@ -8,7 +8,7 @@ export interface Preset { id: string; label: string; desc: string; settings: Gam
 
 export const PRESETS: Preset[] = [
   {
-    id: "classic", label: "Classique", desc: "10 armes, 2 kills par arme, 150 PV, sans limite de temps.",
+    id: "classic", label: "Classique", desc: "10 armes, 1 kill par arme, 150 PV, 5 minutes max.",
     settings: { ...DEFAULT_SETTINGS },
   },
   {
