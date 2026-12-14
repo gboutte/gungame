@@ -16,7 +16,7 @@ import {
   EYE_HEIGHT, INPUT_RATE_MS, INTERP_DELAY_MS, RESPAWN_DELAY_MS, CROUCH_DROP, PLAYER_COLORS, END_SCREEN_MS,
 } from "../shared/constants";
 import {
-  WEAPONS, KNIFE_INDEX, QUICK_MELEE_MS, QUICK_MELEE_COOLDOWN_MS, type WeaponDef,
+  WEAPONS, KNIFE_INDEX, meleeDirs, QUICK_MELEE_MS, QUICK_MELEE_COOLDOWN_MS, type WeaponDef,
 } from "../shared/weapons";
 import { DEFAULT_SETTINGS, grenadesEnabled, isOnlyWeapon, settingsSummary, type GameSettings } from "../shared/settings";
 import { raycastMap, rayPlayer } from "../shared/physics";
@@ -1183,13 +1183,18 @@ export class Game {
     this.vm.quickStrike();
     this.sfx.shot(knife);
     // local, cosmetic: blood if the stab looks like it connects
-    const wall = raycastMap(eye.x, eye.y, eye.z, d.x, d.y, d.z, knife.range);
-    const reach = wall ? wall.dist : knife.range;
-    for (const a of this.avatars.values()) {
-      if (!a.root.isEnabled()) continue;
-      const p = a.root.position;
-      const hit = rayPlayer(eye.x, eye.y, eye.z, d.x, d.y, d.z, p.x, p.y, p.z, reach, !!this.state.players.get(a.id)?.crouch);
-      if (hit) { this.fx.impact(eye.add(d.scale(hit.dist)), null, true); break; }
+    // same fan of rays as the server (meleeDirs)
+    for (const [rx, ry, rz] of meleeDirs(d.x, d.y, d.z)) {
+      const wall = raycastMap(eye.x, eye.y, eye.z, rx, ry, rz, knife.range);
+      const reach = wall ? wall.dist : knife.range;
+      let best = reach;
+      for (const a of this.avatars.values()) {
+        if (!a.root.isEnabled()) continue;
+        const p = a.root.position;
+        const hit = rayPlayer(eye.x, eye.y, eye.z, rx, ry, rz, p.x, p.y, p.z, best, !!this.state.players.get(a.id)?.crouch);
+        if (hit) best = hit.dist;
+      }
+      if (best < reach) { this.fx.impact(new Vector3(eye.x + rx * best, eye.y + ry * best, eye.z + rz * best), null, true); break; }
     }
   }
 
