@@ -400,14 +400,40 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
     boxAt(sx - 5.2, 0, z, 0.2, 8, 0.2, "#6c7075", 0.02);
     boxAt(sx - 4, 7.9, z, 2.4, 0.14, 0.3, "#6c7075", 0.02);
   }
-  parked(sx + 1.6, -34, false); parked(sx - 1.8, 41, false);
+  parked(sx + 1.6, -20, false); parked(sx - 1.8, 41, false);
+  // the roundabout south-west of the plot, where a side street leaves to the west
+  {
+    const rz = -hz - 14;
+    const disc = (r: number, y: number, h: number, hex: string) => {
+      const c = CreateCylinder("rb", { diameter: r * 2, height: h, tessellation: 20 }, scene);
+      c.position.set(sx, y + h / 2, rz);
+      return deco(c, hex, 0.02);
+    };
+    boxAt(sx - 30, -0.25, rz, 52, 0.2, 8, ASPHALT, 0.02); // the side street
+    for (let x = sx - 12; x > sx - 54; x -= 7) boxAt(x, -0.05, rz, 3, 0.012, 0.16, "#e8e4d8", 0);
+    disc(9, -0.19, 0.2, ASPHALT); // ring road, over the pavements and the centre dashes
+    disc(3.4, -0.1, 0.24, "#c9c7be"); // kerb of the central island
+    disc(2.9, -0.1, 0.34, "#73a154");
+    disc(1.1, 0.2, 0.5, "#4e7a40");
+    for (let i = 0; i < 5; i++) { // zebra crossings on the two street arms
+      boxAt(sx - 3.6 + i * 1.8, 0.012, rz + 11.5, 0.9, 0.012, 3, "#e8e4d8", 0);
+      boxAt(sx - 3.6 + i * 1.8, 0.012, rz - 11.5, 0.9, 0.012, 3, "#e8e4d8", 0);
+    }
+    for (const a of [0.9, 2.6, 4.2, 5.6]) { // blue roundabout signs
+      const x = sx + Math.cos(a) * 3, z = rz + Math.sin(a) * 3;
+      boxAt(x, 0.2, z, 0.08, 1.1, 0.08, "#6c7075", 0.02);
+      boxAt(x, 1.3, z, 0.6, 0.6, 0.06, "#2f5f9e", 0.02, -a + Math.PI / 2);
+    }
+    parked(sx - 6.5, rz + 2, false);
+  }
 
   // north: the neighbour's yard, a pale shed with a lower grey wing, a small rusty-roofed building
   boxAt(4, -0.22, hz + 6.5, hx * 2 + 30, 0.2, 13, ASPHALT, 0.02);
-  shed(-6, hz + 27, 46, 30, 8.5, "#d3d3ce", "#bfc2c2", "s");
-  shed(-34, hz + 24, 9, 22, 4.6, "#8f959b", "#767c82", "s");
-  shed(36, hz + 33, 22, 9, 5, "#d5d2c8", "#a5523d", "s");
-  for (const x of [-40, -36.5, -33]) parked(x, hz + 9, false);
+  // the sheds stand close to the plot: 9 m behind its north hedge (z 23), inside the map rectangle
+  shed(-6, 47, 46, 30, 8.5, "#d3d3ce", "#bfc2c2", "s");
+  shed(-34, 43, 9, 22, 4.6, "#8f959b", "#767c82", "s");
+  shed(36, 46, 22, 9, 5, "#d5d2c8", "#a5523d", "s");
+  for (const x of [-40, -36.5, -33]) parked(x, 28, false);
   // company open day in the yard east of the pale shed: marquees, barbecues with sausages, tables, bunting
   {
     const Z = 31; // just behind the north hedge of the plot (z 23)
