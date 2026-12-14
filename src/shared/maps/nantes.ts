@@ -96,7 +96,7 @@ const HALL_DOOR: [number, number] = [7.3, 9.6], BACK_DOOR: [number, number] = [1
 // Volumes: the closed west part; east of x = UX0 a roof slab over everything, the north strip behind the
 // stairs, and the closed part of the upper floor above the warehouse. The rest is hollow: see the three
 // interior sections below.
-const WING = 16.9, NWZ = 8; // upstairs: west limit of the east wing, south limit of the closed part
+const WING = 15.6, NWZ = 8; // upstairs: west limit of the east wing, south limit of the closed part
 /** Something solid that is not a plain block: an invisible box to collide with, a box to look at. */
 const mass = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, color: string = C.brick) => {
   m.rect(x0, z0, x1, z1, y1 - y0, "#000000", "prop", y0);
@@ -270,7 +270,7 @@ m.vbox(BX1 + 0.03, 6, 0.06, 2, 0.12, C.frame, 2.2);
 for (const z of EAST_DOOR) m.vbox(BX1 + 0.03, z, 0.06, 0.1, 2.3, C.frame);
 m.vbox(BX1 + 0.85, EAST_DOOR[1] + 0.05, 1.6, 0.05, 2.15, "#55606b", 0.03);
 // downpipes, roof skylights and units (out of reach)
-for (const x of [-28, -12, 6, 18]) { m.vbox(x === 6 ? 4.9 : x + 2, BZ0 - 0.07, 0.12, 0.12, 7.5, "#8d9499"); m.vbox(x, BZ1 + 0.07, 0.12, 0.12, 7.5, "#8d9499"); }
+for (const x of [-28, -12, 6, 18]) { m.vbox(x === 6 ? 4.9 : x + 2, BZ0 - 0.07, 0.12, 0.12, 7.5, "#8d9499"); m.vbox(x === 18 ? 15.4 : x, BZ1 + 0.07, 0.12, 0.12, 7.5, "#8d9499"); }
 for (const [x, z] of [[-24, 4], [-19, 9], [-13, 5], [-7, 10], [-1, 4], [5, 9], [11, 5]]) m.vbox(x, z, 1.2, 1.2, 0.35, C.skylight, BH);
 m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roofUnit, BH); m.vbox(18, 4, 1.3, 1.3, 0.8, C.roofUnit, BH);
 // the small white utility hut by the gable
@@ -438,12 +438,12 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
 }
 
 // ------------------------------------------------------------------ upper floor (east part)
-// From the corridor at the top of the stairs: south door to the big open-plan office (above the lawn
-// side); east door to a hall with a small room in its corner, a meeting room to the south, and a way
-// into the east wing: a corridor running north along rooms, to the break room at the north end.
+// From the corridor at the top of the stairs: south door to the open-plan office; east door to a hall
+// with the toilets in its corner, an office to the south, and a way into the east wing: the big meeting
+// room at its south end, a corridor running north along two offices, the six-desk office at the north end.
 // The part above the warehouse (north of z = NWZ, west of the wing) and one room of the wing are closed.
 {
-  const IN = "#e4e1d6", T = 0.3, CX = 19.8, X1 = BX1 - T;
+  const IN = "#e4e1d6", T = 0.3, PX = 6.2, CX = 18.2, NR = 11.6, X1 = BX1 - T; // office | hall partition, wing corridor, north room
   type Hole = [number, number, number, number]; // from, to along the wall, bottom, top
   const D = (a: number, b: number): Hole => [a, b, UP, UP + 2.2];
   const W = (c: number): Hole => [c - 1.1, c + 1.1, 5.35, 6.85];
@@ -469,55 +469,57 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.vbox(UX0 + 0.01, (BZ0 + UZ0) / 2, 0.02, UZ0 - BZ0, UTOP - UP, IN, UP);
   m.vbox((SX + WING) / 2, NWZ - 0.01, WING - SX, 0.02, UTOP - UP, IN, UP); m.vbox(WING + 0.01, (NWZ + BZ1) / 2, 0.02, BZ1 - NWZ, UTOP - UP, IN, UP);
   // partitions and their open doorways
-  run(true, UZ0 - 0.2, UZ0, UX0, SX, IN, [D(-1.2, 2.3)]);                 // open-plan office | corridor
-  run(false, SX, SX + 0.2, BZ0 + T, NWZ, IN, [D(5.5, 7.9)]);              // corridor and office | hall, meeting room
-  run(true, 1.9, 2.1, SX + 0.2, CX, IN, [D(13.9, 16.3)]);                 // meeting room | hall
-  run(false, WING - 0.1, WING + 0.1, BZ0 + T, 1.9, IN, []);               // meeting room | south-east office
-  run(false, WING - 0.1, WING + 0.1, 4.1, NWZ, IN, []);                   // small room | wing corridor
-  run(false, 13.6, 13.8, 4.1, NWZ, IN, []);                               // small room, west
-  run(true, 4.1, 4.3, 13.8, WING - 0.1, IN, [D(15.1, 16.4)]);             // small room, south
-  run(false, CX - 0.1, CX + 0.1, 2.1, 12.4, IN, [D(2.6, 3.9), D(5, 6.2), D(7.5, 8.8)]); // wing corridor | rooms
+  run(true, UZ0 - 0.2, UZ0, UX0, PX, IN, [D(-1.2, 2.3)]);                 // open-plan office | corridor
+  run(false, PX, PX + 0.2, BZ0 + T, UZ1 - 0.1, IN, [D(5.5, 7.9)]);        // corridor and open-plan office | hall, south office
+  m.vbox(SX - 0.01, (NWZ + UZ1) / 2, 0.02, UZ1 - NWZ, UTOP - UP, IN, UP);
+  run(true, 1.9, 2.1, PX + 0.2, CX, IN, [D(10.6, 12.8)]);                 // south office | hall
+  run(false, WING - 0.1, WING + 0.1, BZ0 + T, 1.9, IN, []);               // south office | meeting room
+  run(false, WING - 0.1, WING + 0.1, 4.1, NWZ, IN, []);                   // toilets | wing corridor
+  run(false, 12.5, 12.7, 4.1, NWZ, IN, []);                               // toilets, west
+  run(true, 4.1, 4.3, 12.7, WING - 0.1, IN, [D(13.5, 14.7)]);             // toilets, south
+  run(true, 5.9, 6.1, 12.7, WING - 0.1, IN, [D(12.9, 13.85), D(14.4, 15.35)]); // the two cubicles
+  run(false, 14.05, 14.2, 6.1, NWZ, IN, []);
+  run(false, CX - 0.1, CX + 0.1, 2.1, NR - 0.1, IN, [D(2.6, 3.9), D(5, 6.2), D(7.5, 8.8)]); // wing corridor | rooms
   for (const z of [4.3, 7, 9.5]) run(true, z - 0.1, z + 0.1, CX + 0.1, X1, IN, []);
-  run(true, 12.4, 12.6, WING, X1, IN, [D(17.7, 19.3)]);                   // break room
-  run(true, 6.9, 7.1, WING + 0.1, CX - 0.1, IN, [D(17.7, 19.1)]);         // door across the wing corridor
-  // ceilings, carpets
+  run(true, NR - 0.1, NR + 0.1, WING, X1, IN, [D(15.9, 17.1)]);           // six-desk office
+  run(true, 6.9, 7.1, WING + 0.1, CX - 0.1, IN, [D(16.2, 17.6)]);         // door across the wing corridor
+  // ceilings, carpets, tiles in the toilets
   m.vbox((UX0 + SX) / 2, (BZ0 + UZ0) / 2, SX - UX0, UZ0 - BZ0, 0.05, "#f1efe8", UTOP - 0.05);
   m.vbox((SX + BX1) / 2, (BZ0 + BZ1) / 2, BX1 - SX, BZ1 - BZ0, 0.05, "#f1efe8", UTOP - 0.05);
-  m.deco({ t: "paint", x: (UX0 + SX) / 2, z: (BZ0 + UZ0) / 2, w: SX - UX0, d: UZ0 - BZ0, y: UP, color: "#5d6f86" });
-  m.deco({ t: "paint", x: (SX + BX1) / 2, z: (BZ0 + BZ1) / 2, w: BX1 - SX, d: BZ1 - BZ0, y: UP, color: "#77808a" });
-  m.deco({ t: "paint", x: 21.3, z: 13.6, w: 2.8, d: 2, y: UP + 0.004, color: "#cfcbbd" });
+  m.deco({ t: "paint", x: (UX0 + PX) / 2, z: (BZ0 + UZ0) / 2, w: PX - UX0, d: UZ0 - BZ0, y: UP, color: "#5d6f86" });
+  m.deco({ t: "paint", x: (PX + BX1) / 2, z: (BZ0 + BZ1) / 2, w: BX1 - PX, d: BZ1 - BZ0, y: UP, color: "#77808a" });
+  m.deco({ t: "paint", x: 14.15, z: 6.05, w: 2.9, d: 3.7, y: UP + 0.004, color: "#d8dde0" });
   // furniture
-  const desk = (x: number, z: number, face: 1 | -1) => { // the screen side is at -face along z
+  const desk = (x: number, z: number, face: 1 | -1) => { // the chair is on the `face` side along z
     m.box(x, z, 1.8, 0.8, 0.75, C.wood, "block", UP);
     m.vbox(x, z - face * 0.25, 0.08, 0.08, 0.2, "#2a2d31", UP + 0.75); m.vbox(x, z - face * 0.27, 0.7, 0.04, 0.42, "#2a2d31", UP + 0.92); m.vbox(x, z - face * 0.24, 0.62, 0.02, 0.34, "#7fb6d6", UP + 0.96);
     m.box(x, z + face * 0.9, 0.5, 0.5, 0.48, "#3a3d42", "block", UP); m.vbox(x, z + face * 1.14, 0.5, 0.08, 0.55, "#3a3d42", UP + 0.48);
   };
   const plant = (x: number, z: number) => { m.box(x, z, 0.5, 0.5, 0.5, "#b0603a", "block", UP); m.vbox(x, z, 0.7, 0.7, 0.9, "#4e7a40", UP + 0.5); };
   const lights = (list: number[][]) => { for (const [x, z] of list) m.vbox(x, z, 1.2, 0.3, 0.05, "#fffdf2", UTOP - 0.12); };
-  // open-plan office: two rows of desks back to back, cabinets on the west wall
-  for (const x of [-0.2, 2.6, 5.4, 8.2]) { desk(x, 0.2, -1); desk(x, 1.05, 1); }
-  m.box(UX0 + 0.35, -0.5, 0.6, 3, 1.3, "#8d9499", "block", UP); plant(9.4, -2.1); plant(UX0 + 0.5, 4.2);
-  lights([[0, -1], [5, -1], [0, 2.8], [5, 2.8], [8.6, 1]]);
-  // meeting room: table, chairs, screen
-  m.box(13.4, -0.7, 3.8, 1.3, 0.75, C.wood, "block", UP);
-  for (const x of [12, 13.4, 14.8]) for (const dz of [-1.05, 1.05]) m.vbox(x, -0.7 + dz, 0.5, 0.5, 0.48, "#3a3d42", UP);
-  m.vbox(SX + 0.24, -0.7, 0.05, 1.8, 1, "#2a2d31", UP + 1.1);
-  // hall: sofa, low table, water fountain; small room: shelves of archives
-  m.box(SX + 0.65, 3.4, 0.8, 2, 0.45, "#5d6f86", "block", UP); m.vbox(SX + 0.33, 3.4, 0.16, 2, 0.5, "#4f6076", UP + 0.45);
-  m.box(12.1, 3.4, 0.6, 1, 0.4, C.wood, "block", UP);
-  m.box(13.2, 7.5, 0.4, 0.4, 1.1, "#c9ccd0", "block", UP); m.vbox(13.2, 7.5, 0.3, 0.3, 0.4, "#7fb6d6", UP + 1.1);
-  m.box(15.3, 7.6, 2.4, 0.5, 1.9, "#8d9499", "block", UP);
-  for (const y of [0.5, 1.0, 1.5]) for (let i = 0; i < 6; i++) m.vbox(14.35 + i * 0.38, 7.34, 0.3, 0.04, 0.36, i % 3 ? "#b08a5a" : "#3f6fb0", UP + y - 0.2);
-  lights([[12, 5], [15, 3], [15.3, 6], [13.4, 0]]);
-  // wing: offices, the break room at the north end
-  desk(21.6, 0.2, 1); desk(18.4, -1.6, 1); m.box(22.3, 3.4, 0.6, 1.2, 1.3, "#8d9499", "block", UP);
-  desk(21.6, 5.4, 1); desk(21.6, 8, 1);
-  m.box(21.3, 13.3, 1.4, 0.8, 0.75, "#e9e6dc", "block", UP);
-  for (const dx of [-1.1, 1.1]) m.vbox(21.3 + dx, 13.3, 0.45, 0.45, 0.48, "#c8452f", UP);
-  m.box(22.3, 14.3, 0.7, 0.7, 1.8, "#f4f2ea", "block", UP); m.box(17.6, 14.35, 1.2, 0.6, 0.9, "#8d9499", "block", UP);
-  m.vbox(17.4, 14.35, 0.3, 0.3, 0.35, "#2a2d31", UP + 0.9); // coffee machine
-  plant(17.3, 11.9);
-  lights([[18.3, 3], [18.3, 9.5], [21.3, 0], [21.3, 5.6], [21.3, 8.2], [20, 13.7]]);
+  // open-plan office: desks back to back, cabinets on the west wall
+  for (const x of [-0.6, 1.8, 4.2]) { desk(x, 0.2, -1); desk(x, 1.05, 1); }
+  m.box(UX0 + 0.35, -0.5, 0.6, 3, 1.3, "#8d9499", "block", UP); plant(5.6, -2.1); plant(UX0 + 0.5, 4.2);
+  lights([[0, -1], [4, -1], [0, 2.8], [4, 2.8]]);
+  // south office
+  desk(8.4, -0.9, 1); desk(11, -0.9, 1); desk(13.6, -0.9, 1); m.box(15.1, 1.4, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
+  // hall: sofa, low table, water fountain, coffee machine
+  m.box(PX + 0.85, 3.4, 0.8, 2, 0.45, "#5d6f86", "block", UP); m.vbox(PX + 0.53, 3.4, 0.16, 2, 0.5, "#4f6076", UP + 0.45);
+  m.box(8.3, 3.4, 0.6, 1, 0.4, C.wood, "block", UP);
+  m.box(12.1, 7.5, 0.4, 0.4, 1.1, "#c9ccd0", "block", UP); m.vbox(12.1, 7.5, 0.3, 0.3, 0.4, "#7fb6d6", UP + 1.1);
+  m.box(10.9, 7.6, 1.2, 0.6, 0.9, "#8d9499", "block", UP); m.vbox(10.7, 7.6, 0.3, 0.3, 0.35, "#2a2d31", UP + 0.9);
+  // toilets: a washbasin, and a pan in each cubicle
+  m.box(13.1, 4.75, 0.6, 0.45, 0.85, "#f4f2ea", "block", UP); m.vbox(12.73, 4.75, 0.03, 0.5, 0.6, "#bcd6e6", UP + 1.2);
+  for (const x of [13.38, 14.88]) { m.box(x, 7.45, 0.45, 0.6, 0.42, "#f4f2ea", "block", UP); m.vbox(x, 7.78, 0.45, 0.2, 0.4, "#f4f2ea", UP + 0.42); }
+  lights([[9, 5], [11.5, 3], [14.15, 5], [10, 0], [13.5, 0]]);
+  // wing: the meeting room (big table, chairs, screen), two offices, six desks face to face at the north end
+  m.box(19.4, -0.7, 4.6, 1.5, 0.75, C.wood, "block", UP);
+  for (const x of [17.7, 18.85, 20, 21.15]) for (const dz of [-1.15, 1.15]) m.vbox(x, -0.7 + dz, 0.5, 0.5, 0.48, "#3a3d42", UP);
+  m.vbox(21, 4.18, 1.9, 0.05, 1.05, "#2a2d31", UP + 1.1);
+  desk(21.4, 5.4, 1); desk(21.4, 8, 1);
+  for (const x of [18.15, 20, 21.8]) { desk(x, 12.85, -1); desk(x, 13.7, 1); }
+  plant(16.1, 14.2);
+  lights([[16.9, 3], [16.9, 9.5], [19.5, -0.7], [20.8, 5.6], [20.8, 8.2], [19.5, 13.3]]);
 }
 
 // ------------------------------------------------------------------ helpers
