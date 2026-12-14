@@ -154,6 +154,7 @@ function* worldSteps(
   const deco: Deco = (m, hex, jitter = 0) => { paint(m, hex, jitter); decor.push(m); return m; };
   if (theme === "harbor") harborScenery(scene, map, deco, rand);
   else if (theme === "desert") desertScenery(scene, map, deco, rand);
+  else if (theme === "bizpark") bizparkScenery(scene, map, deco, rand);
   else hillsScenery(scene, map, deco, rand);
   const land = Color3.FromHexString(amb.land);
   for (const d of decor) {
@@ -341,6 +342,108 @@ function harborScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number
   lt.position.set(hx + 70, 20.5, -hz - 50);
   deco(lt, "#c84a3a");
   boxAt(hx + 40, -1.6, -hz - 50, 60, 1.6, 5, "#8f8b83", 0.03);
+}
+
+/**
+ * Business park around the "nantes" map (no walls there, so all of this is in view): the street to the
+ * west, the neighbours' sheds as plain boxes where the satellite view shows them, woods to the east,
+ * then more sheds and trees far away to close the horizon.
+ */
+function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number) {
+  const hx = map.halfX, hz = map.halfZ;
+  const boxAt = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, jit = 0.03, rotY = 0) => {
+    const b = CreateBox("hb", { width: w, height: h, depth: d }, scene);
+    b.position.set(x, y + h / 2, z);
+    b.rotation.y = rotY;
+    return deco(b, hex, jit);
+  };
+  const ASPHALT = "#5f6267", PAVE = "#a9a79e";
+  boxAt(0, -1.2, 0, 500, 1, 500, map.land, 0.02);
+  /** A shed: walls, a roof slab in another colour, a dark band of doors and windows on the side facing the map. */
+  const shed = (x: number, z: number, w: number, d: number, h: number, wall: string, roof: string, face: "n" | "s" | "e" | "w") => {
+    boxAt(x, -0.2, z, w, h + 0.2, d, wall);
+    boxAt(x, h, z, w + 0.4, 0.35, d + 0.4, roof, 0.02);
+    const band = shade(wall, 0.55);
+    if (face === "s") boxAt(x, 1, z - d / 2 - 0.03, w * 0.7, 1.6, 0.06, band, 0.02);
+    if (face === "n") boxAt(x, 1, z + d / 2 + 0.03, w * 0.7, 1.6, 0.06, band, 0.02);
+    if (face === "e") boxAt(x + w / 2 + 0.03, 1, z, 0.06, 1.6, d * 0.7, band, 0.02);
+    if (face === "w") boxAt(x - w / 2 - 0.03, 1, z, 0.06, 1.6, d * 0.7, band, 0.02);
+  };
+  const tree = (x: number, z: number, s: number) => {
+    const t = CreateCylinder("tr", { diameter: 0.5 * s, height: 3 * s, tessellation: 5 }, scene);
+    t.position.set(x, 1.5 * s - 0.2, z);
+    deco(t, "#6b4f38");
+    const c = CreateSphere("cr", { diameter: 5 * s, segments: 3 }, scene);
+    c.scaling.y = 0.85;
+    c.position.set(x, 4.4 * s, z);
+    c.rotation.y = rand() * 3;
+    deco(c, ["#4e7a40", "#5c8a47", "#467238", "#6a9650"][Math.floor(rand() * 4)], 0.08);
+  };
+  const parked = (x: number, z: number, alongX: boolean) => {
+    const c = ["#dedcd4", "#3a3d42", "#8a8f96", "#b83a3a", "#2f5f9e", "#b4b9bd"][Math.floor(rand() * 6)];
+    boxAt(x, -0.2, z, alongX ? 4.2 : 1.8, 1.1, alongX ? 1.8 : 4.2, c);
+    boxAt(x, 0.9, z, alongX ? 2.1 : 1.6, 0.5, alongX ? 1.6 : 2.1, "#2c3640", 0.02);
+  };
+
+  // the street along the west side: pavement, roadway with centre dashes, the far pavement
+  const sx = -hx - 8.5;
+  boxAt(-hx - 2, -0.2, 0, 3.6, 0.2, 500, PAVE, 0.02);
+  boxAt(sx, -0.25, 0, 9.4, 0.2, 500, ASPHALT, 0.02);
+  boxAt(sx - 6.4, -0.2, 0, 3.4, 0.2, 500, PAVE, 0.02);
+  for (let z = -120; z <= 120; z += 7) boxAt(sx, -0.05, z, 0.16, 0.012, 3, "#e8e4d8", 0);
+  for (const z of [-18, 18]) boxAt(-hx - 2, -0.19, z, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the two ways in, behind the containers
+  for (let z = -hz + 3; z < hz; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
+    if (Math.abs(Math.abs(z) - 18) < 4) continue;
+    boxAt(-hx - 0.5, 0, z, 0.16, 0.9, 0.16, "#8a6a4a", 0.04);
+    boxAt(-hx - 0.5, 0.62, z + 1.6, 0.08, 0.12, 3.2, "#8a6a4a", 0.04);
+  }
+  for (const z of [-40, -6, 30, 64]) { // street lights
+    boxAt(sx - 5.2, 0, z, 0.2, 8, 0.2, "#6c7075", 0.02);
+    boxAt(sx - 4, 7.9, z, 2.4, 0.14, 0.3, "#6c7075", 0.02);
+  }
+  parked(sx + 1.6, -34, false); parked(sx - 1.8, 41, false);
+
+  // north: the neighbour's yard, a pale shed with a lower grey wing, a small rusty-roofed building
+  boxAt(4, -0.22, hz + 6.5, hx * 2 + 30, 0.2, 13, ASPHALT, 0.02);
+  shed(-6, hz + 27, 46, 30, 8.5, "#d3d3ce", "#bfc2c2", "s");
+  shed(-34, hz + 24, 9, 22, 4.6, "#8f959b", "#767c82", "s");
+  shed(36, hz + 33, 22, 9, 5, "#d5d2c8", "#a5523d", "s");
+  for (const x of [-40, -36.5, -33]) parked(x, hz + 9, false);
+  parked(30, hz + 8.5, true);
+  // east: the dark workshop right behind the hedge, its yard, the second orange container, parked cars
+  shed(hx + 20, 9, 30, 36, 8, "#5a5f67", "#3f434a", "w");
+  boxAt(hx + 4.2, 3.2, 9, 0.2, 0.5, 36.4, "#e6e4dc", 0.02);
+  boxAt(hx + 22, -0.22, -22, 40, 0.2, 26, ASPHALT, 0.02);
+  boxAt(hx + 10, -0.2, -16, 2.44, 2.8, 12.2, "#c8552f", 0.04, 0.5);
+  for (let i = 0; i < 9; i++) parked(hx + 44 + (i % 3) * 3, -6 + Math.floor(i / 3) * 9 + rand() * 2, true);
+  // south: the neighbour's lane, then the long grey shed with its rusty red roof and blue-grey end
+  boxAt(10, -0.22, -hz - 5.5, hx * 2 + 60, 0.2, 9, ASPHALT, 0.02);
+  shed(8, -hz - 25, 62, 28, 8.5, "#b4b7b9", "#a5523d", "n");
+  shed(49, -hz - 25, 20, 28, 8.5, "#a9b0b8", "#7f8ea3", "n");
+  shed(-29, -hz - 19, 13, 14, 5.5, "#7a8088", "#4a4f55", "n");
+  parked(-16, -hz - 7, true); parked(22, -hz - 8, true);
+  // across the street: a wide grey shed and a dark office building
+  shed(sx - 30, 26, 38, 56, 9, "#8c9198", "#6f747a", "e");
+  shed(sx - 24, -30, 26, 26, 7, "#4d5258", "#383c41", "e");
+  shed(sx - 26, -72, 30, 30, 8, "#c9c6bd", "#8d9499", "e");
+  for (const z of [-22, -19, -16, 4, 10]) parked(sx - 9.5, z, true);
+
+  // woods east and south-east, a few trees between the plots
+  for (let i = 0; i < 46; i++) tree(hx + 42 + rand() * 80, -90 + rand() * 150, 1.3 + rand() * 0.9);
+  for (const [x, z] of [[hx + 6, -hz - 2], [hx + 12, -hz - 12], [-hx - 3, hz + 10], [20, hz + 14], [-hx - 3.4, -hz - 9], [hx + 9, 30]]) tree(x, z, 1.2 + rand() * 0.4);
+  // far away: more sheds, then a belt of trees, so the horizon is never empty
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + rand() * 0.15;
+    const r = 120 + rand() * 45;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (x > hx + 30 && z > -100 && z < 70) continue; // the woods
+    boxAt(x, -0.3, z, 24 + rand() * 30, 6 + rand() * 6, 18 + rand() * 22,
+      ["#b4b7b9", "#d3d3ce", "#8c9198", "#c9c6bd", "#7a8088"][i % 5], 0.04, rand() < 0.5 ? 0 : Math.PI / 2);
+  }
+  for (let i = 0; i < 70; i++) {
+    const a = rand() * Math.PI * 2, r = 150 + rand() * 70;
+    tree(Math.cos(a) * r, Math.sin(a) * r, 1.8 + rand() * 1.4);
+  }
 }
 
 /** Desert village: sand, more flat-roofed houses beyond the walls, palms, dunes and mesas. */

@@ -1,183 +1,263 @@
-// "Marché Commun": an office building and its car park in a business park of Nantes (74 x 34 m),
-// modelled on the real plot at 26 bis rue du Marché Commun, turned so the building runs east-west.
-//   Centre — the two-storey office building (46 x 12 m), closed for now: a solid block to fight around
-//   South  — entrance canopy, planting strip, a row of parking spaces, the main lane
-//   East   — two rows of parking spaces either side of a lane, lawn with trees
-//   North  — narrow service alley behind the building
-//   West   — driveway from the street: gate, hedge, bike shelter
+// "Marché Commun": an office building and its car park in a business park of Nantes (94 x 46 m),
+// modelled on the real plot at 26 bis rue du Marché Commun (satellite view + street view), turned so
+// the building runs east-west and enlarged by about 15 %.
+//   Centre — the two-storey office building (60 x 18 m: brick, beige bands, blue cladding on top),
+//            closed for now: a solid block to fight around
+//   South  — pavement, lawn band, a row of 24 angled parking spaces, the main lane
+//   East   — a row of 11 angled spaces by the building, a lane, a row of 14 spaces along the hedge
+//   North  — service alley behind the building
+//   West   — driveway along the street; both ways out to the street are closed by a container
+// No walls: hedges all around, an invisible wall behind them, the neighbours drawn as scenery ("bizpark").
 import { MapBuilder, spawn, type MapDef, type LampDef } from "./builder";
+import { car, van, gallardo, diavel } from "./vehicles";
 
 const C = {
   asphalt: "#63666b",
-  fence: "#8e969c",
-  hedge: "#4b7340",
-  leaves: "#5c8a47",
-  trunk: "#6b4f38",
-  facade: "#d8d5ca",
-  ends: "#5b646e",
-  glass: "#3d586e",
-  glassDark: "#2c3640",
-  canopy: "#4a525a",
-  neighbour: "#565b63",
-  roofUnit: "#9aa0a6",
-  skylight: "#cfd6da",
-  black: "#2a2d31",
-  white: "#e6e4dc",
-  totem: "#2f6db5",
+  hedge: "#4b7340", hedgeTop: "#5a8549",
+  leaves: "#5c8a47", leavesDark: "#4e7a40", trunk: "#6b4f38",
+  brick: "#a3553d", render: "#c2b09a", clad: "#6c87a3", cladDark: "#5a7390",
+  frame: "#ecebe6", glass: "#3d586e", glassDark: "#2c3640", shutter: "#dcdcd6",
+  canopy: "#4a525a", coping: "#8fa3b5", skylight: "#cfd6da", roofUnit: "#9aa0a6",
+  curb: "#b9b7af", white: "#e6e4dc", concrete: "#a9a79e", wood: "#8a6a4a",
+  hut: "#e4e2da", totem: "#2f5f9e", binGrey: "#8f969b", binBlue: "#2f6db5", binBlack: "#34373c",
+  orange: "#c8552f", blue: "#2f6db5", green: "#3f7f4a",
   carRed: "#b83a3a", carBlue: "#2f5f9e", carGrey: "#8a8f96", carWhite: "#dedcd4",
-  carBlack: "#3a3d42", carGreen: "#3f6f55", carSand: "#bfae8a",
+  carBlack: "#3a3d42", carGreen: "#3f6f55", carSand: "#bfae8a", carSilver: "#b4b9bd",
 };
 
-const HX = 37, HZ = 17;
+const HX = 47, HZ = 23;
 const m = new MapBuilder(HX, HZ, C.asphalt);
 
-// ------------------------------------------------------------------ boundary (7 m, hedges inside)
-m.box(0, HZ + 0.5, HX * 2 + 2, 1, 7, C.fence, "wall");
-m.box(0, -HZ - 0.5, HX * 2 + 2, 1, 7, C.fence, "wall");
-m.box(-HX - 0.5, 0, 1, HZ * 2, 7, C.fence, "wall");
-m.box(HX + 0.5, -8, 1, 18, 7, C.fence, "wall");
-m.box(HX + 0.5, 9, 1, 16, 8, C.neighbour, "building"); // the neighbouring workshop
-m.rect(-HX, 16.2, 21, HZ, 1.6, C.hedge, "block");
-m.rect(-25, -HZ, HX, -16.2, 1.6, C.hedge, "block");
-m.rect(-HX, -9, -36.2, 13, 1.6, C.hedge, "block");
-m.rect(-HX, -16, -36.85, -10.5, 2, C.black, "door"); // sliding gate on the street (closed)
+// ------------------------------------------------------------------ boundary: invisible wall, hedges, containers
+for (const [cx, cz, sx, sz] of [[0, HZ + 0.5, HX * 2 + 2, 1], [0, -HZ - 0.5, HX * 2 + 2, 1], [-HX - 0.5, 0, 1, HZ * 2], [HX + 0.5, 0, 1, HZ * 2]]) {
+  m.box(cx, cz, sx, sz, 40, "#000000", "prop");
+}
+const hedge = (x0: number, z0: number, x1: number, z1: number, h = 1.8) => {
+  m.rect(x0, z0, x1, z1, h, C.hedge, "block");
+  m.vbox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0) - 0.3, Math.abs(z1 - z0) - 0.3, 0.12, C.hedgeTop, h);
+};
+hedge(-HX, 21.6, HX, HZ);
+hedge(-HX, -HZ, 44.8, -21.6);
+hedge(45.6, -8.7, HX, 21.6);
+hedge(-HX, -14.8, -45.6, 14.8);
+const c20 = (cx: number, cz: number, color: string) => m.box(cx, cz, 2.44, 6.1, 2.6, color, "container");
+c20(-46.1, -18, C.blue); // the two ways out to the street
+c20(-46.1, 18, C.green);
+m.box(46.1, -15, 2.44, 12.2, 2.6, C.orange, "container"); // the orange container on the east boundary
 
 // ------------------------------------------------------------------ office building (closed)
-const BH = 7;
-m.rect(-22, -1, 14, 11, BH, C.facade, "building");
-m.rect(-27, -1.6, -22, 11.6, BH + 0.8, C.ends, "building"); // stairwell blocks at both ends
-m.rect(14, -1.6, 19, 11.6, BH + 0.8, C.ends, "building");
-// window bands (two storeys) and doors, flush on the facades
-for (const y of [1, 4.3]) {
-  m.rect(-21, 11, 13, 11.06, 1.3, C.glass, "block", y);
-  m.rect(-27.06, 1, -27, 9, 1.3, C.glass, "block", y);
-  m.rect(19, 1, 19.06, 9, 1.3, C.glass, "block", y);
+const BX0 = -37, BX1 = 23, BZ0 = -3, BZ1 = 15, BH = 7.6;
+m.rect(BX0, BZ0, BX1, BZ1, BH, C.brick, "block");
+// bands all around: beige render at the floor line, blue cladding on the top storey, light coping
+const ring = (y0: number, h: number, out: number, color: string) => {
+  m.vbox((BX0 + BX1) / 2, BZ0 - out / 2, BX1 - BX0 + 2 * out, out, h, color, y0);
+  m.vbox((BX0 + BX1) / 2, BZ1 + out / 2, BX1 - BX0 + 2 * out, out, h, color, y0);
+  m.vbox(BX0 - out / 2, (BZ0 + BZ1) / 2, out, BZ1 - BZ0, h, color, y0);
+  m.vbox(BX1 + out / 2, (BZ0 + BZ1) / 2, out, BZ1 - BZ0, h, color, y0);
+};
+ring(0, 0.3, 0.05, "#7c4231");
+ring(3.2, 0.6, 0.06, C.render);
+ring(5.9, 1.7, 0.1, C.clad);
+ring(BH - 0.14, 0.2, 0.16, C.coping);
+for (let x = BX0 + 1.5; x < BX1; x += 1.5) { // cladding ribs on the long sides
+  m.vbox(x, BZ0 - 0.115, 0.08, 0.03, 1.56, C.cladDark, 5.9);
+  m.vbox(x, BZ1 + 0.115, 0.08, 0.03, 1.56, C.cladDark, 5.9);
 }
-m.rect(-21, -1.06, -8, -1, 1.3, C.glass, "block", 1);
-m.rect(0, -1.06, 13, -1, 1.3, C.glass, "block", 1);
-m.rect(-21, -1.06, 13, -1, 1.3, C.glass, "block", 4.3);
-m.rect(-5.6, -1.1, -2.4, -1, 2.5, C.glassDark, "door"); // main entrance
-m.rect(15.6, 11.6, 17, 11.7, 2.2, C.glassDark, "door"); // back door
-m.rect(-25.4, -1.7, -24, -1.6, 2.2, C.glassDark, "door");
-// entrance canopy
-m.rect(-7, -4, -1, -1, 0.25, C.canopy, "roof", 2.9);
-m.box(-6.8, -3.8, 0.25, 0.25, 2.9, C.canopy, "pillar");
-m.box(-1.2, -3.8, 0.25, 0.25, 2.9, C.canopy, "pillar");
-// roof: skylights and units (out of reach)
-for (const [x, z] of [[-16, 3], [-12, 7], [-7, 4], [-2, 7.5], [3, 3.5], [8, 6.5]]) m.box(x, z, 1.1, 1.1, 0.3, C.skylight, "block", BH);
-m.box(-9.5, 8, 1.8, 1.4, 1, C.roofUnit, "block", BH);
-m.box(5.5, 8.2, 2.2, 1.4, 1.1, C.roofUnit, "block", BH);
-m.box(11, 3, 1.2, 1.2, 0.8, C.roofUnit, "block", BH);
+/** A window flush on a facade: (u, y) its centre along the wall, `face` the wall (s/n: u = x, w/e: u = z). */
+const win = (face: "s" | "n" | "w" | "e", u: number, y: number, w = 2.2, h = 1.5) => {
+  const alongX = face === "s" || face === "n";
+  const at = face === "s" ? BZ0 : face === "n" ? BZ1 : face === "w" ? BX0 : BX1;
+  const out = face === "s" || face === "w" ? -1 : 1;
+  const p = (du: number, pw: number, ph: number, depth: number, color: string, dy = 0) => {
+    const o = at + out * depth / 2;
+    if (alongX) m.vbox(u + du, o, pw, depth, ph, color, y - ph / 2 + dy);
+    else m.vbox(o, u + du, depth, pw, ph, color, y - ph / 2 + dy);
+  };
+  p(0, w + 0.2, h + 0.2, 0.06, C.frame);
+  p(0, w, h, 0.09, C.glass);
+  p(0, 0.07, h, 0.11, C.frame);
+  p(0, w, 0.06, 0.11, C.frame, 0.15);
+  p(0, w + 0.3, 0.07, 0.16, C.render, -h / 2 - 0.13); // sill
+};
+/** A glazed door on a facade (same conventions as `win`). */
+const door = (face: "s" | "n" | "w" | "e", u: number, w = 1.8, h = 2.3, color = C.glassDark) => {
+  const alongX = face === "s" || face === "n";
+  const at = face === "s" ? BZ0 : face === "n" ? BZ1 : face === "w" ? BX0 : BX1;
+  const out = face === "s" || face === "w" ? -1 : 1;
+  const p = (du: number, pw: number, ph: number, depth: number, col: string) => {
+    const o = at + out * depth / 2;
+    if (alongX) m.vbox(u + du, o, pw, depth, ph, col, 0);
+    else m.vbox(o, u + du, depth, pw, ph, col, 0);
+  };
+  p(0, w + 0.2, h + 0.1, 0.06, C.frame);
+  p(0, w, h, 0.09, color);
+  if (w > 1.2) p(0, 0.06, h, 0.11, C.frame);
+};
+// long facades: a bay every 4 m, doors in some ground-floor bays
+const SOUTH_DOORS = [-8, 12], NORTH_DOORS = [-20, 4, 20];
+for (let x = -34; x <= 20; x += 4) {
+  win("s", x, 4.9); win("n", x, 4.9);
+  if (!SOUTH_DOORS.includes(x)) win("s", x, 1.75);
+  if (!NORTH_DOORS.includes(x) && x % 8 !== 2) win("n", x, 1.75);
+}
+door("s", -8, 2.4, 2.5); door("s", 12);
+for (const x of NORTH_DOORS) door("n", x, 1.1, 2.2, "#55606b");
+// west gable (on the street): beige frame with a pointed top, door and roller shutter, upstairs windows
+m.vbox(BX0 - 0.1, 6, 0.2, 10, 6.4, C.render);
+m.vbox(BX0 - 0.21, 6, 0.04, 8.4, 2.4, C.brick, 0.3); m.vbox(BX0 - 0.21, 6, 0.04, 8.4, 0.7, C.brick, 3.3);
+for (const side of [-1, 1]) {
+  m.deco({ t: "box", x: BX0 - 0.1, y: 6.95, z: 6 + side * 2.5, w: 5.25, h: 0.5, d: 0.2, color: C.render, r: Math.PI / 2, rz: side * 0.3 });
+}
+{
+  const gx = BX0 - 0.24;
+  for (const z of [4.6, 7.4]) {
+    m.vbox(gx, z, 0.05, 2.5, 1.8, C.frame, 4);
+    m.vbox(gx - 0.02, z, 0.05, 2.3, 1.6, C.glass, 4.1);
+    m.vbox(gx - 0.04, z, 0.05, 0.07, 1.6, C.frame, 4.1);
+  }
+  m.vbox(gx, 4.4, 0.05, 1.7, 2.4, C.frame); m.vbox(gx - 0.02, 4.4, 0.05, 1.5, 2.3, C.glassDark); // glazed door
+  m.vbox(gx, 7.6, 0.05, 2.4, 2.6, C.shutter); // roller shutter
+  for (let y = 0.3; y < 2.6; y += 0.3) m.vbox(gx - 0.02, 7.6, 0.03, 2.4, 0.03, "#b9b9b3", y);
+  m.vbox(BX0 - 0.12, 12.6, 0.05, 1, 0.9, "#8d9499", 6.3); // "26 bis" plate
+}
+// east gable
+for (const z of [1, 6, 11]) win("e", z, 4.9);
+win("e", 1, 1.75); win("e", 11, 1.75);
+door("e", 6);
+// entrance canopy on the south side
+m.rect(-11, -5, -5, BZ0, 0.22, C.canopy, "roof", 2.9);
+m.box(-10.8, -4.8, 0.22, 0.22, 2.9, C.canopy, "pillar");
+m.box(-5.2, -4.8, 0.22, 0.22, 2.9, C.canopy, "pillar");
+// downpipes, roof skylights and units (out of reach)
+for (const x of [-28, -12, 6, 18]) { m.vbox(x + 2, BZ0 - 0.07, 0.12, 0.12, 5.9, "#8d9499"); m.vbox(x, BZ1 + 0.07, 0.12, 0.12, 5.9, "#8d9499"); }
+for (const [x, z] of [[-24, 4], [-19, 9], [-13, 5], [-7, 10], [-1, 4], [5, 9], [11, 5]]) m.vbox(x, z, 1.2, 1.2, 0.35, C.skylight, BH);
+m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roofUnit, BH); m.vbox(18, 4, 1.3, 1.3, 0.8, C.roofUnit, BH);
+// the small white utility hut by the gable
+m.rect(-40.2, 11.2, -37.6, 13.4, 2.3, C.hut, "block");
+m.vbox(-38.9, 12.3, 2.8, 2.4, 0.1, "#b9b9b3", 2.3);
+m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
 
 // ------------------------------------------------------------------ helpers
-/** A parked car (or van) as boxes: dark underbody, body, cabin. `nose` is the way it points (±1 on its axis). */
-const car = (cx: number, cz: number, alongX: boolean, color: string, nose = 1, van = false) => {
-  const L = van ? 5.2 : 4.3, W = van ? 2 : 1.8;
-  const b = (len: number, wid: number, h: number, col: string, y0: number, off = 0) =>
-    m.box(cx + (alongX ? off : 0), cz + (alongX ? 0 : off), alongX ? len : wid, alongX ? wid : len, h, col, "block", y0);
-  b(L - 0.5, W - 0.1, 0.3, C.black, 0);
-  if (van) {
-    b(L, W, 1.9, color, 0.3);
-    b(0.08, W - 0.3, 0.7, C.glassDark, 1.3, nose * (L / 2));
-  } else {
-    b(L, W, 0.6, color, 0.3);
-    b(L * 0.52, W - 0.2, 0.55, C.glassDark, 0.9, -nose * 0.3);
-  }
-};
 /** A tree: thin trunk to walk around, crown out of reach. */
 const tree = (x: number, z: number, s = 1) => {
   m.box(x, z, 0.4, 0.4, 3, C.trunk, "pillar");
-  m.box(x, z, 2.8 * s, 2.8 * s, 2.4 * s, C.leaves, "block", 3);
+  m.box(x, z, 3 * s, 3 * s, 2.2 * s, C.leaves, "block", 3);
+  m.vbox(x + 0.3 * s, z - 0.2 * s, 2 * s, 2 * s, 1 * s, C.leavesDark, 3 + 2.2 * s);
+  m.vbox(x - 0.5 * s, z + 0.4 * s, 1.9 * s, 1.9 * s, 0.7 * s, C.leaves, 2.4);
 };
-const shrub = (x: number, z: number) => m.box(x, z, 1.2, 1.2, 1, C.hedge, "block");
+const shrub = (x: number, z: number, s = 1) => {
+  m.box(x, z, 1.2 * s, 1.2 * s, 0.9 * s, C.hedge, "block");
+  m.vbox(x + 0.1, z - 0.05, 0.8 * s, 0.8 * s, 0.25, C.hedgeTop, 0.9 * s);
+};
+const bollard = (x: number, z: number) => m.box(x, z, 0.4, 0.4, 0.6, C.concrete, "block");
+const bin = (x: number, z: number, lid: string) => {
+  m.box(x, z, 0.7, 0.75, 1.05, C.binGrey, "block");
+  m.vbox(x, z, 0.76, 0.81, 0.08, lid, 1.05);
+};
+const lamp = (x: number, z: number, r: number) => {
+  m.prop("streetLight", x, z, { r, solid: false });
+  m.box(x, z, 0.3, 0.3, 4.5, "#000000", "prop");
+};
 
-// ------------------------------------------------------------------ south: planting strip, parking row, lane
-for (const x of [-19, -14.5, -10, 3, 7.5, 12]) shrub(x, -2);
-// 15 spaces at right angles to the building (x -24..13.5, z -8..-3); the two in front of the door stay free
-const slot = (k: number) => -22.75 + 2.5 * k;
-for (let k = 0; k <= 15; k++) m.deco({ t: "paint", x: -24 + 2.5 * k, z: -5.5, w: 0.12, d: 5, color: C.white });
-car(slot(0), -5.5, false, C.carGrey, 1);
-car(slot(1), -5.4, false, C.carRed, -1);
-car(slot(4), -5.6, false, C.carBlack, 1);
-car(slot(5), -5.5, false, C.carWhite, 1);
-car(slot(10), -5.6, false, C.carWhite, 1, true); // van
-car(slot(12), -5.4, false, C.carBlue, -1);
-car(slot(13), -5.5, false, C.carSand, 1);
-m.deco({ t: "hazard", x: -4, z: -5.5, w: 4.6, d: 4.6 });
-// along the south hedge: a delivery van, bins, a tree island by the gate
-car(9, -15, true, C.carGrey, -1, true);
-m.prop("dumpster", -12, -15.4);
-m.prop("dumpster", -9.2, -15.4);
-tree(-30, -14.5);
-m.rect(-32, -16.2, -28, -13, 0.25, C.hedge, "block"); // raised bed
-m.prop("roadBarrier", -18, -12.6, { r: 0.08 });
-m.prop("cone", -20.4, -12.4); m.prop("cone", 20.5, -10.8); m.prop("cone", 3.2, -13.4);
-for (const x of [-18, 18]) {
-  m.prop("streetLight", x, -15.9, { r: Math.PI, solid: false });
-  m.box(x, -15.9, 0.3, 0.3, 4.5, "#000000", "prop");
+// ------------------------------------------------------------------ south: pavement, lawn band, 24 angled spaces, lane
+// lawn band z -9..-5 with a kerb on the car park side; paved crossings in front of both doors
+m.vbox(-7, -9.08, 62, 0.16, 0.13, C.curb);
+for (const x of [-33, -27, -17, 1, 6, 17]) shrub(x, -7);
+shrub(-21.5, -6.4, 0.8); shrub(-1.5, -7.5, 0.8);
+tree(-30, -6.8, 0.9); tree(14.5, -7); tree(21.5, -6.2, 1.1);
+lamp(-24, -8.2, 0); lamp(3.5, -8.2, 0);
+// picnic table on the east lawn
+m.box(18, -7.2, 1.8, 0.8, 0.08, C.wood, "block", 0.68);
+m.box(18, -6.5, 1.8, 0.3, 0.42, C.wood, "block"); m.box(18, -7.9, 1.8, 0.3, 0.42, C.wood, "block");
+m.vbox(17.3, -7.2, 0.1, 1.5, 0.68, C.wood); m.vbox(18.7, -7.2, 0.1, 1.5, 0.68, C.wood);
+// the row: 24 spaces 2.6 m wide (x -39..23.4, z -15..-9), lines 15° off the building's perpendicular
+const S_ANG = 0.267, S_PITCH = 2.6, S_X0 = -39;
+for (let k = 0; k <= 24; k++) m.deco({ t: "paint", x: S_X0 + k * S_PITCH, z: -12, w: 0.12, d: 6.2, r: S_ANG, color: C.white });
+const sx = (k: number) => S_X0 + (k + 0.5) * S_PITCH;
+const S_IN = S_ANG - Math.PI / 2, S_OUT = S_ANG + Math.PI / 2; // nose to the building / to the lane
+car(m, sx(0), -12, S_IN, C.carSilver);
+car(m, sx(1), -12.1, S_OUT, C.carBlack);
+car(m, sx(2), -11.9, S_IN, C.carGrey);
+car(m, sx(5), -12, S_IN, C.carRed);
+car(m, sx(8), -12.1, S_OUT, C.carBlue);
+gallardo(m, sx(10), -12, S_IN); // provisional spots, by the entrance
+diavel(m, sx(11) - 0.3, -12.4, S_IN);
+van(m, sx(14), -12.2, S_IN, C.carWhite);
+car(m, sx(17), -11.9, S_IN, C.carSand);
+car(m, sx(20), -12, S_OUT, C.carBlack);
+car(m, sx(21), -12.1, S_IN, C.carSilver);
+m.deco({ t: "paint", x: sx(12), z: -12, w: 2.2, d: 5.6, r: S_ANG, color: "#3f6fb0" }); // disabled space by the door
+// lane: repaired asphalt patches (as on the satellite view), arrows, drains
+m.deco({ t: "paint", x: 1, z: -17.5, w: 7.5, d: 3.6, r: 0.04, color: "#4c4f54" });
+m.deco({ t: "paint", x: -36.5, z: -17.8, w: 3.4, d: 2.6, r: 0.06, color: "#4c4f54" });
+for (const x of [-22, 14]) {
+  m.deco({ t: "paint", x, z: -18, w: 2.4, d: 0.16, color: C.white });
+  m.deco({ t: "paint", x: x - 1.1, z: -17.7, w: 0.9, d: 0.16, r: -0.7, color: C.white });
+  m.deco({ t: "paint", x: x - 1.1, z: -18.3, w: 0.9, d: 0.16, r: 0.7, color: C.white });
 }
-for (let x = -22; x <= 22; x += 4) m.deco({ t: "paint", x, z: -11, w: 1.8, d: 0.12, color: C.white });
-m.deco({ t: "manhole", x: -3, z: -10.2 });
-m.deco({ t: "oil", x: 5.6, z: -6.2, s: 0.6 });
-m.deco({ t: "oil", x: -16.5, z: -5, s: 0.5 });
+m.deco({ t: "manhole", x: -9, z: -17 });
+m.deco({ t: "grate", x: 20, z: -15.6 });
+m.deco({ t: "grate", x: -28, z: -15.6 });
+m.deco({ t: "oil", x: sx(6), z: -12.5, s: 0.6 });
+m.deco({ t: "oil", x: sx(18), z: -11.6, s: 0.5 });
+for (const x of [-26, -6, 12, 30]) shrub(x, -20.9, 0.9); // shrubs at the foot of the south hedge
 
-// ------------------------------------------------------------------ east: lawn, two parking rows
-tree(21, -4.5); tree(17, -6.5, 0.85);
-shrub(22.5, -8);
-// row against the east boundary (x 32..37, z -12..13) and row by the building (x 20.5..25.5, z 0..12.5)
-for (let k = 0; k <= 10; k++) m.deco({ t: "paint", x: 34.5, z: -12 + 2.5 * k, w: 5, d: 0.12, color: C.white });
-for (let k = 0; k <= 5; k++) m.deco({ t: "paint", x: 23, z: 2.5 * k, w: 5, d: 0.12, color: C.white });
-const eslot = (k: number) => -10.75 + 2.5 * k;
-car(34.6, eslot(0), true, C.carGreen, 1);
-car(34.5, eslot(2), true, C.carGrey, -1);
-car(34.6, eslot(3), true, C.carBlue, 1);
-car(34.5, eslot(6), true, C.carBlack, 1);
-car(34.6, eslot(8), true, C.carRed, -1);
-car(23, 3.75, true, C.carWhite, -1);
-car(23.1, 8.75, true, C.carSand, 1);
-tree(21, 14.6);
-m.prop("streetLight", 30, 16.1, { solid: false });
-m.box(30, 16.1, 0.3, 0.3, 4.5, "#000000", "prop");
-m.prop("cone", 26.2, -1);
-m.deco({ t: "oil", x: 33.8, z: 1.6, s: 0.6 });
-m.deco({ t: "grate", x: 28.5, z: 5 });
-m.deco({ t: "manhole", x: 28.5, z: -9 });
+// ------------------------------------------------------------------ east: 11 angled spaces by the building, lane, 14 spaces along the hedge
+const B_ANG = 0.235, E_PITCH = 2.6;
+for (let k = 0; k <= 11; k++) m.deco({ t: "paint", x: 28, z: 20.6 - k * E_PITCH, w: 6.15, d: 0.12, r: B_ANG, color: C.white });
+for (let k = 0; k <= 14; k++) m.deco({ t: "paint", x: 42, z: 21 - k * E_PITCH, w: 6, d: 0.12, color: C.white });
+const bz = (k: number) => 20.6 - (k + 0.5) * E_PITCH, az = (k: number) => 21 - (k + 0.5) * E_PITCH;
+car(m, 28, bz(0), B_ANG + Math.PI, C.carWhite);
+car(m, 28.1, bz(3), B_ANG + Math.PI, C.carBlack);
+car(m, 27.9, bz(7), B_ANG, C.carGreen);
+car(m, 42.2, az(4), 0, C.carBlue);
+car(m, 42.1, az(9), 0, C.carBlack);
+car(m, 42.3, az(10), Math.PI, C.carSilver);
+car(m, 42.2, az(12), 0, C.carRed);
+m.vbox(25.08, 6.3, 0.16, 28.6, 0.13, C.curb);
+tree(24.2, 18.6, 0.9);
+lamp(45.1, 3, Math.PI / 2);
+m.prop("cone", 33, -11.5);
+m.deco({ t: "oil", x: 41.5, z: az(6), s: 0.6 });
+m.deco({ t: "grate", x: 35, z: 8 });
+m.deco({ t: "manhole", x: 35, z: -6 });
 
 // ------------------------------------------------------------------ north: service alley
-car(-12, 15.1, true, C.carBlue, -1);
-m.prop("dumpster", 5, 15.5);
-m.prop("pallet", -2, 12.4, { r: 0.2, solid: false });
-m.prop("cartonStack", -2, 12.4, { y: 0.12 });
-m.prop("cartons", -0.8, 12.1, { r: 0.5 });
-m.prop("gasTank", 12.6, 11.7);
-m.prop("pallet", -20, 15.4, { solid: false });
-m.prop("palletBroken", -18.4, 15.5, { r: 0.7, solid: false });
-m.prop("barrel", 18.3, 15.6); m.prop("barrel", 19.2, 15.7);
-for (const x of [-17, -5, 9]) m.deco({ t: "ac", x, y: 2.9, z: 11, nx: 0, nz: 1 });
-m.deco({ t: "oil", x: -8, z: 13.6, s: 0.5 });
-m.deco({ t: "grate", x: 2, z: 13.6 });
+m.prop("dumpster", 9, 20.6);
+m.prop("dumpster", 12, 20.6);
+m.prop("pallet", -4, 16, { r: 0.2, solid: false });
+m.prop("cartonStack", -4, 16, { y: 0.12 });
+m.prop("cartons", -2.8, 15.7, { r: 0.5 });
+m.prop("gasTank", 15.5, 15.7);
+m.prop("pallet", -26, 20.6, { solid: false });
+m.prop("palletBroken", -24.3, 20.7, { r: 0.7, solid: false });
+m.prop("barrel", -14, 20.8); m.prop("barrel", -13.1, 20.9);
+car(m, -30, 19.9, Math.PI, C.carGrey);
+for (const x of [-24, -6, 10]) m.deco({ t: "ac", x, y: 2.7, z: BZ1, nx: 0, nz: 1 });
+lamp(-10, 21.4, 0);
+m.deco({ t: "oil", x: -8, z: 18, s: 0.5 });
+m.deco({ t: "grate", x: 2, z: 18 });
+m.deco({ t: "manhole", x: 20, z: 18.4 });
 
-// ------------------------------------------------------------------ west: driveway, bike shelter, totem
-m.rect(-35.6, 2, -33, 8, 0.15, C.canopy, "roof", 2.3);
-for (const z of [2.15, 7.85]) for (const x of [-35.45, -33.15]) m.box(x, z, 0.15, 0.15, 2.3, C.canopy, "pillar");
-m.rect(-35.9, 2, -35.8, 8, 1.4, C.fence, "block");
-m.box(-33, -8, 0.35, 1.5, 2.4, C.totem, "block"); // company totem by the gate
-tree(-33.5, 13.4, 0.9);
-shrub(-34.5, -4);
-m.prop("cone", -29.6, 9.2);
-m.deco({ t: "paint", x: -31, z: -11.5, w: 0.3, d: 3, color: C.white }); // stop line at the gate
-m.deco({ t: "manhole", x: -31, z: 3 });
+// ------------------------------------------------------------------ west: driveway along the street
+// "26 bis" totem, wheelie bins, concrete bollards at both ways out, a big tree
+m.box(-44.6, -11, 0.3, 1.3, 3, C.totem, "block");
+m.vbox(-44.6, -11, 0.34, 1.34, 0.7, C.white, 2.2);
+bin(-44.4, -8.6, C.binGrey); bin(-44.4, -7.7, C.binBlue); bin(-44.4, -6.8, C.binBlack);
+for (const z of [-21, -15, 15, 21]) bollard(-44.2, z);
+tree(-43.6, -3.2, 1.2);
+shrub(-44.4, 4); shrub(-44.3, 9.5, 0.9);
+m.prop("cone", -41, 14.6);
+m.deco({ t: "paint", x: -42.5, z: -14.9, w: 5, d: 0.3, color: C.white }); // give-way lines
+m.deco({ t: "paint", x: -42.5, z: 14.9, w: 5, d: 0.3, color: C.white });
+m.deco({ t: "manhole", x: -41, z: 3 });
 
 // ------------------------------------------------------------------ night lamps
 const L = (x: number, y: number, z: number, nx: number, nz: number, pool?: number): LampDef => ({ x, y, z, nx, nz, pool });
 const lamps: LampDef[] = [
-  // building
-  L(-16, 3.5, -1, 0, -1), L(-4, 3.6, -1, 0, -1, 7), L(8, 3.5, -1, 0, -1),
-  L(-14, 3.5, 11, 0, 1, 6), L(2, 3.5, 11, 0, 1, 6), L(16.3, 3, 11.6, 0, 1, 6),
-  L(-27, 3.5, 5, -1, 0, 7), L(19, 3.5, 5, 1, 0, 7),
-  // boundary
-  L(-25, 5, -HZ, 0, 1), L(0, 5, -HZ, 0, 1), L(25, 5, -HZ, 0, 1),
-  L(HX, 5, -8, -1, 0), L(HX, 5, 8, -1, 0), L(-28, 5, HZ, 0, -1), L(28, 5, HZ, 0, -1), L(-HX, 5, -13, 1, 0),
+  L(-30, 3.6, BZ0, 0, -1), L(-18, 3.6, BZ0, 0, -1), L(-8, 3.6, BZ0, 0, -1, 7), L(2, 3.6, BZ0, 0, -1), L(16, 3.6, BZ0, 0, -1),
+  L(-28, 3.6, BZ1, 0, 1, 6), L(-10, 3.6, BZ1, 0, 1, 6), L(8, 3.6, BZ1, 0, 1, 6), L(20, 3.6, BZ1, 0, 1, 6),
+  L(BX0 - 0.2, 3.6, 2, -1, 0, 7), L(BX0 - 0.2, 3.6, 10, -1, 0, 7), L(BX1, 3.6, 2, 1, 0, 7), L(BX1, 3.6, 10, 1, 0, 7),
 ];
 
 export const NANTES: MapDef = {
@@ -187,18 +267,20 @@ export const NANTES: MapDef = {
   boxes: m.boxes,
   spawns: [
     // south lane
-    spawn(-30, 0, -11), spawn(-16, 0, -10.5), spawn(-4, 0, -6), spawn(8, 0, -11), spawn(19, 0, -12.5),
+    spawn(-30, 0, -18), spawn(-10, 0, -18.5), spawn(8, 0, -18), spawn(30, 0, -18),
     // east car park
-    spawn(28.5, 0, -13.5), spawn(28.5, 0, 0), spawn(28.5, 0, 10), spawn(24, 0, 15),
+    spawn(35, 0, -12), spawn(35, 0, 4), spawn(35, 0, 17), spawn(30, 0, -12),
     // north alley
-    spawn(-20, 0, 13.5), spawn(-5, 0, 14), spawn(10, 0, 14),
+    spawn(-22, 0, 18.3), spawn(-8, 0, 17.6), spawn(6, 0, 18.3), spawn(20, 0, 18.3),
     // west driveway
-    spawn(-31, 0, 0), spawn(-31.5, 0, 10.5), spawn(-31, 0, -5.5), spawn(-34.3, 0, 5),
+    spawn(-41.5, 0, -8), spawn(-41.5, 0, 5), spawn(-43, 0, 12.5),
+    // pavement in front of the building
+    spawn(-20, 0, -4, Math.PI), spawn(5, 0, -4, Math.PI), spawn(-8, 0, -6.5, Math.PI),
   ],
   closeSpawns: [
-    spawn(-4, 0, -5.5, Math.PI), spawn(-2.5, 0, -9, Math.PI), spawn(-6, 0, -10, Math.PI), spawn(0, 0, -11, -Math.PI / 2),
-    spawn(-9, 0, -11, Math.PI / 2), spawn(3, 0, -12, -Math.PI / 2), spawn(-4, 0, -13, 0), spawn(-13, 0, -10.5, Math.PI / 2),
-    spawn(6, 0, -10, -Math.PI / 2), spawn(-7, 0, -13, 0), spawn(-1.5, 0, -7, Math.PI), spawn(-15, 0, -12.5, Math.PI / 2),
+    spawn(-8, 0, -4.2, Math.PI), spawn(-6.5, 0, -6.8, Math.PI), spawn(-9.5, 0, -7, Math.PI), spawn(-3, 0, -4.2, Math.PI),
+    spawn(-13, 0, -4.2, Math.PI), spawn(-8, 0, -17.5, 0), spawn(-4, 0, -18.5, 0), spawn(-12, 0, -18.5, 0),
+    spawn(-0.5, 0, -19.5, -Math.PI / 2), spawn(-16, 0, -17.5, Math.PI / 2), spawn(5.5, 0, -19.5, -Math.PI / 2), spawn(-14.5, 0, -6.5, Math.PI / 2),
   ],
   halfX: HX,
   halfZ: HZ,
@@ -206,23 +288,21 @@ export const NANTES: MapDef = {
     tile: 2, // tile centres on even coordinates: zones below change on odd ones
     grout: "#4d4f53",
     color: (x, z, odd) => {
-      const lawn = odd ? "#6f9c50" : "#78a658", paved = odd ? "#a9a79e" : "#b1afa6";
-      if (z > -3 && z < -1 && x > -23 && x < 13) return x > -7 && x < -1 ? paved : lawn; // planting strip, entrance
-      if (z > -3 && z < -1 && x < -23 && x > -29) return paved;
-      if (x > 13 && x < 25 && z > -9 && z < -1) return lawn; // east lawn
-      if (x > 19 && x < 25 && z > 13 && z < 17) return lawn;
-      if (x < -35 && z > -9) return lawn; // along the street hedge
-      if (z > 15 && x < 21) return lawn; // foot of the north hedge
-      if (z > 11 && z < 13 && x > -27 && x < 19) return paved; // pavement behind the building
-      if (x > -29 && x < -27 && z > -3 && z < 13) return paved;
-      if (z > -9 && z < -3 && x > -25 && x < 13) return odd ? "#5b5e63" : "#606368"; // parking spaces
-      if (x > 31 && z > -13 && z < 13) return odd ? "#5b5e63" : "#606368";
+      const lawn = odd ? "#6f9c50" : "#78a658", paved = odd ? "#a9a79e" : "#b1afa6", space = odd ? "#5b5e63" : "#606368";
+      if (z > 21 || z < -21 || x > 45 || x < -45) return lawn; // foot of the hedges
+      if (z > -9 && z < -5 && x > -37 && x < 25) return (x > -11 && x < -5) || (x > 11 && x < 13) ? paved : lawn; // lawn band, crossings
+      if (z > -5 && z < -3 && x > -39 && x < 25) return paved; // pavement along the south facade
+      if (x > 23 && x < 25 && z > -5 && z < 21) return paved; // east pavement
+      if (x > -39 && x < -37 && z > -5 && z < 15) return paved; // gable apron
+      if (z > -15 && z < -9 && x > -39 && x < 23) return space;
+      if (x > 25 && x < 31 && z > -9 && z < 21) return space;
+      if (x > 39 && x < 45 && z > -15 && z < 21) return space;
       return odd ? "#63666b" : "#696c71"; // asphalt
     },
   },
-  scenery: "hills",
+  scenery: "bizpark",
   land: "#8f9a84",
   lamps,
   decor: m.decor,
-  podium: { x: -4, y: 0, z: -7, yaw: Math.PI },
+  podium: { x: -5, y: 0, z: -9, yaw: -Math.PI / 2 },
 };

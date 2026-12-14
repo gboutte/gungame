@@ -149,6 +149,9 @@ function dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
         parts.push(m);
         break;
       }
+      case "box":
+        add(d.x, d.y, d.z, d.w, d.h, d.d, d.color, d.r ?? 0, d.rz ?? 0);
+        break;
       case "paint":
         add(d.x, (d.y ?? 0) + 0.005, d.z, d.w, 0.008, d.d, d.color ?? "#e8e4d8", d.r ?? 0);
         break;
