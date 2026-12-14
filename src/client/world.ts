@@ -423,7 +423,7 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   boxAt(sx - 6.4, -0.2, 0, 3.4, 0.2, 500, PAVE, 0.02);
   for (let z = -120; z <= 120; z += 7) boxAt(sx, -0.05, z, 0.16, 0.012, 3, "#e8e4d8", 0);
   boxAt(-hx - 2, -0.19, -13.4, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the way in, behind the container
-  for (let z = -8; z < 20; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
+  for (let z = -8; z < 23; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
     boxAt(-hx - 0.5, 0, z, 0.16, 0.9, 0.16, "#8a6a4a", 0.04);
     boxAt(-hx - 0.5, 0.62, z + 1.6, 0.08, 0.12, 3.2, "#8a6a4a", 0.04);
   }
@@ -460,14 +460,14 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
 
   // north: the neighbour's yard, a pale shed with a lower grey wing, a small rusty-roofed building
   boxAt(4, -0.22, hz + 6.5, hx * 2 + 30, 0.2, 13, ASPHALT, 0.02);
-  // the sheds stand close to the plot: 9 m behind its north hedge (z 23), inside the map rectangle
-  shed(-6, 47, 46, 30, 8.5, "#d3d3ce", "#bfc2c2", "s");
-  shed(-34, 43, 9, 22, 4.6, "#8f959b", "#767c82", "s");
-  shed(36, 46, 22, 9, 5, "#d5d2c8", "#a5523d", "s");
-  for (const x of [-40, -36.5, -33]) parked(x, 28, false);
+  // the sheds stand close to the plot: 9 m behind its north hedge (z 26), inside the map rectangle
+  shed(-6, 50, 46, 30, 8.5, "#d3d3ce", "#bfc2c2", "s");
+  shed(-34, 46, 9, 22, 4.6, "#8f959b", "#767c82", "s");
+  shed(36, 49, 22, 9, 5, "#d5d2c8", "#a5523d", "s");
+  for (const x of [-40, -36.5, -33]) parked(x, 31, false);
   // company open day in the yard east of the pale shed: marquees, barbecues with sausages, tables, bunting
   {
-    const Z = 31; // just behind the north hedge of the plot (z 23)
+    const Z = 34; // just behind the north hedge of the plot (z 23)
     const marquee = (x: number, z: number, w: number, d: number, top: string) => {
       for (const dx of [-1, 1]) for (const dz of [-1, 1]) boxAt(x + dx * (w / 2 - 0.1), -0.2, z + dz * (d / 2 - 0.1), 0.12, 2.7, 0.12, "#c9ccd0", 0.02);
       boxAt(x, 2.5, z, w + 0.2, 0.35, d + 0.2, top, 0.02);
