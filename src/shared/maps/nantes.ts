@@ -211,6 +211,26 @@ lamp(-12, -7.4, 0); lamp(3.5, -8.6, 0);
 m.box(18, -7.2, 1.8, 0.8, 0.08, C.wood, "block", 0.68);
 m.box(18, -6.5, 1.8, 0.3, 0.42, C.wood, "block"); m.box(18, -7.9, 1.8, 0.3, 0.42, C.wood, "block");
 m.vbox(17.3, -7.2, 0.1, 1.5, 0.68, C.wood); m.vbox(18.7, -7.2, 0.1, 1.5, 0.68, C.wood);
+// a dog mess on the lawn, between the picnic table and the trees (visual only)
+{
+  const X = 20.3, Z = -9.1, BROWN = "#6b4423", DARKER = "#5a381c";
+  m.vbox(X, Z, 0.34, 0.3, 0.1, BROWN);
+  m.deco({ t: "box", x: X + 0.02, y: 0.15, z: Z - 0.01, w: 0.25, h: 0.1, d: 0.23, color: DARKER, r: 0.5 });
+  m.deco({ t: "box", x: X, y: 0.24, z: Z + 0.01, w: 0.16, h: 0.09, d: 0.15, color: BROWN, r: 1 });
+  m.deco({ t: "box", x: X + 0.01, y: 0.32, z: Z, w: 0.08, h: 0.08, d: 0.08, color: DARKER, r: 0.3 });
+}
+// block of letter boxes at the south-west corner of the building, facing the car park
+{
+  const X = -38.6, Z = -3.7, W = 1.8, GREY = "#8d9499", DOOR = "#b9bdc0";
+  m.box(X, Z, W, 0.4, 1.1, GREY, "block", 0.5);
+  for (const dx of [-0.8, 0.8]) m.vbox(X + dx, Z, 0.08, 0.3, 0.5, "#4a4e54");
+  m.vbox(X, Z, W + 0.1, 0.5, 0.05, "#4a4e54", 1.6); // little roof
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
+    const x = X - 0.66 + i * 0.44, y = 0.56 + j * 0.34;
+    m.vbox(x, Z - 0.21, 0.4, 0.02, 0.3, DOOR, y);
+    m.vbox(x, Z - 0.225, 0.26, 0.02, 0.03, "#2a2d31", y + 0.21); // slot
+  }
+}
 // the row: 24 spaces 2.6 m wide, square to the row (not to the building)
 const S_PITCH = 2.6;
 for (let k = 0; k <= 24; k++) {
