@@ -66,6 +66,12 @@ par `main.ts`, pas par `Game`. Les effets forts appellent `Sfx.onLoud`, qui bais
 Changer de morceau : fichier Ogg/Opus à -20 LUFS dans `assets/music`, durée en mesures entières (`LOOP_S`
 = une mesure), licence CC0 notée dans `assets/CREDITS.md`.
 
+**Sons d'armes** : `gunsounds.ts` (chunk à part, chargé au premier geste) décode les fichiers de
+`assets/sounds/weapons/`, un par son, aux noms fixes décrits dans le `README.md` de ce dossier (remplaçables
+sans code). Un son sans fichier lisible vient de `assets/sounds/guns.ogg` (jeu CC0 intégré), sinon de la
+synthèse de `Sfx`. Niveau par arme et couches mécaniques : `GUN_SPECS`. Une nouvelle arme = ses fichiers
+`<id>.ogg` + une entrée `GUN_SPECS`. Page d'écoute hors production : `sounds.html`.
+
 **Collision entre joueurs** : `shared/playerCollision.ts`. Chaque client écarte son propre joueur des
 autres juste après `stepMove` (`collidePlayers`), contre une position estimée des autres (`leadPosition`) ;
 le serveur ne refuse que l'entrée dans un joueur immobile (`entersPlayer` dans `handleInput`). Réglages

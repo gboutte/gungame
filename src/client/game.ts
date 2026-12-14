@@ -993,6 +993,7 @@ export class Game {
     const w = WEAPONS[this.weapon];
     this.ammo = w.magSize;
     this.reloadUntil = 0;
+    this.sfx.cancelReload();
     this.burstLeft = 0;
     this.lastSent = "";
   }
@@ -1006,7 +1007,7 @@ export class Game {
     this.burstLeft = 0;
     this.room.send("reload");
     this.vm.startReload(w.reloadMs);
-    this.sfx.reload();
+    this.sfx.reload(w.reloadMs, w.id);
   }
 
   private viewDir(pitch: number, yaw: number): Vector3 {
@@ -1051,6 +1052,7 @@ export class Game {
       const end = new Vector3(eye.x + dx * dist, eye.y + dy * dist, eye.z + dz * dist);
       if (!w.melee) this.fx.tracer(muzzle, end);
       if (blood || wall && wall.dist <= dist + 1e-3) this.fx.impact(end, blood ? null : wall!.normal, blood, blood ? new Vector3(dx, dy, dz) : undefined);
+      if (blood && w.melee) this.sfx.knifeHit();
     }
 
     if (!w.melee) {
@@ -1194,7 +1196,7 @@ export class Game {
         const hit = rayPlayer(eye.x, eye.y, eye.z, rx, ry, rz, p.x, p.y, p.z, best, !!this.state.players.get(a.id)?.crouch);
         if (hit) best = hit.dist;
       }
-      if (best < reach) { this.fx.impact(new Vector3(eye.x + rx * best, eye.y + ry * best, eye.z + rz * best), null, true, new Vector3(rx, ry, rz)); break; }
+      if (best < reach) { this.fx.impact(new Vector3(eye.x + rx * best, eye.y + ry * best, eye.z + rz * best), null, true, new Vector3(rx, ry, rz)); this.sfx.knifeHit(); break; }
     }
   }
 
@@ -1294,7 +1296,7 @@ export class Game {
     const dx = m.o[0] - this.body.x, dz = m.o[2] - this.body.z;
     const dist = Math.hypot(dx, dz);
     const rel = Math.atan2(dx, dz) - this.yaw;
-    this.sfx.shot(w, 1 / (1 + dist * 0.06), Math.sin(rel) * 0.8);
+    this.sfx.shot(w, 1 / (1 + dist * 0.06), Math.sin(rel) * 0.8, dist, m.id);
   }
 
   // ---------------------------------------------------------------- frame
@@ -1323,6 +1325,7 @@ export class Game {
       const w = WEAPONS[this.weapon];
       this.ammo = w.magSize;
       this.reloadUntil = 0;
+      this.sfx.cancelReload();
       this.burstLeft = 0;
       this.nextFireAt = now + 250;
     }
