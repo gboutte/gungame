@@ -158,7 +158,11 @@ for (const c of SOUTH_PORCHES) {
     m.vbox(x, F - 0.06, 3.1, 0.05, 0.07, C.frame, 4.55);
   }
   m.vbox(c, F - 0.03, 0.6, 0.06, 6.3, C.brick); // brick pier between the two halves
-  m.vbox(c, F - 0.07, 7.4, 0.08, 0.7, C.white, 2.95); // blank sign band
+  m.vbox(c, F - 0.07, 7.4, 0.08, 0.85, C.white, 2.88); // sign band
+  if (c === 10) { // the two companies of this entrance
+    m.deco({ t: "sign", img: "fichepaie", x: c - 2, y: 3.305, z: F - 0.12, w: 2.15, h: 0.78 });
+    m.deco({ t: "sign", img: "petanqueshop", x: c + 2, y: 3.305, z: F - 0.12, w: 2.6, h: 0.74 });
+  }
   m.vbox(c, F - 0.1, 0.3, 0.2, 0.22, "#3a3d42", 6.25); // floodlight
   // clipped hedges either side of the path, from the pavement to the car park
   for (const side of [-1, 1]) {

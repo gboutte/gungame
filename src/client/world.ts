@@ -5,6 +5,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
@@ -191,6 +192,29 @@ function* worldSteps(
   arena.receiveShadows = true;
   const scenery = yield* merge(decor, "scenery");
 
+  // Pictures on walls (company signs): one small textured quad each.
+  const signs: Mesh[] = [];
+  for (const d of map.decor) {
+    if (d.t !== "sign") continue;
+    const url = SIGN_URLS[d.img];
+    if (!url) continue;
+    const p = CreatePlane("sign", { width: d.w, height: d.h }, scene);
+    p.position.set(d.x, d.y, d.z);
+    p.rotation.y = d.r ?? 0;
+    const sm = new StandardMaterial("signMat", scene);
+    const tex = new Texture(url, scene);
+    tex.hasAlpha = true;
+    sm.diffuseTexture = tex;
+    sm.useAlphaFromDiffuseTexture = false;
+    sm.transparencyMode = 1; // alpha test
+    sm.specularColor = new Color3(0, 0, 0);
+    p.material = sm;
+    p.isPickable = false;
+    p.freezeWorldMatrix();
+    if (hidden) p.setEnabled(false);
+    signs.push(p);
+  }
+
   // What depends on the time of day apart from the land tint: the sky and the night lamps.
   let shown = !hidden;
   const lampColor = theme === "harbor" ? new Color3(1, 0.62, 0.3) : new Color3(1, 0.72, 0.38); // sodium orange on the docks, warm tungsten elsewhere
@@ -224,11 +248,12 @@ function* worldSteps(
   /** Frees the meshes, materials and textures of this world. Compiled shaders stay cached for the next one. */
   const dispose = () => {
     free(sky);
+    free(signs);
     arena.dispose();
     scenery.dispose();
     mat.dispose(false, true);
   };
-  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky]) m.setEnabled(on); };
+  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky, ...signs]) m.setEnabled(on); };
   return { arena, scenery, setEnabled, setAmbiance, dispose };
 }
 
@@ -349,6 +374,12 @@ function harborScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number
  * west, the neighbours' sheds as plain boxes where the satellite view shows them, woods to the east,
  * then more sheds and trees far away to close the horizon.
  */
+/** Wall pictures by name: `assets/signs/<name>.<ext>`. */
+const SIGN_URLS: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob("./assets/signs/*.{png,webp,jpg}", { eager: true, query: "?url&no-inline", import: "default" }) as Record<string, string>)
+    .map(([path, url]) => [path.slice(path.lastIndexOf("/") + 1, path.lastIndexOf(".")), url]),
+);
+
 function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number) {
   const hx = map.halfX, hz = map.halfZ;
   const boxAt = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, jit = 0.03, rotY = 0) => {

@@ -42,6 +42,8 @@ export type DecorDef =
   | { t: "paint" | "hazard"; x: number; z: number; w: number; d: number; y?: number; r?: number; color?: string }
   /** A plain box, visual only: (x, y, z) is its centre, `r` its yaw and `rz` its tilt (radians). */
   | { t: "box"; x: number; y: number; z: number; w: number; h: number; d: number; color: string; r?: number; rz?: number }
+  /** A picture on a wall (file `assets/signs/<img>.*`, skipped if absent): centre, size, yaw; faces -z at r = 0. */
+  | { t: "sign"; img: string; x: number; y: number; z: number; w: number; h: number; r?: number }
   | { t: "cable"; a: [number, number, number]; b: [number, number, number]; sag?: number; lanterns?: boolean }
   | { t: "flood" | "ac" | "rug"; x: number; y: number; z: number; nx: number; nz: number; color?: string; w?: number; h?: number }
   | { t: "antenna" | "vent" | "jar" | "palmTop" | "goods"; x: number; y: number; z: number; s?: number; color?: string };

@@ -116,6 +116,7 @@ function dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
   for (const d of map.decor) {
     switch (d.t) {
       case "prop": break;
+      case "sign": break; // textured, made by the world
       case "oil": {
         const s = d.s ?? 0.8, r = d.r ?? (d.x * 1.7 + d.z) % Math.PI, y = (d.y ?? 0) + 0.007;
         disc(d.x, y, d.z, s, "#24211e", 9, 1.5, r);
