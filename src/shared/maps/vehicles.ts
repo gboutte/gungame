@@ -35,13 +35,21 @@ function wheels(ax: number, half: number, dia: number, wid: number, hub = HUB): 
   return out;
 }
 
-/** An ordinary hatchback (4.3 x 1.8 x 1.45 m). */
-export function car(m: MapBuilder, x: number, z: number, r: number, color: string) {
+/** An ordinary hatchback (4.3 x 1.8 x 1.45 m). `hoodUp`: broken down, bonnet propped open over the engine. */
+export function car(m: MapBuilder, x: number, z: number, r: number, color: string, hoodUp = false) {
   const L = 4.3, W = 1.8;
+  const bonnet: Part[] = hoodUp
+    ? [
+      [1.37, 1.36, 0, 1.2, 0.08, W - 0.06, color, 0.8], // bonnet, hinged at the windscreen
+      [1.55, 0.92, 0, 1.1, 0.05, W - 0.3, DARK], // engine bay
+      [1.5, 0.99, 0.2, 0.5, 0.12, 0.6, "#4a4e54"], [1.75, 0.98, -0.45, 0.3, 0.1, 0.3, "#c9a24a"], // engine block, battery
+      [1.95, 1.22, -0.7, 0.04, 0.62, 0.04, HUB, 0.35], // prop rod
+    ]
+    : [[1.55, 0.93, 0, 1.2, 0.08, W - 0.06, color, -0.07]];
   place(m, x, z, r, [
+    ...bonnet,
     [0, 0.24, 0, L - 0.7, 0.16, W - 0.12, DARK],
     [0, 0.6, 0, L, 0.6, W, color],
-    [1.55, 0.93, 0, 1.2, 0.08, W - 0.06, color, -0.07], // bonnet
     [-0.3, 1.14, 0, 2.15, 0.48, W - 0.18, GLASS],
     [-0.3, 1.41, 0, 2, 0.07, W - 0.22, color],
     [0.78, 1.14, 0, 0.07, 0.5, W - 0.2, color, 0.5], // windscreen pillars line
@@ -52,6 +60,14 @@ export function car(m: MapBuilder, x: number, z: number, r: number, color: strin
     [0.55, 1, W / 2 + 0.07, 0.14, 0.1, 0.14, color], [0.55, 1, -W / 2 - 0.07, 0.14, 0.1, 0.14, color],
     ...wheels(1.35, W / 2 - 0.09, 0.64, 0.2),
   ], [[L, W, 0, 0.92], [2.15, W - 0.18, 0.92, 1.45, -0.3]]);
+}
+
+/** Warning triangle standing on the ground, facing along x. */
+export function warningTriangle(m: MapBuilder, x: number, z: number) {
+  const RED = "#d0342c";
+  m.deco({ t: "box", x, y: 0.04, z, w: 0.05, h: 0.05, d: 0.46, color: RED });
+  for (const side of [-1, 1]) m.deco({ t: "box", x, y: 0.23, z: z + side * 0.115, w: 0.46, h: 0.05, d: 0.05, color: RED, r: Math.PI / 2, rz: side * 1.05 });
+  m.deco({ t: "box", x: x + 0.12, y: 0.02, z, w: 0.3, h: 0.03, d: 0.04, color: "#3a3d42" });
 }
 
 /** A delivery van (5.2 x 2 x 2.2 m): tall enough to hide behind standing. */

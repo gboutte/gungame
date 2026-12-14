@@ -13,7 +13,7 @@
 //            is closed by a container
 // No walls: hedges all around, an invisible wall behind them, the neighbours drawn as scenery ("bizpark").
 import { MapBuilder, spawn, type MapDef, type LampDef } from "./builder";
-import { car, van, gallardo, diavel } from "./vehicles";
+import { car, van, gallardo, diavel, warningTriangle } from "./vehicles";
 
 const C = {
   asphalt: "#63666b",
@@ -278,10 +278,17 @@ gallardo(m, 28, bz(6), 0);
 diavel(m, 28.2, bz(5), 0);
 car(m, 27.9, bz(2), 0, C.carGreen);
 car(m, 42.2, az(4), 0, C.carBlue);
-car(m, 42.1, az(9), 0, C.carBlack);
+car(m, 42.1, 21 - 9 * E_PITCH, 0, C.carBlack); // badly parked: astride the line between spaces 7 and 8 from the south
 car(m, 42.3, az(10), Math.PI, C.carSilver);
 car(m, 42.2, az(12), 0, C.carRed);
 car(m, 42.1, az(15), Math.PI, C.carSand);
+// space 3 from the south: a broken-down car, bonnet up, warning triangle in the lane, oil underneath
+car(m, 42.2, az(13), 0, C.carGrey, true);
+warningTriangle(m, 37.6, az(13) + 0.3);
+m.deco({ t: "oil", x: 43.6, z: az(13) - 0.2, s: 0.8 });
+m.deco({ t: "oil", x: 41.2, z: az(13) + 0.5, s: 0.4 });
+m.prop("gasCan", 44.6, az(13) + 1.15, { r: 0.6 });
+m.prop("cone", 39.2, az(13) - 1.1);
 // small patch of grass between the last space and the gate
 m.rect(39, -22.7, 45.6, -20.8, 0.15, "#73a154", "block");
 m.vbox(42.3, -21.75, 6.76, 2.06, 0.13, C.curb);
