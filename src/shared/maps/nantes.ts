@@ -205,13 +205,13 @@ const SURF = 0.012; // markings sit on these surfaces
 // the lawn is a wedge: 2 m deep at the west corner, 11 m at the east end
 shrub(-27, -5.8, 0.7); shrub(-21.5, -6.4, 0.8); shrub(-17, -6.6);
 shrub(-1.5, -7.5, 0.8); shrub(1, -8.6); shrub(6, -7); shrub(10.5, -10.2); shrub(17, -11.4, 0.9);
-tree(8, -8.2, 0.9); tree(14.5, -9); tree(21.5, -7); tree(20.5, -11.8, 1.1);
+tree(22, -8.4, 1.1); // the only tree of the lawn, at its east end
 lamp(-12, -7.4, 0); lamp(3.5, -8.6, 0);
 // picnic table on the east lawn
 m.box(18, -7.2, 1.8, 0.8, 0.08, C.wood, "block", 0.68);
 m.box(18, -6.5, 1.8, 0.3, 0.42, C.wood, "block"); m.box(18, -7.9, 1.8, 0.3, 0.42, C.wood, "block");
 m.vbox(17.3, -7.2, 0.1, 1.5, 0.68, C.wood); m.vbox(18.7, -7.2, 0.1, 1.5, 0.68, C.wood);
-// a dog mess on the lawn, between the picnic table and the trees (visual only)
+// a dog mess on the lawn, between the picnic table and the tree (visual only)
 {
   const X = 20.3, Z = -9.1, BROWN = "#6b4423", DARKER = "#5a381c";
   m.vbox(X, Z, 0.34, 0.3, 0.1, BROWN);
@@ -339,7 +339,7 @@ m.box(-44.6, -7.6, 0.3, 1.3, 3, C.totem, "block");
 m.vbox(-44.6, -7.6, 0.34, 1.34, 0.7, C.white, 2.2);
 bin(-44.4, 0, C.binGrey); bin(-44.4, 0.9, C.binBlue); bin(-44.4, 1.8, C.binBlack);
 for (const z of [-16.2, -9.4]) bollard(-44.2, z);
-tree(-43.6, -3.2, 1.2);
+tree(-41.6, -7.4, 1.2); // by the first spaces, as seen from the street
 shrub(-44.4, 4); shrub(-44.3, 9.5, 0.9);
 m.prop("cone", -41, 14.6);
 m.deco({ t: "paint", x: -44.6, z: -12.9, y: SURF, w: 0.3, d: 5, color: C.white }); // give-way lines
@@ -369,7 +369,7 @@ export const NANTES: MapDef = {
     // north alley
     spawn(-22, 0, 18.3), spawn(-8, 0, 17.6), spawn(6, 0, 18.3), spawn(20, 0, 18.3),
     // west driveway
-    spawn(-41.5, 0, -8), spawn(-41.5, 0, 5), spawn(-43, 0, 12.5),
+    spawn(-41.5, 0, -2), spawn(-41.5, 0, 5), spawn(-43, 0, 12.5),
     // pavement in front of the building
     spawn(-20, 0, -4, Math.PI), spawn(5, 0, -4, Math.PI), spawn(-8, 0, -6.5, Math.PI),
   ],

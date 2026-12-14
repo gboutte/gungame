@@ -427,9 +427,9 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   shed(sx - 26, -72, 30, 30, 8, "#c9c6bd", "#8d9499", "e");
   for (const z of [-22, -19, -16, 4, 10]) parked(sx - 9.5, z, true);
 
-  // woods east and south-east, a few trees between the plots
+  // woods east and south-east (the plots themselves have very few trees)
   for (let i = 0; i < 46; i++) tree(hx + 42 + rand() * 80, -90 + rand() * 150, 1.3 + rand() * 0.9);
-  for (const [x, z] of [[hx + 6, -hz - 2], [hx + 12, -hz - 12], [-hx - 3, hz + 10], [20, hz + 14], [-hx - 3.4, -hz - 9], [hx + 9, 30]]) tree(x, z, 1.2 + rand() * 0.4);
+  for (const [x, z] of [[hx + 6, -hz - 2], [hx + 12, -hz - 12], [hx - 8, -hz - 1]]) tree(x, z, 1.2 + rand() * 0.4); // the clump south-east of the gate
   // far away: more sheds, then a belt of trees, so the horizon is never empty
   for (let i = 0; i < 26; i++) {
     const a = (i / 26) * Math.PI * 2 + rand() * 0.15;
