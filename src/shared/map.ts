@@ -4,12 +4,13 @@
 import { ARENA } from "./maps/arena";
 import { DOCKS } from "./maps/docks";
 import { DESERT } from "./maps/desert";
+import { NANTES } from "./maps/nantes";
 import type { MapBox, MapDef, SpawnPoint } from "./maps/builder";
 
 export type { BoxKind, MapBox, MapDef, SpawnPoint, LampDef, SceneryKind, DecorDef, PropName } from "./maps/builder";
 
 /** In the order shown to players. Ids are stored in saved settings: never rename one. */
-export const MAP_LIST: readonly MapDef[] = [ARENA, DOCKS, DESERT];
+export const MAP_LIST: readonly MapDef[] = [ARENA, DOCKS, DESERT, NANTES];
 export const MAP_IDS: readonly string[] = MAP_LIST.map((m) => m.id);
 export const DEFAULT_MAP_ID = ARENA.id;
 /** Value of the `map` setting that draws another map for each match (the one in play is `GameState.mapId`). */

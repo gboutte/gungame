@@ -151,7 +151,7 @@ await send({ action: "settings", value: { map: "random", weather: "clear", ladde
 await sleep(800);
 const SHOOT = `(() => { const r = window.__game.room, st = r.state, me = st.players.get(r.sessionId); let t; st.players.forEach((p) => { if (p.dummy && p.alive) t = p; });
   if (!me.alive || !t) return; const o = [me.x, me.y + 1.62, me.z]; r.send("shoot", { life: me.life, level: me.level, o, d: [[t.x - o[0], t.y + 1.64 - o[1], t.z - o[2]]], t: Date.now() }); })()`;
-const MAPS = { arena: "Arène", docks: "Quai 9", desert: "Soukara" };
+const MAPS = { arena: "Arène", docks: "Quai 9", desert: "Soukara", nantes: "Marché Commun" };
 const M = Number(process.env.M ?? 4);
 const roomId = await tab.ev(`window.__game.room.roomId`);
 let tab2, end1, spot = "";
