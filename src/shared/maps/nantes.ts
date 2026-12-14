@@ -233,18 +233,13 @@ car(m, ...slot(21, 0, 0.1), S_IN, C.carSilver);
   const [x, z] = slot(12);
   m.deco({ t: "paint", x, z, y: SURF, w: 2.2, d: 5.2, r: ROW_ANG, color: "#3f6fb0" }); // disabled space by the door
 }
-// lane: repaired asphalt patches (as on the satellite view), arrows, drains
+// lane: repaired asphalt patches (as on the satellite view), drains; no direction arrows, traffic goes both ways
 const mark = (u: number, v: number, w: number, d: number, color: string, r = 0) => {
   const [x, z] = P(u, v);
   m.deco({ t: "paint", x, z, y: SURF, w, d, r: ROW_ANG + r, color });
 };
 mark(40, 9.2, 7.5, 3.6, "#4c4f54", 0.03);
 mark(3, 9.6, 3.4, 2.6, "#4c4f54", 0.05);
-for (const u of [18, 54]) {
-  mark(u, 9.1, 2.4, 0.16, C.white);
-  mark(u - 1.1, 8.8, 0.9, 0.16, C.white, -0.7);
-  mark(u - 1.1, 9.4, 0.9, 0.16, C.white, 0.7);
-}
 {
   const at = (u: number, v: number) => { const [x, z] = P(u, v); return { x, z, y: SURF }; };
   m.deco({ t: "manhole", ...at(30, 8.6) });
@@ -256,9 +251,9 @@ for (const u of [18, 54]) {
 for (const u of [14, 34, 52, 70]) shrub(...P(u, LANE_END - 0.5), 0.9); // shrubs at the foot of the south hedge
 
 // ------------------------------------------------------------------ east: 12 spaces by the building between two islands, lane, 14 spaces along the hedge
-// The row by the building is parallel to its east face and longer than it: it starts just north of the
+// The row by the building is parallel to its east face and longer than it: it starts level with the
 // north facade and ends 14 m south of the south one, where the south lane passes.
-const E_PITCH = 2.6, B_Z0 = 14.6;
+const E_PITCH = 2.6, B_Z0 = 13.9;
 for (let k = 0; k <= 12; k++) m.deco({ t: "paint", x: 28, z: B_Z0 - k * E_PITCH, w: 6, d: 0.12, color: C.white });
 for (let k = 0; k <= 16; k++) m.deco({ t: "paint", x: 42, z: 21 - k * E_PITCH, w: 6, d: 0.12, color: C.white });
 /** Space n of the row by the building, counted from the south end (1..12). */
@@ -269,9 +264,10 @@ const island = (z0: number, z1: number) => {
   m.rect(25, z0, 31, z1, 0.15, "#73a154", "block");
   m.vbox(28, (z0 + z1) / 2, 6.16, Math.abs(z1 - z0) + 0.16, 0.13, C.curb);
 };
-island(14.8, 18.2); island(-20.3, -16.8);
-tree(27, 16.5, 0.9);
-tree(28.5, -18.6); shrub(26.2, -18, 0.8);
+// the north one is a thin strip level with the north facade: the alley keeps its width past it
+island(14.1, 15); island(-20.3, -17.5);
+tree(26.6, 14.55, 0.8);
+tree(28.5, -18.9); shrub(26.2, -18.6, 0.8);
 car(m, 28, bz(12), Math.PI, C.carWhite);
 car(m, 28.1, bz(9), Math.PI, C.carBlack);
 gallardo(m, 28, bz(6), 0);
