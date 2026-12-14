@@ -263,7 +263,7 @@ for (const side of [-1, 1]) {
   m.vbox(BX0 - 0.12, 15.6, 0.05, 1, 0.9, "#8d9499", 7.9); // "26 bis" plate
 }
 // east gable
-for (const z of [1, 6, 11, 15.5]) win("e", z, 6.1, 2.2, 1.5, z !== 11);
+for (const z of [1, 6, 11, 15.5]) win("e", z, 6.1, 2.2, 1.5, true);
 win("e", 1, 2.1, 2.2, 1.5, true); win("e", 11, 2.1, 2.2, 1.5, true); win("e", 15.5, 2.1, 2.2, 1.5, true);
 // the east door (end of the shop's corridor) is open: frame and one leaf swung out
 m.vbox(BX1 + 0.03, 6, 0.06, 2, 0.12, C.frame, 2.2);
@@ -465,10 +465,13 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   };
   // outer walls, windows open
   run(true, BZ0, BZ0 + T, UX0, BX1, C.brick, [W(2), [6.45, 9.55, 5.05, 7.25], [10.45, 13.55, 5.05, 7.25], W(18)], BZ0 + T + 0.01);
-  run(false, X1, BX1, BZ0 + T, BZ1 - T, C.brick, [W(1), W(6), W(15.5)], X1 - 0.01);
+  run(false, X1, BX1, BZ0 + T, BZ1 - T, C.brick, [W(1), W(6), W(11), W(15.5)], X1 - 0.01);
   run(true, BZ1 - T, BZ1, WING, BX1, C.brick, [W(18)], BZ1 - T - 0.01);
   m.vbox(UX0 + 0.01, (BZ0 + UZ0) / 2, 0.02, UZ0 - BZ0, UTOP - UP, IN, UP);
   m.vbox((SX + WING) / 2, NWZ - 0.01, WING - SX, 0.02, UTOP - UP, IN, UP); m.vbox(WING + 0.01, (NWZ + BZ1) / 2, 0.02, BZ1 - NWZ, UTOP - UP, IN, UP);
+  run(true, UZ0 - 0.2, UZ0, UX0, PX, IN, [D(-1.2, 2.3)]);                 // open-plan office | corridor
+  run(false, PX, PX + 0.2, BZ0 + T, UZ1 - 0.1, IN, [D(5.5, 7.9)]);        // corridor and open-plan office | hall, south office
+  m.vbox(SX - 0.01, (NWZ + UZ1) / 2, 0.02, UZ1 - NWZ, UTOP - UP, IN, UP);
   run(true, 1.9, 2.1, PX + 0.2, CX, IN, [D(10.6, 12.8), D(16.3, 17.7)]); // also the meeting room's door, at the end of the wing corridor
   //                 // south office | hall
   run(false, WING - 0.1, WING + 0.1, BZ0 + T, 1.9, IN, []);               // south office | meeting room
@@ -532,8 +535,8 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.deco({ t: "paint", x: 20.55, z: 7.25, w: 4.3, d: 3.7, y: UP + 0.004, color: "#cfcbbd" });
   // north open-plan office: six desks face to face, more desks along the east wall of its south part
   for (const x of [17.6, 19.7, 21.8]) { desk(x, 14.85, -1); desk(x, 15.7, 1); }
-  deskZ(22.3, 10.3, -1); deskZ(22.3, 12.3, -1);
-  plant(16.1, 17.2); m.box(19, 9.65, 0.9, 0.6, 1.3, "#8d9499", "block", UP);
+  desk(19.4, 9.85, 1); desk(21.6, 9.85, 1); // along the south wall: the east wall has two windows
+  plant(16.1, 17.2); m.box(22.3, 13.2, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
   lights([[16.9, 3.5], [16.9, 9.5], [19.5, -0.7], [20.8, 4.15], [20.8, 7.2], [18, 15.3], [21, 15.3], [20.8, 10.8]]);
 }
 
