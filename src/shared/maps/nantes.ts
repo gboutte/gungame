@@ -126,7 +126,7 @@ for (let x = BX0 + 1.5; x < BX1; x += 1.5) { // cladding ribs on the long sides
   m.vbox(x, BZ1 + 0.115, 0.08, 0.03, 1.56, C.cladDark, 7.5);
 }
 /** A window flush on a facade: (u, y) its centre along the wall, `face` the wall (s/n: u = x, w/e: u = z). */
-const win = (face: "s" | "n" | "w" | "e", u: number, y: number, w = 2.2, h = 1.5) => {
+const win = (face: "s" | "n" | "w" | "e", u: number, y: number, w = 2.2, h = 1.5, open = false) => {
   const alongX = face === "s" || face === "n";
   const at = face === "s" ? BZ0 : face === "n" ? BZ1 : face === "w" ? BX0 : BX1;
   const out = face === "s" || face === "w" ? -1 : 1;
@@ -135,10 +135,14 @@ const win = (face: "s" | "n" | "w" | "e", u: number, y: number, w = 2.2, h = 1.5
     if (alongX) m.vbox(u + du, o, pw, depth, ph, color, y - ph / 2 + dy);
     else m.vbox(o, u + du, depth, pw, ph, color, y - ph / 2 + dy);
   };
-  p(0, w + 0.2, h + 0.2, 0.06, C.frame);
-  p(0, w, h, 0.09, C.glass);
-  p(0, 0.07, h, 0.11, C.frame);
-  p(0, w, 0.06, 0.11, C.frame, 0.15);
+  if (open) { // no glazing: only the frame around the opening
+    for (const s of [-1, 1]) { p(s * (w / 2 + 0.05), 0.1, h + 0.2, 0.06, C.frame); p(0, w + 0.2, 0.1, 0.06, C.frame, s * (h / 2 + 0.05)); }
+  } else {
+    p(0, w + 0.2, h + 0.2, 0.06, C.frame);
+    p(0, w, h, 0.09, C.glass);
+    p(0, 0.07, h, 0.11, C.frame);
+    p(0, w, 0.06, 0.11, C.frame, 0.15);
+  }
   p(0, w + 0.3, 0.07, 0.16, C.render, -h / 2 - 0.13); // sill
 };
 /** A glazed door on a facade (same conventions as `win`). */
@@ -161,10 +165,10 @@ const door = (face: "s" | "n" | "w" | "e", u: number, w = 1.8, h = 2.3, color = 
 const SOUTH_DOORS = [-10, 2], SOUTH_PORCHES = [-18, 10], NORTH_DOORS = [-20, 4, 20];
 for (let x = -34; x <= 20; x += 4) {
   win("n", x, 6.1);
-  if (!NORTH_DOORS.includes(x) && x % 8 !== 2) win("n", x, 2.1);
+  if (!NORTH_DOORS.includes(x) && x % 8 !== 2) win("n", x, 2.1, 2.2, 1.5, x > SX);
   if (SOUTH_PORCHES.some((c) => Math.abs(x - c) <= 4)) continue;
   win("s", x, 6.1);
-  if (!SOUTH_DOORS.includes(x)) win("s", x, 2.1);
+  if (!SOUTH_DOORS.includes(x)) win("s", x, 2.1, 2.2, 1.5, x > SX);
 }
 for (const x of SOUTH_DOORS) door("s", x, 2.4, 2.5);
 for (const c of SOUTH_PORCHES) {
@@ -245,7 +249,7 @@ for (const side of [-1, 1]) {
 }
 // east gable
 for (const z of [1, 6, 11]) win("e", z, 6.1);
-win("e", 1, 2.1); win("e", 11, 2.1);
+win("e", 1, 2.1, 2.2, 1.5, true); win("e", 11, 2.1, 2.2, 1.5, true);
 // the east door (end of the shop's corridor) is open: frame and one leaf swung out
 m.vbox(BX1 + 0.03, 6, 0.06, 2, 0.12, C.frame, 2.2);
 for (const z of EAST_DOOR) m.vbox(BX1 + 0.03, z, 0.06, 0.1, 2.3, C.frame);
@@ -271,22 +275,28 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
     m.vbox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0), Math.abs(z1 - z0), h, color, y0);
   };
   const X1 = BX1 - T, Z0 = BZ0 + T, Z1 = BZ1 - T, XW = SX + T; // inner faces
-  // shell: brick outside, a light lining inside
-  wall(SX, BZ0, SHOP_DOOR[0], Z0, C.brick); wall(SHOP_DOOR[1], BZ0, BX1, Z0, C.brick);
-  wall(SHOP_DOOR[0], BZ0, SHOP_DOOR[1], Z0, C.brick, 2.3);
-  wall(X1, BZ0, BX1, EAST_DOOR[0], C.brick); wall(X1, EAST_DOOR[1], BX1, BZ1, C.brick);
-  wall(X1, EAST_DOOR[0], BX1, EAST_DOOR[1], C.brick, 2.2);
-  wall(SX, Z1, BACK_DOOR[0], BZ1, C.brick); wall(BACK_DOOR[1], Z1, BX1, BZ1, C.brick);
-  wall(BACK_DOOR[0], Z1, BACK_DOOR[1], BZ1, C.brick, 2.2);
+  // shell: brick outside, a light lining inside; doors and windows are real openings
+  type Hole = [number, number, number, number]; // from, to along the wall, bottom, top
+  /** An outer wall along x (`alongX`) or z, between a0 and a1, `f0..f1` its thickness, lined on the `inner` side. */
+  const shell = (alongX: boolean, f0: number, f1: number, a0: number, a1: number, inner: number, holes: Hole[]) => {
+    const piece = (p0: number, p1: number, y0: number, y1: number) => {
+      if (p1 - p0 < 0.01 || y1 - y0 < 0.01) return;
+      if (alongX) { wall(p0, f0, p1, f1, C.brick, y0, y1 - y0); m.vbox((p0 + p1) / 2, inner, p1 - p0, 0.02, y1 - y0, IN, y0); }
+      else { wall(f0, p0, f1, p1, C.brick, y0, y1 - y0); m.vbox(inner, (p0 + p1) / 2, 0.02, p1 - p0, y1 - y0, IN, y0); }
+    };
+    let at = a0;
+    for (const [h0, h1, y0, y1] of [...holes].sort((p, q) => p[0] - q[0])) {
+      piece(at, h0, 0, CEIL); piece(h0, h1, 0, y0); piece(h0, h1, y1, CEIL);
+      at = h1;
+    }
+    piece(at, a1, 0, CEIL);
+  };
+  const WY0 = 2.1 - 0.75, WY1 = 2.1 + 0.75; // the ground-floor windows
+  shell(true, BZ0, Z0, SX, BX1, Z0 + 0.01, [[SHOP_DOOR[0], SHOP_DOOR[1], 0, 2.3], [16.9, 19.1, WY0, WY1]]);
+  shell(false, X1, BX1, Z0, Z1, X1 - 0.01, [[EAST_DOOR[0], EAST_DOOR[1], 0, 2.2], [-0.1, 2.1, WY0, WY1], [9.9, 12.1, WY0, WY1]]);
+  shell(true, Z1, BZ1, SX, BX1, Z1 - 0.01, [[BACK_DOOR[0], BACK_DOOR[1], 0, 2.2], [12.9, 15.1, WY0, WY1]]);
   wall(SX, BZ0, XW, BZ1, C.brick);
-  m.vbox(XW + 0.01, 6, 0.02, 17.4, CEIL, IN); m.vbox((XW + BACK_DOOR[0]) / 2, Z1 - 0.01, BACK_DOOR[0] - XW, 0.02, CEIL, IN);
-  m.vbox((BACK_DOOR[1] + X1) / 2, Z1 - 0.01, X1 - BACK_DOOR[1], 0.02, CEIL, IN); m.vbox(20, Z1 - 0.01, 1.1, 0.02, CEIL - 2.2, IN, 2.2);
-  m.vbox(X1 - 0.01, (BZ0 + EAST_DOOR[0]) / 2, 0.02, EAST_DOOR[0] - BZ0 - T, CEIL, IN);
-  m.vbox(X1 - 0.01, (EAST_DOOR[1] + BZ1) / 2, 0.02, BZ1 - EAST_DOOR[1] - T, CEIL, IN);
-  m.vbox(X1 - 0.01, 6, 0.02, 1.8, CEIL - 2.2, IN, 2.2);
-  m.vbox((XW + SHOP_DOOR[0]) / 2, Z0 + 0.01, SHOP_DOOR[0] - XW, 0.02, CEIL, IN);
-  m.vbox((SHOP_DOOR[1] + X1) / 2, Z0 + 0.01, X1 - SHOP_DOOR[1], 0.02, CEIL, IN);
-  m.vbox(12, Z0 + 0.01, 3.2, 0.02, CEIL - 2.3, IN, 2.3);
+  m.vbox(XW + 0.01, 6, 0.02, 17.4, CEIL, IN);
   m.vbox(16.5, 6, 12.4, 17.4, 0.06, "#f1efe8", CEIL - 0.06); // ceiling
   // partitions
   const WZ = 7, OZ = 5, OX = 16; // warehouse wall, office north wall, office west wall
@@ -301,12 +311,6 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.deco({ t: "paint", x: 16.5, z: 10.9, w: 12.4, d: 7.6, y: 0.004, color: "#8e9093" });
   m.deco({ t: "paint", x: 19.4, z: 1.1, w: 6.6, d: 7.6, y: 0.008, color: "#5d6f86" });
   m.deco({ t: "paint", x: 12, z: -2, w: 2.2, d: 1.1, y: 0.012, color: "#3a3d42" }); // doormat
-  // inside faces of the windows
-  const pane = (x: number, z: number, alongX: boolean, w = 2.2) => {
-    m.vbox(x, z, alongX ? w + 0.2 : 0.04, alongX ? 0.04 : w + 0.2, 1.7, C.frame, 1.25);
-    m.vbox(x, z, alongX ? w : 0.06, alongX ? 0.06 : w, 1.5, "#bcd6e6", 1.35);
-  };
-  pane(18, Z0 + 0.03, true); pane(X1 - 0.03, 1, false); pane(X1 - 0.03, 11, false); pane(12, Z1 - 0.03, true);
   for (const [x, z] of [[13, 1], [13, 4.6], [19.5, 1], [13.5, 11], [19.5, 11], [19.5, 6]]) m.vbox(x, z, 1.2, 0.3, 0.05, "#fffdf2", CEIL - 0.12); // ceiling lights
 
   // --- reception: counter (east-west, in front of the warehouse door), display of boules, a bench
@@ -333,7 +337,7 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
       else m.vbox(x, z0 + 0.4, 0.6, 0.62, k > 2 ? 0.5 : 0.36, k % 2 ? "#b08a5a" : "#a07a4c", y);
     }
   };
-  rack(10.6, 13.8, 5.4); rack(16.2, 13.8, 2.8); rack(13.8, 10.4, 3.4); rack(13.8, 11.2, 3.4);
+  rack(10.6, 13.8, 2.1); rack(16.2, 13.8, 2.8); rack(13.8, 10.4, 3.4); rack(13.8, 11.2, 3.4);
   m.prop("pallet", 11.4, 9.6, { r: 0.1, solid: false }); m.prop("cartonStack", 11.4, 9.6, { y: 0.12 });
   m.prop("pallet", 21.8, 12.6, { r: 1.5, solid: false }); m.prop("cartons", 21.8, 12.6, { y: 0.12, r: 0.4 });
   m.prop("cartons", 15, 8.2, { r: 0.7 });
