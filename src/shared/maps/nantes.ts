@@ -86,14 +86,18 @@ c20(-46.1, -13.4, C.blue); // the way out to the street
 const BX0 = -37, BX1 = 23, BZ0 = -3, BZ1 = 15, BH = 7.6;
 const SX = 10, CEIL = 3; // west wall of the shop unit, its ceiling
 const SHOP_DOOR: [number, number] = [10.4, 13.6], EAST_DOOR: [number, number] = [5.1, 6.9];
-// West of the shop, the left-hand doors of the same entrance open on a corridor (x HX0..SX) leading to a
-// stair hall (x LX0..SX, z HZ0..HZ1), both open up to y = HALL; see "corridor and stairs".
-const LX0 = 1, HX0 = 7, HZ0 = 6.3, HZ1 = 8.7, HALL = 5.6;
+// West of the shop, the left-hand doors of the same entrance open on a corridor with the stairs to the
+// upper floor, whose landing is an L-shaped corridor; see "corridor, stairs and upstairs landing".
+const GX0 = 7;                     // ground corridor: x GX0..SX, from the south facade to z = ZN
+const UX0 = -2.5, UX1 = 0.2;       // upstairs, north-south leg: x UX0..UX1
+const UZ0 = 5, UZ1 = 8.5, ZN = 13.6, SZ0 = 10.2; // upstairs east-west leg: z UZ0..UZ1; stair hall: z SZ0..ZN
+const GCEIL = 3.2, UP = 3.4, UTOP = 5.8; // ground ceiling, upper floor, its ceiling
 const HALL_DOOR: [number, number] = [7.3, 9.6], BACK_DOOR: [number, number] = [19.45, 20.55];
-m.rect(BX0, BZ0, LX0, BZ1, BH, C.brick, "block");
-m.rect(LX0, HZ1, SX, BZ1, BH, C.brick, "block");
-m.rect(LX0, BZ0, HX0, HZ0, BH, C.brick, "block");
-m.rect(LX0, BZ0, SX, HZ1, BH - HALL, C.brick, "block", HALL);
+m.rect(BX0, BZ0, UX0, BZ1, BH, C.brick, "block");
+m.rect(UX0, ZN, SX, BZ1, BH, C.brick, "block");
+m.rect(UX0, BZ0, GX0, UZ0, BH, C.brick, "block");
+m.rect(GX0, BZ0, SX, UZ0, BH - GCEIL, C.brick, "block", GCEIL);
+m.rect(UX0, UZ0, SX, ZN, BH - UTOP, C.brick, "block", UTOP);
 m.rect(SX, BZ0, BX1, BZ1, BH - CEIL, C.brick, "block", CEIL);
 // bands all around: beige render at the floor line, blue cladding on the top storey, light coping
 const ring = (y0: number, h: number, out: number, color: string) => {
@@ -363,39 +367,54 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.vbox(19.5, OZ - 0.12, 1.6, 0.03, 1, "#f4f2ea", 1.2); m.vbox(19.5, OZ - 0.14, 1.4, 0.02, 0.08, "#c8452f", 1.9); // whiteboard
 }
 
-// ------------------------------------------------------------------ corridor and stairs (left-hand doors of the east entrance)
-// A short corridor with a partition door, then a hall where a flight climbs west to the landing of the
-// upper floor (closed for now).
+// ------------------------------------------------------------------ corridor, stairs and upstairs landing
+// Behind the left-hand doors of the east entrance: room for two bins, a few steps straight ahead, a long
+// half-landing under the upper corridor, then the flight turns left (west) and arrives at the north end
+// of the upstairs corridor. That corridor is an L: south along x UX0..UX1, then east to the shop's wall.
+// Its two doors (south, and east at the end) are closed for now.
 {
-  const IN = "#e4e1d6", T = 0.3, UP = 3.2;
-  const wall = (x0: number, z0: number, x1: number, z1: number, color = IN, y0 = 0, h = HALL - y0) => {
+  const IN = "#e4e1d6", FL = "#9c988c", T = 0.3, MID = 0.8;
+  const solid = (x0: number, z0: number, x1: number, z1: number, color = IN, y0 = 0, h = GCEIL - y0) => {
     m.rect(x0, z0, x1, z1, h, "#000000", "prop", y0);
     m.vbox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0), Math.abs(z1 - z0), h, color, y0);
   };
   // south wall around the doorway
-  wall(HX0, BZ0, HALL_DOOR[0], BZ0 + T, C.brick); wall(HALL_DOOR[1], BZ0, SX, BZ0 + T, C.brick);
-  wall(HALL_DOOR[0], BZ0, HALL_DOOR[1], BZ0 + T, C.brick, 2.3);
-  // linings: the solid parts around are brick
-  m.vbox(HX0 + 0.01, (BZ0 + HZ0) / 2, 0.02, HZ0 - BZ0, HALL, IN); m.vbox(SX - 0.01, (BZ0 + HZ1) / 2, 0.02, HZ1 - BZ0, HALL, IN);
-  m.vbox((LX0 + SX) / 2, HZ1 - 0.01, SX - LX0, 0.02, HALL, IN); m.vbox((LX0 + HX0) / 2, HZ0 + 0.01, HX0 - LX0, 0.02, HALL, IN);
-  m.vbox(LX0 + 0.01, (HZ0 + HZ1) / 2, 0.02, HZ1 - HZ0, HALL, IN);
-  m.vbox(8.5, BZ0 + T + 0.01, 3, 0.02, HALL - 2.3, IN, 2.3); m.vbox(7.15, BZ0 + T + 0.01, 0.3, 0.02, 2.3, IN); m.vbox(9.8, BZ0 + T + 0.01, 0.4, 0.02, 2.3, IN);
-  m.vbox((LX0 + SX) / 2, (BZ0 + HZ1) / 2, SX - LX0, HZ1 - BZ0, 0.05, "#f1efe8", HALL - 0.05); // ceiling
-  m.deco({ t: "paint", x: 8.5, z: (BZ0 + T + HZ1) / 2, w: 3, d: HZ1 - BZ0 - T, y: 0.004, color: "#b9b5a8" });
-  m.deco({ t: "paint", x: 8.45, z: -2.1, w: 2, d: 1, y: 0.01, color: "#3a3d42" }); // doormat
-  // partition with a door across the corridor
-  wall(HX0, 1.2, 7.9, 1.4); wall(9.1, 1.2, SX, 1.4); wall(7.9, 1.2, 9.1, 1.4, IN, 2.2);
-  m.vbox(7.93, 2, 0.05, 1.15, 2.15, "#b08a5a", 0.02); // its leaf, open
-  // letter boxes and a notice board in the entrance, a radiator further on
-  m.vbox(SX - 0.1, -0.8, 0.16, 1.6, 0.9, "#8d9499", 1); for (let i = 0; i < 4; i++) m.vbox(SX - 0.19, -1.4 + i * 0.4, 0.02, 0.34, 0.36, "#b9bdc0", 1.05 + (i % 2) * 0.42);
-  m.vbox(HX0 + 0.05, -0.6, 0.04, 1.2, 0.8, "#7a5a3a", 1.2);
-  m.vbox(SX - 0.08, 4, 0.12, 1.2, 0.6, "#f4f2ea", 0.2);
-  // the flight, climbing west along the hall, and the landing with the (closed) door of the upper floor
-  const zc = (HZ0 + HZ1) / 2, x0 = 8.4;
-  const run = m.stairs(x0, zc, -1, 0, HZ1 - HZ0, UP, "#9c988c");
-  m.rect(LX0, HZ0, x0 - run, HZ1, UP, "#9c988c", "stairs");
-  m.vbox(LX0 + 0.04, zc, 0.06, 1.1, 2.2, "#55606b", UP); m.vbox(LX0 + 0.08, zc - 0.35, 0.04, 0.06, 0.12, "#c9ccd0", UP + 1); // door
-  for (const [x, z] of [[8.5, -1], [8.5, 4], [5, zc]]) m.vbox(x, z, 0.3, 1.2, 0.05, "#fffdf2", HALL - 0.12); // ceiling lights
+  solid(GX0, BZ0, HALL_DOOR[0], BZ0 + T, C.brick); solid(HALL_DOOR[1], BZ0, SX, BZ0 + T, C.brick);
+  solid(HALL_DOOR[0], BZ0, HALL_DOOR[1], BZ0 + T, C.brick, 2.3);
+  // masses under the upper floor, the slab over the ground corridor, the core the stairs turn around
+  solid(UX0, UZ0, UX1, ZN, IN, 0, UP);
+  solid(UX1, UZ0, GX0, UZ1, IN, 0, UP);
+  solid(GX0, UZ0, SX, UZ1, IN, GCEIL, UP - GCEIL);
+  solid(UX1, UZ1, GX0, SZ0, IN, 0, UTOP);
+  solid(GX0, UZ1 - 0.1, SX, UZ1 + 0.1, IN, UP, UTOP - UP); // upstairs wall above the stairwell
+  // linings of the brick masses around
+  m.vbox(GX0 + 0.01, (BZ0 + UZ0) / 2, 0.02, UZ0 - BZ0, GCEIL, IN);
+  m.vbox(SX - 0.01, (BZ0 + ZN) / 2, 0.02, ZN - BZ0, UTOP, IN);
+  m.vbox((UX0 + SX) / 2, ZN - 0.01, SX - UX0, 0.02, UTOP, IN);
+  m.vbox(UX0 + 0.01, (UZ0 + ZN) / 2, 0.02, ZN - UZ0, UTOP, IN);
+  m.vbox((UX0 + SX) / 2, UZ0 + 0.01, SX - UX0, 0.02, UTOP - UP, IN, UP);
+  m.vbox(8.5, BZ0 + T + 0.01, 3, 0.02, GCEIL - 2.3, IN, 2.3); m.vbox(7.15, BZ0 + T + 0.01, 0.3, 0.02, 2.3, IN); m.vbox(9.8, BZ0 + T + 0.01, 0.4, 0.02, 2.3, IN);
+  m.vbox(8.5, (BZ0 + UZ0) / 2, 3, UZ0 - BZ0, 0.05, "#f1efe8", GCEIL - 0.05); // ceilings
+  m.vbox((UX0 + SX) / 2, (UZ0 + ZN) / 2, SX - UX0, ZN - UZ0, 0.05, "#f1efe8", UTOP - 0.05);
+  // entrance: doormat, two bins against the wall, letter boxes
+  m.deco({ t: "paint", x: 8.5, z: -1.7, w: 3, d: 2, y: 0.004, color: "#b9b5a8" });
+  m.deco({ t: "paint", x: 8.6, z: -2.1, w: 1.6, d: 0.9, y: 0.01, color: "#3a3d42" });
+  for (const [z, lid] of [[-2.3, "#d8b13a"], [-1.5, "#4f7fb5"]] as const) { m.box(7.42, z, 0.75, 0.7, 1.05, "#565b62", "block"); m.vbox(7.42, z, 0.81, 0.76, 0.08, lid, 1.05); }
+  m.vbox(SX - 0.1, -1.6, 0.16, 1.6, 0.9, "#8d9499", 1); for (let i = 0; i < 4; i++) m.vbox(SX - 0.19, -2.2 + i * 0.4, 0.02, 0.34, 0.36, "#b9bdc0", 1.05 + (i % 2) * 0.42);
+  // first steps straight ahead, the long half-landing, then the flight to the left
+  const r1 = m.stairs(8.5, -0.9, 0, 1, SX - GX0, MID, FL);
+  m.rect(GX0, -0.9 + r1, SX, ZN, MID, FL, "stairs");
+  const zc = (SZ0 + ZN) / 2;
+  const r2 = m.stairs(GX0, zc, -1, 0, ZN - SZ0, UP, FL, MID);
+  m.rect(UX1, SZ0, GX0 - r2, ZN, UP, FL, "stairs");
+  m.vbox(SX - 0.08, 3, 0.12, 1.2, 0.6, "#f4f2ea", MID + 0.2); // radiator
+  // upstairs: carpet, the two closed doors, a plant, lights
+  m.deco({ t: "paint", x: (UX0 + UX1) / 2, z: (UZ0 + ZN) / 2, w: UX1 - UX0, d: ZN - UZ0, y: UP, color: "#6a7a8c" });
+  m.deco({ t: "paint", x: (UX1 + SX) / 2, z: (UZ0 + UZ1) / 2, w: SX - UX1, d: UZ1 - UZ0, y: UP, color: "#6a7a8c" });
+  m.vbox(0.45, UZ0 + 0.04, 2.9, 0.06, 2.2, C.frame, UP); m.vbox(0.45, UZ0 + 0.06, 2.7, 0.06, 2.1, "#55606b", UP); m.vbox(0.45, UZ0 + 0.08, 0.06, 0.06, 2.1, C.frame, UP);
+  m.vbox(SX - 0.04, 6.75, 0.06, 2.7, 2.2, C.frame, UP); m.vbox(SX - 0.06, 6.75, 0.06, 2.5, 2.1, "#55606b", UP); m.vbox(SX - 0.08, 6.75, 0.06, 0.06, 2.1, C.frame, UP);
+  m.box(UX0 + 0.45, UZ0 + 0.45, 0.5, 0.5, 0.5, "#b0603a", "block", UP); m.vbox(UX0 + 0.45, UZ0 + 0.45, 0.7, 0.7, 0.9, "#4e7a40", UP + 0.5);
+  for (const [x, z, y] of [[8.5, -1, GCEIL], [8.5, 3, GCEIL], [8.5, 11, UTOP], [3.5, zc, UTOP], [-1.15, 10, UTOP], [3, 6.75, UTOP], [8, 6.75, UTOP]]) m.vbox(x, z, 0.3, 1.2, 0.05, "#fffdf2", y - 0.12);
 }
 
 // ------------------------------------------------------------------ helpers
