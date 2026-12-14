@@ -35,7 +35,7 @@ export const RECONNECT_GRACE_S = 120; // a dropped player's seat and score are k
 export const RECONNECT_BODY_S = 15; // ...and their body stays in the world this long, then it is parked
 
 /** Character outfits a player can wear (models in client/avatar.ts, same order). */
-export const OUTFIT_COUNT = 4;
+export const OUTFIT_COUNT = 5;
 
 export const PLAYER_COLORS = [
   "#ff5a5f", "#3aa0ff", "#ffc93c", "#4cd97b",
