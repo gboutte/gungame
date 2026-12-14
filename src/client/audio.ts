@@ -1,9 +1,17 @@
-// Procedural sound effects with WebAudio (plus the "faaah" sample).
+// Sound effects with WebAudio: recorded weapon sounds (gunsounds.ts, loaded after the first gesture), the
+// "faaah" sample, and procedural sounds for the rest. The procedural shots stay as the fallback.
 import type { WeaponDef } from "../shared/weapons";
+import type { GunBank, GunSpec } from "./gunsounds";
 import faaahUrl from "./assets/sounds/faaah.mp3";
 
 /** The faaah sample is mastered very loud (-12 LUFS, peaks at -0.6 dBFS): about -10 dB brings it near a gunshot. */
 const FAAAH_GAIN = 0.32;
+/** Weapon sample voices playing at once (shots, pump, bolt, reload); the oldest one is cut beyond that. */
+const MAX_VOICES = 14;
+/** Beyond this distance a weapon's "-far" file, when it exists, replaces the muffled close one. */
+const FAR_FILE_M = 25;
+
+interface Voice { src: AudioBufferSourceNode; gain: GainNode; key: string; weapon: string }
 
 export class Sfx {
   private ctx: AudioContext | null = null;
@@ -12,11 +20,22 @@ export class Sfx {
   private _volume = 0.6;
   private faaahBuf: AudioBuffer | null = null;
   private faaahLoading = false;
+  /** Decoded weapon samples; null while loading or if decoding failed (then the shots are synthesised). */
+  bank: GunBank | null = null;
+  /** False = always the synthesised shots (listening page). */
+  useSamples = true;
+  private specs: Record<string, GunSpec> = {};
+  private bankLoading = false;
+  private voices: Voice[] = [];
+  private lastVariant: Record<string, number> = {};
+  private reloadVoices: Voice[] = [];
   /** Called when a loud effect plays (shot, explosion, hit taken): the music ducks. */
   onLoud: (() => void) | null = null;
 
   /** Null until the first user gesture. */
   get context() { return this.ctx; }
+  /** Last node before the speakers (the effects compressor): a meter can be plugged here. */
+  output: AudioNode | null = null;
 
   get volume() { return this._volume; }
   set volume(v: number) {
@@ -32,6 +51,7 @@ export class Sfx {
       this.master.gain.value = this._volume;
       const comp = this.ctx.createDynamicsCompressor();
       this.master.connect(comp).connect(this.ctx.destination);
+      this.output = comp;
       const len = this.ctx.sampleRate * 1;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = this.noise.getChannelData(0);
@@ -39,6 +59,92 @@ export class Sfx {
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
     this.loadFaaah();
+    this.loadBank();
+  }
+
+  private loadBank() {
+    if (this.bankLoading || !this.ctx) return;
+    this.bankLoading = true;
+    const ctx = this.ctx;
+    import("./gunsounds")
+      .then((m) => { this.specs = m.GUN_SPECS; return m.loadGunBank(ctx); })
+      .then((bank) => { this.bank = bank; })
+      .catch(() => { this.bankLoading = false; }); // retried on the next unlock
+  }
+
+  /**
+   * Plays one clip of the bank into `dest`, `delay` seconds from now. Returns its voice, or null
+   * when the clip does not exist. `key` + `weapon` say whose shot it is, for the tail ducking in shot().
+   */
+  private clip(name: string, dest: GainNode, delay = 0, rate = 1, key = "", weapon = ""): Voice | null {
+    const at = this.bank?.[name];
+    if (!at) return null;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    if (this.voices.length >= MAX_VOICES) {
+      const old = this.voices.shift()!;
+      old.gain.gain.setTargetAtTime(0, t, 0.008);
+      old.src.stop(t + 0.05);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = at.buffer;
+    src.playbackRate.value = rate;
+    src.connect(dest);
+    src.start(t + delay, at.start, at.dur);
+    const voice: Voice = { src, gain: dest, key, weapon };
+    this.voices.push(voice);
+    src.onended = () => {
+      const i = this.voices.indexOf(voice);
+      if (i >= 0) this.voices.splice(i, 1);
+    };
+    return voice;
+  }
+
+  /** Low-pass cutoff of a sound heard from `dist` metres: open up close, about 5 kHz at 30 m, 1.2 kHz at 100 m. */
+  private static farCutoff(dist: number) {
+    return Math.max(500, 20000 / (1 + Math.pow(dist / 12, 1.3)));
+  }
+
+  /** Recorded shot. False when this weapon has no sample ready: the caller synthesises it. */
+  private sampleShot(w: WeaponDef, gain: number, pan: number, dist: number, key: string): boolean {
+    const spec = this.specs[w.id];
+    const bank = this.bank;
+    if (!this.useSamples || !spec || !bank?.[w.id]) return false;
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    // the previous shot of the same gun steps back: automatic fire stays readable, the last tail rings out
+    if (spec.tail < 1) {
+      for (const v of this.voices) {
+        if (v.key === key && v.weapon === w.id) v.gain.gain.setTargetAtTime(v.gain.gain.value * spec.tail, t, 0.03);
+      }
+    }
+    // a "<id>-far" file, when there is one, is the shot as recorded from far: no filter on top of it
+    const far = dist > FAR_FILE_M && bank[w.id + "-far"] ? w.id + "-far" : "";
+    let name = far;
+    if (!far) {
+      let count = 1;
+      while (bank[`${w.id}-${count + 1}`]) count++; // <id>, <id>-2, <id>-3…
+      let n = 1 + Math.floor(Math.random() * count);
+      if (n === this.lastVariant[w.id]) n = 1 + (n % count); // never the same clip twice in a row
+      this.lastVariant[w.id] = n;
+      name = n === 1 ? w.id : `${w.id}-${n}`;
+    }
+    const level = spec.gain * gain * (0.88 + Math.random() * 0.12);
+    const dest = this.out(level, pan, dist > 4 && !far ? Sfx.farCutoff(dist) : 0);
+    if (!dest) return true;
+    this.clip(name, dest, 0, 0.97 + Math.random() * 0.06, key, w.id);
+    if (spec.after && gain > 0.15) {
+      const mech = this.out(spec.after[2] * gain, pan, dist > 4 ? Sfx.farCutoff(dist) : 0);
+      if (mech) this.clip(spec.after[0], mech, spec.after[1], 0.97 + Math.random() * 0.06);
+    }
+    return true;
+  }
+
+  /** Plays one named clip of the bank (listening page, knife hit). */
+  playClip(name: string, gain = 1, pan = 0, dist = 0) {
+    if (!this.ctx || !this.bank) return false;
+    const dest = this.out(gain, pan, dist > 4 ? Sfx.farCutoff(dist) : 0);
+    return !!dest && !!this.clip(name, dest);
   }
 
   private loadFaaah() {
@@ -63,18 +169,26 @@ export class Sfx {
     src.start();
   }
 
-  private out(gain: number, pan: number): AudioNode | null {
+  /** A gain node wired to the master, through a panner and a low-pass when asked (lowpass in Hz, 0 = none). */
+  private out(gain: number, pan: number, lowpass = 0): GainNode | null {
     const ctx = this.ctx;
     if (!ctx || gain < 0.01) return null;
     const g = ctx.createGain();
     g.gain.value = gain;
+    let tail: AudioNode = g;
+    if (lowpass > 0 && lowpass < 18000) {
+      const f = ctx.createBiquadFilter();
+      f.type = "lowpass";
+      f.frequency.value = lowpass;
+      f.Q.value = 0.5;
+      tail = tail.connect(f);
+    }
     if (pan) {
       const p = ctx.createStereoPanner();
       p.pan.value = Math.max(-1, Math.min(1, pan));
-      g.connect(p).connect(this.master);
-    } else {
-      g.connect(this.master);
+      tail = tail.connect(p);
     }
+    tail.connect(this.master);
     return g;
   }
 
@@ -130,10 +244,16 @@ export class Sfx {
     o.stop(t + dur + 0.05);
   }
 
-  shot(w: WeaponDef, gain = 1, pan = 0) {
-    const dest = this.out(w.sound.gain * gain, pan);
+  /**
+   * A weapon fires (or a knife swings). Own shot: defaults. Someone else's: `gain` and `pan` from where it
+   * is, `dist` in metres (muffles it), `key` = the shooter's id.
+   */
+  shot(w: WeaponDef, gain = 1, pan = 0, dist = 0, key = "") {
+    if (!this.ctx) return;
+    if (gain > 0.3 && !w.melee) this.onLoud?.();
+    if (this.sampleShot(w, gain, pan, dist, key)) return;
+    const dest = this.out(w.sound.gain * gain, pan, dist > 4 ? Sfx.farCutoff(dist) : 0);
     if (!dest) return;
-    if (gain > 0.3) this.onLoud?.();
     const t = this.ctx!.currentTime;
     if (w.melee) {
       this.noiseBurst(dest, t, 0.12, 3000, 2, "bandpass");
@@ -171,7 +291,30 @@ export class Sfx {
     [523, 659, 784, 1047].forEach((f, i) => this.tone(dest, t + i * 0.07, 0.18, f, f, "triangle", 0.6));
   }
 
-  reload() {
+  /** Knife that looks like it connects. */
+  knifeHit() {
+    if (this.useSamples && this.playClip("knife-hit", 0.55)) return;
+    const dest = this.out(0.3, 0);
+    if (dest) this.noiseBurst(dest, this.ctx!.currentTime, 0.09, 260);
+  }
+
+  /**
+   * "reload" starts now (magazine out), "reload-end" is placed so that it finishes with the reload, `ms`
+   * long (magazine in, slide). A weapon with its own "<id>-reload" file uses it, with "<id>-reload-end".
+   */
+  reload(ms = 1300, id = "") {
+    this.cancelReload();
+    const bank = this.useSamples ? this.bank : null;
+    const own = !!bank?.[id + "-reload"];
+    const first = own ? id + "-reload" : "reload", last = own ? id + "-reload-end" : "reload-end";
+    if (bank?.[first]) {
+      const a = this.out(0.38, 0), b = bank[last] ? this.out(0.43, 0) : null;
+      const out = a && this.clip(first, a);
+      const back = b && this.clip(last, b, Math.max(0.3, ms / 1000 - bank[last].dur));
+      if (out) this.reloadVoices.push(out);
+      if (back) this.reloadVoices.push(back);
+      return;
+    }
     const dest = this.out(0.35, 0);
     if (!dest) return;
     const t = this.ctx!.currentTime;
@@ -179,7 +322,19 @@ export class Sfx {
     this.noiseBurst(dest, t + 0.25, 0.06, 1800, 3, "bandpass");
   }
 
+  /** The reload was interrupted (death, new weapon): its sounds stop. */
+  cancelReload() {
+    if (!this.reloadVoices.length) return;
+    const t = this.ctx!.currentTime;
+    for (const v of this.reloadVoices) {
+      v.gain.gain.setTargetAtTime(0, t, 0.01);
+      try { v.src.stop(t + 0.06); } catch { /* already over */ }
+    }
+    this.reloadVoices.length = 0;
+  }
+
   dry() {
+    if (this.useSamples && this.playClip("dry", 0.35)) return;
     const dest = this.out(0.3, 0);
     if (!dest) return;
     this.noiseBurst(dest, this.ctx!.currentTime, 0.03, 3500, 4, "bandpass");

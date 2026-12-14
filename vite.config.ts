@@ -11,6 +11,8 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    // VITE_POLL=1: watch by polling, for a machine that has run out of inotify watches
+    watch: process.env.VITE_POLL ? { usePolling: true, interval: 700 } : undefined,
     proxy: { "/api": `http://localhost:${process.env.VITE_SERVER_PORT || 2567}` },
   },
 });

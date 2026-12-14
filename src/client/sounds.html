@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gun Game – écoute des sons d'armes</title>
+  <style>
+    body { margin: 0; padding: 16px 20px 40px; background: #14161a; color: #e8e8e8; font: 14px system-ui, sans-serif; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    p { margin: 4px 0 12px; color: #aab; max-width: 900px; }
+    table { border-collapse: collapse; }
+    th, td { padding: 5px 8px; text-align: left; vertical-align: middle; border-bottom: 1px solid #2a2e36; }
+    th { color: #ffc93c; font-weight: 600; position: sticky; top: 0; background: #14161a; }
+    td.name { font-weight: 600; white-space: nowrap; }
+    td.name small { display: block; color: #889; font-weight: 400; }
+    button { font: inherit; color: #eee; background: #2d323c; border: 1px solid #454b58; border-radius: 4px; padding: 4px 8px; margin: 1px; cursor: pointer; }
+    button:hover { background: #3c4350; }
+    button.reco { border-color: #ffc93c; }
+    #bar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin: 10px 0 14px; }
+    #meter { font: 13px ui-monospace, monospace; color: #9fd; min-width: 330px; }
+    .none { color: #667; }
+  </style>
+</head>
+<body>
+  <h1>Sons d'armes : écoute et comparaison</h1>
+  <p>Chaque ligne est une arme. « Tir » joue un coup, « 1 s » une seconde à la cadence réelle du jeu,
+    « loin » le même tir entendu à 30 m et à 80 m sur la droite (volume, panoramique et filtre du jeu).
+    La colonne « Jeu » joue les fichiers de <code>assets/sounds/weapons/</code> (ceux que le jeu charge, remplaçables) ; « Style CS » et « Candidat B » ne sont que sur cette page : pour en adopter un, copier ses fichiers dans <code>weapons/</code>.</p>
+  <div id="bar">
+    <label>Volume des effets <input id="vol" type="range" min="0" max="1" step="0.05" value="0.6" /></label>
+    <button id="melee">Fusillade (4 armes en même temps, 2 s)</button>
+    <button id="mech">Pompe</button><button id="bolt">Culasse</button><button id="reload">Rechargement</button>
+    <button id="swing">Couteau : coup</button><button id="stab">Couteau : touche</button>
+    <span id="meter">cliquer sur un bouton pour démarrer le son</span>
+  </div>
+  <table id="t"></table>
+  <script type="module" src="./sounds.ts"></script>
+</body>
+</html>
