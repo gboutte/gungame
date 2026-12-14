@@ -391,8 +391,8 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   boxAt(sx, -0.25, 0, 9.4, 0.2, 500, ASPHALT, 0.02);
   boxAt(sx - 6.4, -0.2, 0, 3.4, 0.2, 500, PAVE, 0.02);
   for (let z = -120; z <= 120; z += 7) boxAt(sx, -0.05, z, 0.16, 0.012, 3, "#e8e4d8", 0);
-  for (const z of [-12.9, 18]) boxAt(-hx - 2, -0.19, z, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the two ways in, behind the containers
-  for (let z = -8; z < 14; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
+  boxAt(-hx - 2, -0.19, -12.9, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the way in, behind the container
+  for (let z = -8; z < 20; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
     boxAt(-hx - 0.5, 0, z, 0.16, 0.9, 0.16, "#8a6a4a", 0.04);
     boxAt(-hx - 0.5, 0.62, z + 1.6, 0.08, 0.12, 3.2, "#8a6a4a", 0.04);
   }
@@ -412,8 +412,8 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   // east: the dark workshop right behind the hedge, its yard, the second orange container, parked cars
   shed(hx + 20, 9, 30, 36, 8, "#5a5f67", "#3f434a", "w");
   boxAt(hx + 4.2, 3.2, 9, 0.2, 0.5, 36.4, "#e6e4dc", 0.02);
-  boxAt(hx + 22, -0.22, -22, 40, 0.2, 26, ASPHALT, 0.02);
-  boxAt(hx + 10, -0.2, -16, 2.44, 2.8, 12.2, "#c8552f", 0.04, 0.5);
+  boxAt(hx + 20.5, -0.22, -22, 41, 0.2, 26, ASPHALT, 0.02);
+  boxAt(hx + 12, -0.2, -14, 2.44, 2.8, 12.2, "#c8552f", 0.04, 0.5);
   for (let i = 0; i < 9; i++) parked(hx + 44 + (i % 3) * 3, -6 + Math.floor(i / 3) * 9 + rand() * 2, true);
   // south: the neighbour's lane, then the long grey shed with its rusty red roof and blue-grey end
   boxAt(10, -0.22, -hz - 5.5, hx * 2 + 60, 0.2, 9, ASPHALT, 0.02);
