@@ -1050,7 +1050,7 @@ export class Game {
       }
       const end = new Vector3(eye.x + dx * dist, eye.y + dy * dist, eye.z + dz * dist);
       if (!w.melee) this.fx.tracer(muzzle, end);
-      if (blood || wall && wall.dist <= dist + 1e-3) this.fx.impact(end, blood ? null : wall!.normal, blood);
+      if (blood || wall && wall.dist <= dist + 1e-3) this.fx.impact(end, blood ? null : wall!.normal, blood, blood ? new Vector3(dx, dy, dz) : undefined);
     }
 
     if (!w.melee) {
@@ -1194,7 +1194,7 @@ export class Game {
         const hit = rayPlayer(eye.x, eye.y, eye.z, rx, ry, rz, p.x, p.y, p.z, best, !!this.state.players.get(a.id)?.crouch);
         if (hit) best = hit.dist;
       }
-      if (best < reach) { this.fx.impact(new Vector3(eye.x + rx * best, eye.y + ry * best, eye.z + rz * best), null, true); break; }
+      if (best < reach) { this.fx.impact(new Vector3(eye.x + rx * best, eye.y + ry * best, eye.z + rz * best), null, true, new Vector3(rx, ry, rz)); break; }
     }
   }
 
@@ -1277,7 +1277,10 @@ export class Game {
     m.e.forEach((e, i) => {
       const end = new Vector3(e[0], e[1], e[2]);
       if (!w.melee) this.fx.tracer(from, end);
-      if (m.hitPlayer[i]) this.fx.impact(end, null, true);
+      if (m.hitPlayer[i]) {
+        const d = end.subtract(new Vector3(m.o[0], m.o[1], m.o[2]));
+        this.fx.impact(end, null, true, d.lengthSquared() > 1e-4 ? d.normalize() : undefined);
+      }
       else {
         const d = end.subtract(new Vector3(m.o[0], m.o[1], m.o[2]));
         const len = d.length();
