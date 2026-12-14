@@ -391,7 +391,7 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   boxAt(sx, -0.25, 0, 9.4, 0.2, 500, ASPHALT, 0.02);
   boxAt(sx - 6.4, -0.2, 0, 3.4, 0.2, 500, PAVE, 0.02);
   for (let z = -120; z <= 120; z += 7) boxAt(sx, -0.05, z, 0.16, 0.012, 3, "#e8e4d8", 0);
-  boxAt(-hx - 2, -0.19, -12.9, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the way in, behind the container
+  boxAt(-hx - 2, -0.19, -13.4, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the way in, behind the container
   for (let z = -8; z < 20; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
     boxAt(-hx - 0.5, 0, z, 0.16, 0.9, 0.16, "#8a6a4a", 0.04);
     boxAt(-hx - 0.5, 0.62, z + 1.6, 0.08, 0.12, 3.2, "#8a6a4a", 0.04);
@@ -408,7 +408,40 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   shed(-34, hz + 24, 9, 22, 4.6, "#8f959b", "#767c82", "s");
   shed(36, hz + 33, 22, 9, 5, "#d5d2c8", "#a5523d", "s");
   for (const x of [-40, -36.5, -33]) parked(x, hz + 9, false);
-  parked(30, hz + 8.5, true);
+  // company open day in the yard east of the pale shed: marquees, barbecues with sausages, tables, bunting
+  {
+    const Z = 31; // just behind the north hedge of the plot (z 23)
+    const marquee = (x: number, z: number, w: number, d: number, top: string) => {
+      for (const dx of [-1, 1]) for (const dz of [-1, 1]) boxAt(x + dx * (w / 2 - 0.1), -0.2, z + dz * (d / 2 - 0.1), 0.12, 2.7, 0.12, "#c9ccd0", 0.02);
+      boxAt(x, 2.5, z, w + 0.2, 0.35, d + 0.2, top, 0.02);
+      boxAt(x, 2.85, z, w * 0.7, 0.4, d * 0.7, "#f4f2ea", 0.02);
+      boxAt(x, 3.25, z, w * 0.35, 0.4, d * 0.35, "#f4f2ea", 0.02);
+      boxAt(x, 0.55, z, w * 0.6, 0.06, 0.8, "#e9e6dc", 0.02); // trestle table
+      boxAt(x, -0.2, z, w * 0.5, 0.75, 0.08, "#8a6a4a", 0.03);
+    };
+    const barbecue = (x: number, z: number) => {
+      for (const dx of [-0.5, 0.5]) boxAt(x + dx, -0.2, z, 0.08, 0.9, 0.5, "#2a2c30", 0.02);
+      boxAt(x, 0.7, z, 1.3, 0.3, 0.7, "#1f2023", 0.02);
+      boxAt(x, 1.0, z, 1.2, 0.03, 0.6, "#6c7075", 0.02); // grill
+      for (let i = 0; i < 6; i++) boxAt(x - 0.45 + i * 0.18, 1.03, z + (i % 2 ? 0.08 : -0.08), 0.09, 0.08, 0.34, i % 3 ? "#a8452c" : "#7a2f1e", 0.05); // sausages
+      for (let i = 0; i < 4; i++) boxAt(x + (rand() - 0.5) * 0.7, 1.7 + i * 0.75, z + (rand() - 0.5) * 0.5, 0.5 + i * 0.2, 0.4, 0.5 + i * 0.2, "#c9c9c6", 0.03); // smoke
+    };
+    marquee(20, Z + 1, 5, 4, "#f4f2ea"); marquee(27.5, Z + 2.5, 6, 4, "#c8452f"); marquee(36, Z + 1, 5, 4, "#f4f2ea");
+    barbecue(23.6, Z - 1.6); barbecue(31.8, Z - 1.2);
+    boxAt(25.2, -0.2, Z - 1.7, 0.45, 0.9, 0.45, "#3f6fb0", 0.03); // gas bottle
+    for (const x of [22, 30, 38]) { // picnic tables
+      boxAt(x, 0.5, Z - 4, 1.8, 0.08, 0.8, "#8a6a4a", 0.04);
+      for (const dz of [-0.7, 0.7]) boxAt(x, -0.2, Z - 4 + dz, 1.8, 0.62, 0.3, "#8a6a4a", 0.04);
+    }
+    // bunting between two masts, high enough to be seen over the hedge
+    for (const x of [16.5, 40]) boxAt(x, -0.2, Z - 5.2, 0.14, 4.6, 0.14, "#c9ccd0", 0.02);
+    boxAt(28.25, 4.25, Z - 5.2, 23.5, 0.04, 0.04, "#e8e4d8", 0);
+    for (let i = 0; i < 22; i++) boxAt(17.5 + i * 1.03, 3.85, Z - 5.2, 0.5, 0.4, 0.03, ["#c8452f", "#f1c232", "#3f6fb0", "#5c8a47"][i % 4], 0);
+    for (const [x, c] of [[17, "#c8452f"], [39.6, "#f1c232"], [28, "#3f6fb0"]] as const) { // balloons
+      boxAt(x, 2.2, Z + 4.2, 0.03, 1.6, 0.03, "#e8e4d8", 0);
+      boxAt(x, 3.8, Z + 4.2, 0.6, 0.7, 0.6, c, 0.02);
+    }
+  }
   // east: the dark workshop right behind the hedge, its yard, the second orange container, parked cars
   shed(hx + 20, 9, 30, 36, 8, "#5a5f67", "#3f434a", "w");
   boxAt(hx + 4.2, 3.2, 9, 0.2, 0.5, 36.4, "#e6e4dc", 0.02);
@@ -420,7 +453,39 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   shed(8, -hz - 25, 62, 28, 8.5, "#b4b7b9", "#a5523d", "n");
   shed(49, -hz - 25, 20, 28, 8.5, "#a9b0b8", "#7f8ea3", "n");
   shed(-29, -hz - 19, 13, 14, 5.5, "#7a8088", "#4a4f55", "n");
-  parked(-16, -hz - 7, true); parked(22, -hz - 8, true);
+  // caravans and their trucks parked along that lane, right behind the south hedge (which runs 10° off the axes)
+  {
+    const A = 0.178, laneZ = (x: number) => -5.7 - (x + 38) * Math.tan(A) - 12.8 - 6.5;
+    const caravan = (x: number, len: number, dz = 0) => {
+      const z = laneZ(x) + dz, c = Math.cos(A), s = Math.sin(A);
+      boxAt(x, 0.35, z, len, 2.15, 2.3, "#eeece4", 0.02, A);
+      boxAt(x, 1.05, z, len + 0.04, 0.25, 2.34, ["#7f8ea3", "#a3553d", "#5c8a47"][Math.floor(rand() * 3)], 0.02, A); // stripe
+      boxAt(x, 2.5, z, len - 0.5, 0.12, 2, "#dcdad2", 0.02, A); // roof
+      boxAt(x + 0.5 * c, 1.45, z - 0.5 * s, 1.3, 0.6, 2.36, "#2c3640", 0.02, A); // windows
+      boxAt(x, -0.2, z, 0.7, 0.7, 2.2, "#1c1d20", 0.02, A); // wheels
+      boxAt(x + (len / 2 + 0.7) * c, 0.25, z - (len / 2 + 0.7) * s, 1.4, 0.1, 0.5, "#6c7075", 0.02, A); // drawbar
+    };
+    const truck = (x: number, flatbed: boolean, dz = 0) => {
+      const z = laneZ(x) + dz, c = Math.cos(A), s = Math.sin(A);
+      boxAt(x + 2 * c, 0.1, z - 2 * s, 1.9, 1.9, 2.1, "#e6e4dc", 0.03, A); // cab
+      boxAt(x + 2.5 * c, 1.15, z - 2.5 * s, 0.95, 0.6, 2.14, "#2c3640", 0.02, A);
+      if (flatbed) {
+        boxAt(x - 0.6 * c, 0.75, z + 0.6 * s, 3.6, 0.18, 2.2, "#6c7075", 0.02, A);
+        boxAt(x - 0.6 * c, 0.9, z + 0.6 * s, 3.6, 0.45, 0.08, "#8d9499", 0.02, A);
+        boxAt(x - 1 * c, 0.93, z + 1 * s, 1.8, 0.7, 1.6, ["#8a6a4a", "#5a5f67"][Math.floor(rand() * 2)], 0.05, A); // load
+      } else boxAt(x - 0.7 * c, 0.3, z + 0.7 * s, 3.6, 2.2, 2.1, "#e6e4dc", 0.03, A);
+      for (const d of [1.9, -1.7]) boxAt(x + d * c, -0.2, z - d * s, 0.75, 0.75, 2.2, "#1c1d20", 0.02, A);
+    };
+    caravan(-30, 5.6); truck(-22.5, false);
+    caravan(-13, 6.8, -0.6); truck(-4.5, true, 0.4);
+    caravan(4.5, 5.2, 0.3); caravan(12.5, 6.4, -0.5); truck(20.5, false);
+    caravan(29, 7, 0.2); truck(37, true, -0.4); caravan(44, 5.4);
+    for (const x of [-9, 8.5, 33]) { // gas bottles and a folding table by the doors
+      boxAt(x, -0.2, laneZ(x) - 2.2, 0.35, 0.75, 0.35, "#3f6fb0", 0.03);
+      boxAt(x + 1.4, 0.45, laneZ(x + 1.4) - 2.4, 1.1, 0.06, 0.7, "#dcdad2", 0.02, A);
+    }
+  }
+  parked(60, -hz - 7, true);
   // across the street: a wide grey shed and a dark office building
   shed(sx - 30, 26, 38, 56, 9, "#8c9198", "#6f747a", "e");
   shed(sx - 24, -30, 26, 26, 7, "#4d5258", "#383c41", "e");
