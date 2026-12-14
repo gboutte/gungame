@@ -753,7 +753,10 @@ export class Game {
         if (this.isCrouchKey(e.code)) this.crouchPressed = true;
         if (this.isBind("spectate", e.code) && this.me?.spectator) this.leaveSpectator();
       }
-      if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+      // While playing, plain keys belong to the game: Firefox's "search when you start typing" (or "/" and "'")
+      // would otherwise open its find bar, take the focus and drop the pointer lock. Shortcuts with Ctrl / Cmd /
+      // Alt and the F keys stay with the browser.
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.code)) e.preventDefault();
       this.keys.add(e.code);
       this.refreshHeld();
       if (this.isBind("reload", e.code)) this.startReload();
