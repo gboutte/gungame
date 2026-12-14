@@ -83,15 +83,15 @@ c20(-46.1, -13.4, C.blue); // the way out to the street
 
 // ------------------------------------------------------------------ office building
 // Closed, except the ground floor of the east unit (x SX..BX1, the Pétanque Shop), see "shop interior".
-const BX0 = -37, BX1 = 23, BZ0 = -3, BZ1 = 15, BH = 8.4;
-const SX = 10, CEIL = 3.6; // west wall of the shop unit, its ceiling
+const BX0 = -37, BX1 = 23, BZ0 = -3, BZ1 = 15, BH = 9.2;
+const SX = 10, CEIL = 3.9; // west wall of the shop unit, its ceiling
 const SHOP_DOOR: [number, number] = [10.4, 13.6], EAST_DOOR: [number, number] = [5.1, 6.9];
 // West of the shop, the left-hand doors of the same entrance open on a corridor with the stairs to the
 // upper floor, whose landing is an L-shaped corridor; see "corridor, stairs and upstairs landing".
 const GX0 = 7;                     // ground corridor: x GX0..SX, from the south facade to z = ZN
 const UX0 = -2.5, UX1 = 0.2;       // upstairs, north-south leg: x UX0..UX1
 const UZ0 = 5, UZ1 = 8.5, ZN = 13.6, SZ0 = 10.2; // upstairs east-west leg: z UZ0..UZ1; stair hall: z SZ0..ZN
-const GCEIL = 3.4, SLAB = 4, UP = 4.2, UTOP = 7; // entrance ceiling, underside of the upper corridor, upper floor, its ceiling
+const GCEIL = 3.6, SLAB = 4.3, UP = 4.5, UTOP = 7.6; // entrance ceiling, underside of the upper corridor, upper floor, its ceiling
 const HALL_DOOR: [number, number] = [7.3, 9.6], BACK_DOOR: [number, number] = [19.45, 20.55];
 m.rect(BX0, BZ0, UX0, BZ1, BH, C.brick, "block");
 m.rect(UX0, ZN, SX, BZ1, BH, C.brick, "block");
@@ -118,12 +118,12 @@ ring(0.3, 0.001, 0.05, "#7c4231");
   m.vbox(BX1 + o / 2, (BZ0 + EAST_DOOR[0]) / 2, o, EAST_DOOR[0] - BZ0, 0.3, P);
   m.vbox(BX1 + o / 2, (EAST_DOOR[1] + BZ1) / 2, o, BZ1 - EAST_DOOR[1], 0.3, P);
 }
-ring(3.6, 0.6, 0.06, C.render);
-ring(6.7, 1.7, 0.1, C.clad);
+ring(3.9, 0.6, 0.06, C.render);
+ring(7.5, 1.7, 0.1, C.clad);
 ring(BH - 0.14, 0.2, 0.16, C.coping);
 for (let x = BX0 + 1.5; x < BX1; x += 1.5) { // cladding ribs on the long sides
-  m.vbox(x, BZ0 - 0.115, 0.08, 0.03, 1.56, C.cladDark, 6.7);
-  m.vbox(x, BZ1 + 0.115, 0.08, 0.03, 1.56, C.cladDark, 6.7);
+  m.vbox(x, BZ0 - 0.115, 0.08, 0.03, 1.56, C.cladDark, 7.5);
+  m.vbox(x, BZ1 + 0.115, 0.08, 0.03, 1.56, C.cladDark, 7.5);
 }
 /** A window flush on a facade: (u, y) its centre along the wall, `face` the wall (s/n: u = x, w/e: u = z). */
 const win = (face: "s" | "n" | "w" | "e", u: number, y: number, w = 2.2, h = 1.5) => {
@@ -160,26 +160,26 @@ const door = (face: "s" | "n" | "w" | "e", u: number, w = 1.8, h = 2.3, color = 
 // the one near the east end of the real building.
 const SOUTH_DOORS = [-10, 2], SOUTH_PORCHES = [-18, 10], NORTH_DOORS = [-20, 4, 20];
 for (let x = -34; x <= 20; x += 4) {
-  win("n", x, 5.5);
-  if (!NORTH_DOORS.includes(x) && x % 8 !== 2) win("n", x, 2);
+  win("n", x, 6.1);
+  if (!NORTH_DOORS.includes(x) && x % 8 !== 2) win("n", x, 2.1);
   if (SOUTH_PORCHES.some((c) => Math.abs(x - c) <= 4)) continue;
-  win("s", x, 5.5);
-  if (!SOUTH_DOORS.includes(x)) win("s", x, 2);
+  win("s", x, 6.1);
+  if (!SOUTH_DOORS.includes(x)) win("s", x, 2.1);
 }
 for (const x of SOUTH_DOORS) door("s", x, 2.4, 2.5);
 for (const c of SOUTH_PORCHES) {
   const F = BZ0 - 0.2; // face of the frame
   const open = c === 10; // the right-hand doors of this entrance are open: the shop
-  if (!open) m.vbox(c, BZ0 - 0.1, 9, 0.2, 7.2, C.render);
+  if (!open) m.vbox(c, BZ0 - 0.1, 9, 0.2, 8, C.render);
   else {
-    m.vbox((c - 4.5 + HALL_DOOR[0]) / 2, BZ0 - 0.1, HALL_DOOR[0] - (c - 4.5), 0.2, 7.2, C.render);
-    m.vbox((HALL_DOOR[1] + SHOP_DOOR[0]) / 2, BZ0 - 0.1, SHOP_DOOR[0] - HALL_DOOR[1], 0.2, 7.2, C.render);
-    m.vbox((HALL_DOOR[0] + HALL_DOOR[1]) / 2, BZ0 - 0.1, HALL_DOOR[1] - HALL_DOOR[0], 0.2, 7.2 - 2.3, C.render, 2.3);
-    m.vbox((SHOP_DOOR[1] + c + 4.5) / 2, BZ0 - 0.1, c + 4.5 - SHOP_DOOR[1], 0.2, 7.2, C.render);
-    m.vbox((SHOP_DOOR[0] + SHOP_DOOR[1]) / 2, BZ0 - 0.1, SHOP_DOOR[1] - SHOP_DOOR[0], 0.2, 7.2 - 2.3, C.render, 2.3);
+    m.vbox((c - 4.5 + HALL_DOOR[0]) / 2, BZ0 - 0.1, HALL_DOOR[0] - (c - 4.5), 0.2, 8, C.render);
+    m.vbox((HALL_DOOR[1] + SHOP_DOOR[0]) / 2, BZ0 - 0.1, SHOP_DOOR[0] - HALL_DOOR[1], 0.2, 8, C.render);
+    m.vbox((HALL_DOOR[0] + HALL_DOOR[1]) / 2, BZ0 - 0.1, HALL_DOOR[1] - HALL_DOOR[0], 0.2, 8 - 2.3, C.render, 2.3);
+    m.vbox((SHOP_DOOR[1] + c + 4.5) / 2, BZ0 - 0.1, c + 4.5 - SHOP_DOOR[1], 0.2, 8, C.render);
+    m.vbox((SHOP_DOOR[0] + SHOP_DOOR[1]) / 2, BZ0 - 0.1, SHOP_DOOR[1] - SHOP_DOOR[0], 0.2, 8 - 2.3, C.render, 2.3);
   }
   for (const side of [-1, 1]) {
-    m.deco({ t: "box", x: c + side * 2.25, y: 7.75, z: BZ0 - 0.1, w: 4.75, h: 0.5, d: 0.2, color: C.render, rz: -side * 0.3 });
+    m.deco({ t: "box", x: c + side * 2.25, y: 8.55, z: BZ0 - 0.1, w: 4.75, h: 0.5, d: 0.2, color: C.render, rz: -side * 0.3 });
     // a pair of glazed doors with a transom, tall windows above
     const x = c + side * 2;
     if (open) {
@@ -201,18 +201,18 @@ for (const c of SOUTH_PORCHES) {
       m.vbox(x, F - 0.04, 3.1, 0.05, 0.45, C.glass, 2.25);
       for (const dx of [-0.78, 0, 0.78]) m.vbox(x + dx, F - 0.06, 0.07, 0.05, 2.15, C.frame, 0.05);
     }
-    m.vbox(x, F - 0.02, 3.3, 0.05, 2.4, C.frame, 4.45);
-    m.vbox(x, F - 0.04, 3.1, 0.05, 2.2, C.glass, 4.55);
-    for (const dx of [-0.52, 0.52]) m.vbox(x + dx, F - 0.06, 0.07, 0.05, 2.2, C.frame, 4.55);
-    m.vbox(x, F - 0.06, 3.1, 0.05, 0.07, C.frame, 5.25);
+    m.vbox(x, F - 0.02, 3.3, 0.05, 2.4, C.frame, 4.95);
+    m.vbox(x, F - 0.04, 3.1, 0.05, 2.2, C.glass, 5.05);
+    for (const dx of [-0.52, 0.52]) m.vbox(x + dx, F - 0.06, 0.07, 0.05, 2.2, C.frame, 5.05);
+    m.vbox(x, F - 0.06, 3.1, 0.05, 0.07, C.frame, 5.75);
   }
-  m.vbox(c, F - 0.03, 0.6, 0.06, 7.1, C.brick); // brick pier between the two halves
+  m.vbox(c, F - 0.03, 0.6, 0.06, 7.9, C.brick); // brick pier between the two halves
   m.vbox(c, F - 0.07, 7.4, 0.08, 0.85, C.white, 2.88); // sign band
   if (c === 10) { // the two companies of this entrance
     m.deco({ t: "sign", img: "fichepaie", x: c - 2, y: 3.305, z: F - 0.12, w: 2.15, h: 0.78 });
     m.deco({ t: "sign", img: "petanqueshop", x: c + 2, y: 3.305, z: F - 0.12, w: 2.9, h: 0.47 });
   }
-  m.vbox(c, F - 0.1, 0.3, 0.2, 0.22, "#3a3d42", 7.05); // floodlight
+  m.vbox(c, F - 0.1, 0.3, 0.2, 0.22, "#3a3d42", 7.85); // floodlight
   // clipped hedges either side of the path, from the pavement to the car park
   for (const side of [-1, 1]) {
     const hx = c + side * 3.6, z1 = rowZ(hx) + 1.9; // stops at the pavement along the spaces
@@ -226,32 +226,32 @@ m.vbox(20, BZ1 + 0.03, 1.3, 0.06, 0.12, C.frame, 2.2);
 for (const x of BACK_DOOR) m.vbox(x, BZ1 + 0.03, 0.1, 0.06, 2.3, C.frame);
 m.vbox(BACK_DOOR[0] - 0.03, BZ1 + 0.58, 0.05, 1.05, 2.15, "#55606b", 0.03);
 // west gable (on the street): beige frame with a pointed top, door and roller shutter, upstairs windows
-m.vbox(BX0 - 0.1, 6, 0.2, 10, 7.2, C.render);
-m.vbox(BX0 - 0.21, 6, 0.04, 8.4, 2.4, C.brick, 0.3); m.vbox(BX0 - 0.21, 6, 0.04, 8.4, 0.7, C.brick, 3.7);
+m.vbox(BX0 - 0.1, 6, 0.2, 10, 8, C.render);
+m.vbox(BX0 - 0.21, 6, 0.04, 8.4, 2.4, C.brick, 0.3); m.vbox(BX0 - 0.21, 6, 0.04, 8.4, 0.7, C.brick, 4);
 for (const side of [-1, 1]) {
-  m.deco({ t: "box", x: BX0 - 0.1, y: 7.75, z: 6 + side * 2.5, w: 5.25, h: 0.5, d: 0.2, color: C.render, r: Math.PI / 2, rz: side * 0.3 });
+  m.deco({ t: "box", x: BX0 - 0.1, y: 8.55, z: 6 + side * 2.5, w: 5.25, h: 0.5, d: 0.2, color: C.render, r: Math.PI / 2, rz: side * 0.3 });
 }
 {
   const gx = BX0 - 0.24;
   for (const z of [4.6, 7.4]) {
-    m.vbox(gx, z, 0.05, 2.5, 1.8, C.frame, 4.7);
-    m.vbox(gx - 0.02, z, 0.05, 2.3, 1.6, C.glass, 4.8);
-    m.vbox(gx - 0.04, z, 0.05, 0.07, 1.6, C.frame, 4.8);
+    m.vbox(gx, z, 0.05, 2.5, 1.8, C.frame, 5.3);
+    m.vbox(gx - 0.02, z, 0.05, 2.3, 1.6, C.glass, 5.4);
+    m.vbox(gx - 0.04, z, 0.05, 0.07, 1.6, C.frame, 5.4);
   }
   m.vbox(gx, 4.4, 0.05, 1.7, 2.4, C.frame); m.vbox(gx - 0.02, 4.4, 0.05, 1.5, 2.3, C.glassDark); // glazed door
   m.vbox(gx, 7.6, 0.05, 2.4, 2.6, C.shutter); // roller shutter
   for (let y = 0.3; y < 2.6; y += 0.3) m.vbox(gx - 0.02, 7.6, 0.03, 2.4, 0.03, "#b9b9b3", y);
-  m.vbox(BX0 - 0.12, 12.6, 0.05, 1, 0.9, "#8d9499", 7.1); // "26 bis" plate
+  m.vbox(BX0 - 0.12, 12.6, 0.05, 1, 0.9, "#8d9499", 7.9); // "26 bis" plate
 }
 // east gable
-for (const z of [1, 6, 11]) win("e", z, 5.5);
-win("e", 1, 2); win("e", 11, 2);
+for (const z of [1, 6, 11]) win("e", z, 6.1);
+win("e", 1, 2.1); win("e", 11, 2.1);
 // the east door (end of the shop's corridor) is open: frame and one leaf swung out
 m.vbox(BX1 + 0.03, 6, 0.06, 2, 0.12, C.frame, 2.2);
 for (const z of EAST_DOOR) m.vbox(BX1 + 0.03, z, 0.06, 0.1, 2.3, C.frame);
 m.vbox(BX1 + 0.85, EAST_DOOR[1] + 0.05, 1.6, 0.05, 2.15, "#55606b", 0.03);
 // downpipes, roof skylights and units (out of reach)
-for (const x of [-28, -12, 6, 18]) { m.vbox(x + 2, BZ0 - 0.07, 0.12, 0.12, 6.7, "#8d9499"); m.vbox(x, BZ1 + 0.07, 0.12, 0.12, 6.7, "#8d9499"); }
+for (const x of [-28, -12, 6, 18]) { m.vbox(x + 2, BZ0 - 0.07, 0.12, 0.12, 7.5, "#8d9499"); m.vbox(x, BZ1 + 0.07, 0.12, 0.12, 7.5, "#8d9499"); }
 for (const [x, z] of [[-24, 4], [-19, 9], [-13, 5], [-7, 10], [-1, 4], [5, 9], [11, 5]]) m.vbox(x, z, 1.2, 1.2, 0.35, C.skylight, BH);
 m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roofUnit, BH); m.vbox(18, 4, 1.3, 1.3, 0.8, C.roofUnit, BH);
 // the small white utility hut by the gable
@@ -303,8 +303,8 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.deco({ t: "paint", x: 12, z: -2, w: 2.2, d: 1.1, y: 0.012, color: "#3a3d42" }); // doormat
   // inside faces of the windows
   const pane = (x: number, z: number, alongX: boolean, w = 2.2) => {
-    m.vbox(x, z, alongX ? w + 0.2 : 0.04, alongX ? 0.04 : w + 0.2, 1.7, C.frame, 1.15);
-    m.vbox(x, z, alongX ? w : 0.06, alongX ? 0.06 : w, 1.5, "#bcd6e6", 1.25);
+    m.vbox(x, z, alongX ? w + 0.2 : 0.04, alongX ? 0.04 : w + 0.2, 1.7, C.frame, 1.25);
+    m.vbox(x, z, alongX ? w : 0.06, alongX ? 0.06 : w, 1.5, "#bcd6e6", 1.35);
   };
   pane(18, Z0 + 0.03, true); pane(X1 - 0.03, 1, false); pane(X1 - 0.03, 11, false); pane(12, Z1 - 0.03, true);
   for (const [x, z] of [[13, 1], [13, 4.6], [19.5, 1], [13.5, 11], [19.5, 11], [19.5, 6]]) m.vbox(x, z, 1.2, 0.3, 0.05, "#fffdf2", CEIL - 0.12); // ceiling lights
