@@ -23,3 +23,4 @@ Plusieurs agents travaillent en parallèle, chacun sur sa branche et dans son wo
 - `docs/workflow.md` : pour lancer le jeu à côté des autres agents, tester, commiter, fusionner et
   se coordonner avec les autres sessions.
 - `docs/da-brief.md` : périmètre et contraintes de la direction artistique.
+- `docs/avatars.md` : pour ajouter un personnage personnalisé (préparation du `.glb`, branchement, vérifications).

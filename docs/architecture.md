@@ -137,6 +137,7 @@ dans `lab.html?scene`). Tests : `scripts/test-weather.ts`, `scripts/test-weather
   (`Torso`, `UpperArm.R`, `Index1.R`…), donc `avatar.ts`, `podium.ts` et le lab n'ont rien de particulier à
   faire. Une rotation écrite pour un os du kit passe par `Kit.frames` (voir le bras levé du podium). Le fichier
   se prépare avec `scripts/prep-avatar.mjs <nom> <export.glb>` (une entrée par avatar dans `AVATARS` : noms
-  d'os, T-pose, partie teintée) ; la matière nommée dans `KINDS` est celle qui prend la couleur.
+  d'os, T-pose, partie teintée) ; la matière nommée dans `KINDS` est celle qui prend la couleur. Marche à
+  suivre complète : `docs/avatars.md`.
 - **Mannequins** : ce sont des `Player` avec `dummy = true`, sans client. Toute boucle sur les joueurs qui
   envoie un message ou classe les joueurs en tient compte.
