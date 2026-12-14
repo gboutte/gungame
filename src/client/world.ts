@@ -391,9 +391,8 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   boxAt(sx, -0.25, 0, 9.4, 0.2, 500, ASPHALT, 0.02);
   boxAt(sx - 6.4, -0.2, 0, 3.4, 0.2, 500, PAVE, 0.02);
   for (let z = -120; z <= 120; z += 7) boxAt(sx, -0.05, z, 0.16, 0.012, 3, "#e8e4d8", 0);
-  for (const z of [-18, 18]) boxAt(-hx - 2, -0.19, z, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the two ways in, behind the containers
-  for (let z = -hz + 3; z < hz; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
-    if (Math.abs(Math.abs(z) - 18) < 4) continue;
+  for (const z of [-12.9, 18]) boxAt(-hx - 2, -0.19, z, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the two ways in, behind the containers
+  for (let z = -8; z < 14; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
     boxAt(-hx - 0.5, 0, z, 0.16, 0.9, 0.16, "#8a6a4a", 0.04);
     boxAt(-hx - 0.5, 0.62, z + 1.6, 0.08, 0.12, 3.2, "#8a6a4a", 0.04);
   }

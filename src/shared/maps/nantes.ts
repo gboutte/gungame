@@ -1,10 +1,13 @@
 // "Marché Commun": an office building and its car park in a business park of Nantes (94 x 46 m),
 // modelled on the real plot at 26 bis rue du Marché Commun (satellite view + street view), turned so
-// the building runs east-west and enlarged by about 15 %.
+// the building runs east-west and enlarged by about 15 %. As on the real plot, the south car park is
+// not parallel to the building: the row of spaces, the lane and the south hedge run 8.6° off its
+// facade, so the lawn between them widens towards the east (see `P`).
 //   Centre — the two-storey office building (60 x 18 m: brick, beige bands, blue cladding on top),
 //            closed for now: a solid block to fight around
-//   South  — pavement, lawn band, a row of 24 angled parking spaces, the main lane
-//   East   — a row of 11 angled spaces by the building, a lane, a row of 14 spaces along the hedge
+//   South  — pavement, wedge of lawn, a slanted row of 24 parking spaces, the main lane
+//   East   — a row of 12 spaces by the building with a planted island at each end, a lane, a row of
+//            14 spaces along the hedge
 //   North  — service alley behind the building
 //   West   — driveway along the street; both ways out to the street are closed by a container
 // No walls: hedges all around, an invisible wall behind them, the neighbours drawn as scenery ("bizpark").
@@ -25,23 +28,43 @@ const C = {
   carBlack: "#3a3d42", carGreen: "#3f6f55", carSand: "#bfae8a", carSilver: "#b4b9bd",
 };
 
-const HX = 47, HZ = 23;
+// HZ covers the slanted south boundary (z -16 in the west, -32 in the east); the plot ends at z = 23 in
+// the north, the strip beyond is the neighbour's yard.
+const HX = 47, HZ = 33, NZ = 23;
 const m = new MapBuilder(HX, HZ, C.asphalt);
 
 // ------------------------------------------------------------------ boundary: invisible wall, hedges, containers
-for (const [cx, cz, sx, sz] of [[0, HZ + 0.5, HX * 2 + 2, 1], [0, -HZ - 0.5, HX * 2 + 2, 1], [-HX - 0.5, 0, 1, HZ * 2], [HX + 0.5, 0, 1, HZ * 2]]) {
+for (const [cx, cz, sx, sz] of [[0, NZ + 0.5, HX * 2 + 2, 1], [-HX - 0.5, 0, 1, HZ * 2], [HX + 0.5, 0, 1, HZ * 2]]) {
   m.box(cx, cz, sx, sz, 40, "#000000", "prop");
 }
+// South car park frame: `u` metres along the row of spaces from its west end, `v` metres south of the
+// line of their heads. That line leaves the building's south-west corner 2 m away and drifts south.
+const ROW_ANG = 0.15, RC = Math.cos(ROW_ANG), RS = Math.sin(ROW_ANG);
+const P = (u: number, v: number): [number, number] => [-38 + u * RC - v * RS, -4.85 - u * RS - v * RC];
+const SPACE_D = 5.6, LANE_END = 12.6; // spaces v 0..5.6, lane to v 12.6, then the hedge
+/** z of the south hedge's inner face at x. */
+const hedgeZ = (x: number) => -4.85 - (x + 38) * (RS / RC) - LANE_END / RC;
 const hedge = (x0: number, z0: number, x1: number, z1: number, h = 1.8) => {
   m.rect(x0, z0, x1, z1, h, C.hedge, "block");
   m.vbox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0) - 0.3, Math.abs(z1 - z0) - 0.3, 0.12, C.hedgeTop, h);
 };
-hedge(-HX, 21.6, HX, HZ);
-hedge(-HX, -HZ, 44.8, -21.6);
+hedge(-HX, 21.6, HX, NZ);
 hedge(45.6, -8.7, HX, 21.6);
-hedge(-HX, -14.8, -45.6, 14.8);
+hedge(45.6, hedgeZ(46.3), HX, -21.2);
+hedge(-HX, -9.7, -45.6, 14.8);
+// slanted south hedge: one turned box to look at, 2 m steps to collide with, the invisible wall behind
+{
+  const [cx, cz] = P(40.5, LANE_END + 0.7);
+  m.deco({ t: "box", x: cx, y: 0.9, z: cz, w: 97, h: 1.8, d: 1.4, color: C.hedge, r: ROW_ANG });
+  m.deco({ t: "box", x: cx, y: 1.86, z: cz, w: 97, h: 0.12, d: 1.1, color: C.hedgeTop, r: ROW_ANG });
+  for (let x = -HX; x < HX; x += 2) {
+    const z = hedgeZ(x + 1);
+    m.rect(x, z - 1.4, x + 2, z + 0.1, 1.8, "#000000", "prop");
+    m.rect(x, z - 2.6, x + 2, z - 1.4, 40, "#000000", "prop");
+  }
+}
 const c20 = (cx: number, cz: number, color: string) => m.box(cx, cz, 2.44, 6.1, 2.6, color, "container");
-c20(-46.1, -18, C.blue); // the two ways out to the street
+c20(-46.1, -12.9, C.blue); // the two ways out to the street
 c20(-46.1, 18, C.green);
 m.box(46.1, -15, 2.44, 12.2, 2.6, C.orange, "container"); // the orange container on the east boundary
 
@@ -159,63 +182,96 @@ const lamp = (x: number, z: number, r: number) => {
   m.box(x, z, 0.3, 0.3, 4.5, "#000000", "prop");
 };
 
-// ------------------------------------------------------------------ south: pavement, lawn band, 24 angled spaces, lane
-// lawn band z -9..-5 with a kerb on the car park side; paved crossings in front of both doors
-m.vbox(-7, -9.08, 62, 0.16, 0.13, C.curb);
-for (const x of [-33, -27, -17, 1, 6, 17]) shrub(x, -7);
-shrub(-21.5, -6.4, 0.8); shrub(-1.5, -7.5, 0.8);
-tree(-30, -6.8, 0.9); tree(14.5, -7); tree(21.5, -6.2, 1.1);
-lamp(-24, -8.2, 0); lamp(3.5, -8.2, 0);
+// ------------------------------------------------------------------ south: pavement, wedge of lawn, 24 slanted spaces, lane
+// Smooth surfaces over the tiles, so the slanted edges of the lawn and of the hedge foot are straight.
+const SURF = 0.012; // markings sit on these surfaces
+{
+  const [rx, rz] = P(31.2, SPACE_D / 2), [lx, lz] = P(40.5, (SPACE_D + LANE_END) / 2 + 0.1);
+  m.deco({ t: "paint", x: rx, z: rz, w: 62.9, d: SPACE_D, r: ROW_ANG, color: "#5e6166" });
+  m.deco({ t: "paint", x: lx, z: lz, w: 97, d: LANE_END - SPACE_D + 0.3, r: ROW_ANG, color: "#66696e" });
+  const [kx, kz] = P(31.2, -0.08);
+  m.deco({ t: "box", x: kx, y: 0.065, z: kz, w: 62.9, h: 0.13, d: 0.16, color: C.curb, r: ROW_ANG }); // kerb
+}
+// the lawn is a wedge: 2 m deep at the west corner, 11 m at the east end
+shrub(-27, -5.8, 0.7); shrub(-21.5, -6.4, 0.8); shrub(-17, -6.6);
+shrub(-1.5, -7.5, 0.8); shrub(1, -8.6); shrub(6, -7); shrub(10.5, -10.2); shrub(17, -11.4, 0.9);
+tree(8, -8.2, 0.9); tree(14.5, -9); tree(21.5, -7); tree(20.5, -11.8, 1.1);
+lamp(-12, -7.4, 0); lamp(3.5, -8.6, 0);
 // picnic table on the east lawn
 m.box(18, -7.2, 1.8, 0.8, 0.08, C.wood, "block", 0.68);
 m.box(18, -6.5, 1.8, 0.3, 0.42, C.wood, "block"); m.box(18, -7.9, 1.8, 0.3, 0.42, C.wood, "block");
 m.vbox(17.3, -7.2, 0.1, 1.5, 0.68, C.wood); m.vbox(18.7, -7.2, 0.1, 1.5, 0.68, C.wood);
-// the row: 24 spaces 2.6 m wide (x -39..23.4, z -15..-9), lines 15° off the building's perpendicular
-const S_ANG = 0.267, S_PITCH = 2.6, S_X0 = -39;
-for (let k = 0; k <= 24; k++) m.deco({ t: "paint", x: S_X0 + k * S_PITCH, z: -12, w: 0.12, d: 6.2, r: S_ANG, color: C.white });
-const sx = (k: number) => S_X0 + (k + 0.5) * S_PITCH;
-const S_IN = S_ANG - Math.PI / 2, S_OUT = S_ANG + Math.PI / 2; // nose to the building / to the lane
-car(m, sx(0), -12, S_IN, C.carSilver);
-car(m, sx(1), -12.1, S_OUT, C.carBlack);
-car(m, sx(2), -11.9, S_IN, C.carGrey);
-car(m, sx(5), -12, S_IN, C.carRed);
-car(m, sx(8), -12.1, S_OUT, C.carBlue);
-gallardo(m, sx(10), -12, S_IN); // provisional spots, by the entrance
-diavel(m, sx(11) - 0.3, -12.4, S_IN);
-van(m, sx(14), -12.2, S_IN, C.carWhite);
-car(m, sx(17), -11.9, S_IN, C.carSand);
-car(m, sx(20), -12, S_OUT, C.carBlack);
-car(m, sx(21), -12.1, S_IN, C.carSilver);
-m.deco({ t: "paint", x: sx(12), z: -12, w: 2.2, d: 5.6, r: S_ANG, color: "#3f6fb0" }); // disabled space by the door
-// lane: repaired asphalt patches (as on the satellite view), arrows, drains
-m.deco({ t: "paint", x: 1, z: -17.5, w: 7.5, d: 3.6, r: 0.04, color: "#4c4f54" });
-m.deco({ t: "paint", x: -36.5, z: -17.8, w: 3.4, d: 2.6, r: 0.06, color: "#4c4f54" });
-for (const x of [-22, 14]) {
-  m.deco({ t: "paint", x, z: -18, w: 2.4, d: 0.16, color: C.white });
-  m.deco({ t: "paint", x: x - 1.1, z: -17.7, w: 0.9, d: 0.16, r: -0.7, color: C.white });
-  m.deco({ t: "paint", x: x - 1.1, z: -18.3, w: 0.9, d: 0.16, r: 0.7, color: C.white });
+// the row: 24 spaces 2.6 m wide, square to the row (not to the building)
+const S_PITCH = 2.6;
+for (let k = 0; k <= 24; k++) {
+  const [x, z] = P(k * S_PITCH, SPACE_D / 2);
+  m.deco({ t: "paint", x, z, y: SURF, w: 0.12, d: SPACE_D, r: ROW_ANG, color: C.white });
 }
-m.deco({ t: "manhole", x: -9, z: -17 });
-m.deco({ t: "grate", x: 20, z: -15.6 });
-m.deco({ t: "grate", x: -28, z: -15.6 });
-m.deco({ t: "oil", x: sx(6), z: -12.5, s: 0.6 });
-m.deco({ t: "oil", x: sx(18), z: -11.6, s: 0.5 });
-for (const x of [-26, -6, 12, 30]) shrub(x, -20.9, 0.9); // shrubs at the foot of the south hedge
+const slot = (k: number, du = 0, dv = 0) => P((k + 0.5) * S_PITCH + du, SPACE_D / 2 + dv);
+const S_IN = ROW_ANG - Math.PI / 2, S_OUT = ROW_ANG + Math.PI / 2; // nose to the building / to the lane
+car(m, ...slot(0), S_IN, C.carSilver);
+car(m, ...slot(1, 0, 0.1), S_OUT, C.carBlack);
+car(m, ...slot(2, 0, -0.1), S_IN, C.carGrey);
+car(m, ...slot(5), S_IN, C.carRed);
+car(m, ...slot(8, 0, 0.1), S_OUT, C.carBlue);
+car(m, ...slot(11), S_IN, C.carGreen);
+van(m, ...slot(14, 0, 0.2), S_IN, C.carWhite);
+car(m, ...slot(17, 0, -0.1), S_IN, C.carSand);
+car(m, ...slot(20), S_OUT, C.carBlack);
+car(m, ...slot(21, 0, 0.1), S_IN, C.carSilver);
+{
+  const [x, z] = slot(12);
+  m.deco({ t: "paint", x, z, y: SURF, w: 2.2, d: 5.2, r: ROW_ANG, color: "#3f6fb0" }); // disabled space by the door
+}
+// lane: repaired asphalt patches (as on the satellite view), arrows, drains
+const mark = (u: number, v: number, w: number, d: number, color: string, r = 0) => {
+  const [x, z] = P(u, v);
+  m.deco({ t: "paint", x, z, y: SURF, w, d, r: ROW_ANG + r, color });
+};
+mark(40, 9.2, 7.5, 3.6, "#4c4f54", 0.03);
+mark(3, 9.6, 3.4, 2.6, "#4c4f54", 0.05);
+for (const u of [18, 54]) {
+  mark(u, 9.1, 2.4, 0.16, C.white);
+  mark(u - 1.1, 8.8, 0.9, 0.16, C.white, -0.7);
+  mark(u - 1.1, 9.4, 0.9, 0.16, C.white, 0.7);
+}
+{
+  const at = (u: number, v: number) => { const [x, z] = P(u, v); return { x, z, y: SURF }; };
+  m.deco({ t: "manhole", ...at(30, 8.6) });
+  m.deco({ t: "grate", ...at(12, 6.2), r: ROW_ANG });
+  m.deco({ t: "grate", ...at(58, 6.2), r: ROW_ANG });
+  m.deco({ t: "oil", ...at(6.5 * S_PITCH, 3.2), s: 0.6 });
+  m.deco({ t: "oil", ...at(18.5 * S_PITCH, 2.5), s: 0.5 });
+}
+for (const u of [14, 34, 52, 70]) shrub(...P(u, LANE_END - 0.5), 0.9); // shrubs at the foot of the south hedge
 
-// ------------------------------------------------------------------ east: 11 angled spaces by the building, lane, 14 spaces along the hedge
-const B_ANG = 0.235, E_PITCH = 2.6;
-for (let k = 0; k <= 11; k++) m.deco({ t: "paint", x: 28, z: 20.6 - k * E_PITCH, w: 6.15, d: 0.12, r: B_ANG, color: C.white });
+// ------------------------------------------------------------------ east: 12 spaces by the building between two islands, lane, 14 spaces along the hedge
+// The row by the building is parallel to its east face and longer than it: it starts just north of the
+// north facade and ends 14 m south of the south one, where the south lane passes.
+const E_PITCH = 2.6, B_Z0 = 14.6;
+for (let k = 0; k <= 12; k++) m.deco({ t: "paint", x: 28, z: B_Z0 - k * E_PITCH, w: 6, d: 0.12, color: C.white });
 for (let k = 0; k <= 14; k++) m.deco({ t: "paint", x: 42, z: 21 - k * E_PITCH, w: 6, d: 0.12, color: C.white });
-const bz = (k: number) => 20.6 - (k + 0.5) * E_PITCH, az = (k: number) => 21 - (k + 0.5) * E_PITCH;
-car(m, 28, bz(0), B_ANG + Math.PI, C.carWhite);
-car(m, 28.1, bz(3), B_ANG + Math.PI, C.carBlack);
-car(m, 27.9, bz(7), B_ANG, C.carGreen);
+/** Space n of the row by the building, counted from the south end (1..12). */
+const bz = (n: number) => B_Z0 - (12 - n + 0.5) * E_PITCH;
+const az = (k: number) => 21 - (k + 0.5) * E_PITCH;
+// planted islands at both ends of the row
+const island = (z0: number, z1: number) => {
+  m.rect(25, z0, 31, z1, 0.15, "#73a154", "block");
+  m.vbox(28, (z0 + z1) / 2, 6.16, Math.abs(z1 - z0) + 0.16, 0.13, C.curb);
+};
+island(14.8, 18.2); island(-20.3, -16.8);
+tree(27, 16.5, 0.9);
+tree(28.5, -18.6); shrub(26.2, -18, 0.8);
+car(m, 28, bz(12), Math.PI, C.carWhite);
+car(m, 28.1, bz(9), Math.PI, C.carBlack);
+gallardo(m, 28, bz(6), 0);
+diavel(m, 28.2, bz(5), 0);
+car(m, 27.9, bz(2), 0, C.carGreen);
 car(m, 42.2, az(4), 0, C.carBlue);
 car(m, 42.1, az(9), 0, C.carBlack);
 car(m, 42.3, az(10), Math.PI, C.carSilver);
 car(m, 42.2, az(12), 0, C.carRed);
-m.vbox(25.08, 6.3, 0.16, 28.6, 0.13, C.curb);
-tree(24.2, 18.6, 0.9);
+m.vbox(25.08, -1, 0.16, 31.2, 0.13, C.curb);
 lamp(45.1, 3, Math.PI / 2);
 m.prop("cone", 33, -11.5);
 m.deco({ t: "oil", x: 41.5, z: az(6), s: 0.6 });
@@ -241,14 +297,14 @@ m.deco({ t: "manhole", x: 20, z: 18.4 });
 
 // ------------------------------------------------------------------ west: driveway along the street
 // "26 bis" totem, wheelie bins, concrete bollards at both ways out, a big tree
-m.box(-44.6, -11, 0.3, 1.3, 3, C.totem, "block");
-m.vbox(-44.6, -11, 0.34, 1.34, 0.7, C.white, 2.2);
-bin(-44.4, -8.6, C.binGrey); bin(-44.4, -7.7, C.binBlue); bin(-44.4, -6.8, C.binBlack);
-for (const z of [-21, -15, 15, 21]) bollard(-44.2, z);
+m.box(-44.6, -7.6, 0.3, 1.3, 3, C.totem, "block");
+m.vbox(-44.6, -7.6, 0.34, 1.34, 0.7, C.white, 2.2);
+bin(-44.4, 0, C.binGrey); bin(-44.4, 0.9, C.binBlue); bin(-44.4, 1.8, C.binBlack);
+for (const z of [-16.2, -9.4, 15, 21]) bollard(-44.2, z);
 tree(-43.6, -3.2, 1.2);
 shrub(-44.4, 4); shrub(-44.3, 9.5, 0.9);
 m.prop("cone", -41, 14.6);
-m.deco({ t: "paint", x: -42.5, z: -14.9, w: 5, d: 0.3, color: C.white }); // give-way lines
+m.deco({ t: "paint", x: -44.6, z: -12.9, y: SURF, w: 0.3, d: 5, color: C.white }); // give-way lines
 m.deco({ t: "paint", x: -42.5, z: 14.9, w: 5, d: 0.3, color: C.white });
 m.deco({ t: "manhole", x: -41, z: 3 });
 
@@ -260,6 +316,9 @@ const lamps: LampDef[] = [
   L(BX0 - 0.2, 3.6, 2, -1, 0, 7), L(BX0 - 0.2, 3.6, 10, -1, 0, 7), L(BX1, 3.6, 2, 1, 0, 7), L(BX1, 3.6, 10, 1, 0, 7),
 ];
 
+/** Spawn in the south car park frame. */
+const at = (u: number, v: number, yaw?: number) => { const [x, z] = P(u, v); return spawn(x, 0, z, yaw); };
+
 export const NANTES: MapDef = {
   id: "nantes",
   name: "Marché Commun",
@@ -267,9 +326,9 @@ export const NANTES: MapDef = {
   boxes: m.boxes,
   spawns: [
     // south lane
-    spawn(-30, 0, -18), spawn(-10, 0, -18.5), spawn(8, 0, -18), spawn(30, 0, -18),
+    at(8, 9.5), at(48, 9.8), at(66, 9.5), at(84, 9),
     // east car park
-    spawn(35, 0, -12), spawn(35, 0, 4), spawn(35, 0, 17), spawn(30, 0, -12),
+    spawn(35, 0, -12), spawn(35, 0, 4), spawn(35, 0, 17.5), spawn(34, 0, -19),
     // north alley
     spawn(-22, 0, 18.3), spawn(-8, 0, 17.6), spawn(6, 0, 18.3), spawn(20, 0, 18.3),
     // west driveway
@@ -279,8 +338,8 @@ export const NANTES: MapDef = {
   ],
   closeSpawns: [
     spawn(-8, 0, -4.2, Math.PI), spawn(-6.5, 0, -6.8, Math.PI), spawn(-9.5, 0, -7, Math.PI), spawn(-3, 0, -4.2, Math.PI),
-    spawn(-13, 0, -4.2, Math.PI), spawn(-8, 0, -17.5, 0), spawn(-4, 0, -18.5, 0), spawn(-12, 0, -18.5, 0),
-    spawn(-0.5, 0, -19.5, -Math.PI / 2), spawn(-16, 0, -17.5, Math.PI / 2), spawn(5.5, 0, -19.5, -Math.PI / 2), spawn(-14.5, 0, -6.5, Math.PI / 2),
+    spawn(-13, 0, -4.2, Math.PI), at(30.5, 9.3, 0), at(34.5, 10.4, 0), at(26.5, 10.4, 0),
+    at(38, 11.2, -Math.PI / 2), at(22, 9.3, Math.PI / 2), at(42, 9.6, -Math.PI / 2), spawn(-14.5, 0, -6.5, Math.PI / 2),
   ],
   halfX: HX,
   halfZ: HZ,
@@ -289,13 +348,15 @@ export const NANTES: MapDef = {
     grout: "#4d4f53",
     color: (x, z, odd) => {
       const lawn = odd ? "#6f9c50" : "#78a658", paved = odd ? "#a9a79e" : "#b1afa6", space = odd ? "#5b5e63" : "#606368";
-      if (z > 21 || z < -21 || x > 45 || x < -45) return lawn; // foot of the hedges
-      if (z > -9 && z < -5 && x > -37 && x < 25) return (x > -11 && x < -5) || (x > 11 && x < 13) ? paved : lawn; // lawn band, crossings
+      const south = hedgeZ(x);
+      if (z > NZ) return odd ? "#5f6267" : "#63666a"; // the north neighbour's yard
+      if (z < south - 4) return odd ? "#5f6267" : "#63666a"; // the south neighbour's lane
+      if (z > 21 || z < south + 1.5 || x > 45 || x < -45) return lawn; // foot of the hedges
+      if (z < -5 && x > -37 && x < 23 && z > -3.7 - (x + 38) * 0.151) return (x > -11 && x < -5) || (x > 11 && x < 13) ? paved : lawn; // lawn wedge, crossings
       if (z > -5 && z < -3 && x > -39 && x < 25) return paved; // pavement along the south facade
-      if (x > 23 && x < 25 && z > -5 && z < 21) return paved; // east pavement
+      if (x > 23 && x < 25 && z > -5 && z < 15) return paved; // east pavement
       if (x > -39 && x < -37 && z > -5 && z < 15) return paved; // gable apron
-      if (z > -15 && z < -9 && x > -39 && x < 23) return space;
-      if (x > 25 && x < 31 && z > -9 && z < 21) return space;
+      if (x > 25 && x < 31 && z > -17 && z < 15) return space;
       if (x > 39 && x < 45 && z > -15 && z < 21) return space;
       return odd ? "#63666b" : "#696c71"; // asphalt
     },
@@ -304,5 +365,5 @@ export const NANTES: MapDef = {
   land: "#8f9a84",
   lamps,
   decor: m.decor,
-  podium: { x: -5, y: 0, z: -9, yaw: -Math.PI / 2 },
+  podium: { x: -5, y: 0, z: -10, yaw: -Math.PI / 2 },
 };
