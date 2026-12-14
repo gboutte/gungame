@@ -1,7 +1,7 @@
 // Match settings chosen by the room owner (at creation, then from the F2 menu).
 import { WEAPONS } from "./weapons";
 import { MAX_PLAYERS } from "./constants";
-import { DEFAULT_MAP_ID, MAP_IDS, MAP_RANDOM, getMap } from "./map";
+import { MAP_IDS, MAP_RANDOM, getMap } from "./map";
 import { TIME_IDS, TIME_NAMES, TIME_RANDOM, WEATHER_IDS, WEATHER_NAMES, WEATHER_RANDOM, type TimeId, type WeatherId } from "./weather";
 
 export type LadderMode = "normal" | "short" | "random" | "reverse" | "only";
@@ -45,7 +45,7 @@ export interface GameSettings {
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
-  map: DEFAULT_MAP_ID,
+  map: MAP_RANDOM, // a new map drawn for each match unless the owner picks one
   weather: WEATHER_RANDOM,
   time: TIME_RANDOM,
   ladder: "normal",
