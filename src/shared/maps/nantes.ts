@@ -20,7 +20,7 @@
 //     keep their size).
 // Vehicles, kit props and the second flight of stairs are placed at their real size (`fixed`).
 import { MapBuilder, spawn, type MapDef, type LampDef, type SpawnPoint } from "./builder";
-import { car as car0, van as van0, gallardo as gallardo0, diavel as diavel0, warningTriangle as warningTriangle0 } from "./vehicles";
+import { car as car0, van as van0, gallardo as gallardo0, diavel as diavel0, cutBike as cutBike0, warningTriangle as warningTriangle0 } from "./vehicles";
 
 const C = {
   asphalt: "#63666b",
@@ -136,7 +136,7 @@ const fixed = (fn: () => void) => {
 /** A vehicle helper taking plan coordinates: the vehicle keeps its real size. */
 const real = <A extends unknown[]>(f: (b: MapBuilder, x: number, z: number, ...a: A) => void) =>
   (b: MapBuilder, x: number, z: number, ...a: A) => fixed(() => f(b, x * K, z * K, ...a));
-const car = real(car0), van = real(van0), gallardo = real(gallardo0), diavel = real(diavel0), warningTriangle = real(warningTriangle0);
+const car = real(car0), van = real(van0), gallardo = real(gallardo0), diavel = real(diavel0), cutBike = real(cutBike0), warningTriangle = real(warningTriangle0);
 { // kit props too
   const prop0 = m.prop.bind(m);
   m.prop = (p, x, z, o = {}) => {
@@ -732,6 +732,7 @@ car(m, 28, bz(12), Math.PI, C.carWhite);
 car(m, 28.1, bz(9), Math.PI, C.carBlack);
 gallardo(m, 28, bz(6), 0);
 diavel(m, 28.2, bz(5), 0);
+cutBike(m, 34, -4, 0.5); // lying in the east alley, sawn in two
 car(m, 27.9, bz(2), 0, C.carGreen);
 car(m, 42.2, az(4), 0, C.carBlue);
 car(m, 42.1, A_Z0 - 9 * E_PITCH, 0, C.carBlack); // badly parked: astride the line between spaces 7 and 8 from the south

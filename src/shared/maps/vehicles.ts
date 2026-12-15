@@ -136,3 +136,30 @@ export function diavel(m: MapBuilder, x: number, z: number, r: number, color = "
     [-0.1, 0.14, 0.26, 0.05, 0.3, 0.04, DARK, 0.3], // side stand
   ], [[2.2, 0.55, 0, 1.1]]);
 }
+
+/** A bicycle lying flat on the ground, cut in two through the middle of its frame: the halves lie apart. */
+export function cutBike(m: MapBuilder, x: number, z: number, r: number, color = "#2f7fc1") {
+  const STEEL = "#9a9ea2", Y = 0.03, H = 0.05;
+  const c = Math.cos(r), s = Math.sin(r);
+  // a wheel lying flat: two squares at 45 degrees read as round; tyre, then the spokes as a darker disc
+  const wheel = (wx: number, wz: number, wr: number) => {
+    for (const a of [0, Math.PI / 4]) place(m, wx, wz, wr + a, [
+      [0, Y, 0, 0.62, H, 0.62, TYRE], [0, Y + 0.004, 0, 0.5, H, 0.5, "#5a5e64"], [0, Y + 0.008, 0, 0.1, H, 0.1, STEEL],
+    ], []);
+  };
+  // rear half: wheel, chain stay, chainring, seat tube with the saddle, stubs of the two cut tubes
+  const rx = x - 0.62 * c, rz = z + 0.62 * s, rr = r + 0.3;
+  wheel(rx - 0.45 * Math.cos(rr), rz + 0.45 * Math.sin(rr), rr);
+  place(m, rx, rz, rr, [
+    [-0.2, Y + 0.02, 0, 0.5, H, 0.04, color], [0.05, Y + 0.03, 0, 0.16, H, 0.16, STEEL],
+    [0.02, Y + 0.02, 0.24, 0.04, H, 0.5, color], [0.02, Y + 0.03, 0.55, 0.24, 0.07, 0.12, "#17181a"],
+    [0.17, Y + 0.02, 0.42, 0.3, H, 0.04, color], [0.2, Y + 0.02, 0.12, 0.3, H, 0.04, color],
+  ], []);
+  // front half: wheel, fork, handlebar sticking up, stubs of the two cut tubes
+  const fx = x + 0.6 * c + 0.12 * s, fz = z - 0.6 * s + 0.12 * c, fr = r - 0.4;
+  wheel(fx + 0.45 * Math.cos(fr), fz - 0.45 * Math.sin(fr), fr);
+  place(m, fx, fz, fr, [
+    [0.42, Y + 0.02, 0.26, 0.04, H, 0.52, color], [0.42, 0.2, 0.52, 0.04, 0.4, 0.04, "#17181a"],
+    [0.24, Y + 0.02, 0.46, 0.34, H, 0.04, color], [0.2, Y + 0.02, 0.22, 0.34, H, 0.04, color],
+  ], []);
+}
