@@ -1,10 +1,10 @@
-// "Marché Commun": an office building and its car park in a business park of Nantes (94 x 46 m),
+// "Marché Commun": an office building and its car park in a business park of Nantes (101 x 49 m),
 // modelled on the real plot at 26 bis rue du Marché Commun (satellite view + street view), turned so
 // the building runs east-west and enlarged by about 15 %. As on the real plot, the south car park is
 // not parallel to the building: the row of spaces, the lane and the south hedge run 10° off its
 // facade, so the lawn between them widens towards the east (see `P`).
-//   Centre — the two-storey office building (60 x 18 m: brick, beige bands, blue cladding on top),
-//            closed for now: a solid block to fight around
+//   Centre — the two-storey office building (65 x 23 m, 10.4 m high: brick, beige bands, blue cladding
+//            on top); its east part can be entered on both floors
 //   South  — pavement, wedge of lawn, a slanted row of 24 parking spaces, the main lane
 //   East   — a row of 12 spaces by the building with a planted island at each end, a lane, a row of
 //            16 spaces along the hedge, then a closed gate with the orange container behind it
@@ -12,8 +12,15 @@
 //   West   — driveway along the street behind a hedge; the only way out, in the south-west corner,
 //            is closed by a container
 // No walls: hedges all around, an invisible wall behind them, the neighbours drawn as scenery ("bizpark").
-import { MapBuilder, spawn, type MapDef, type LampDef } from "./builder";
-import { car, van, gallardo, diavel, warningTriangle } from "./vehicles";
+//
+// UNITS. Everything below is written in the units of the first plan (parking spaces 2.6 m wide, ceilings
+// at 3.9 m and 7.6 m), then enlarged in one go at the end of the file, see "plan units to metres":
+//   - horizontally, every position and size is multiplied by K (spaces 2.8 m wide, same layout);
+//   - inside the building, heights go through `lift` (higher ceilings, doors, windows and furniture
+//     keep their size).
+// Vehicles, kit props and the second flight of stairs are placed at their real size (`fixed`).
+import { MapBuilder, spawn, type MapDef, type LampDef, type SpawnPoint } from "./builder";
+import { car as car0, van as van0, gallardo as gallardo0, diavel as diavel0, warningTriangle as warningTriangle0 } from "./vehicles";
 
 const C = {
   asphalt: "#63666b",
@@ -97,6 +104,46 @@ const HALL_DOOR: [number, number] = [7.3, 9.6], BACK_DOOR: [number, number] = [1
 // stairs, and the closed part of the upper floor above the warehouse. The rest is hollow: see the three
 // interior sections below.
 const WING = 15.6, NWZ = 8; // upstairs: west limit of the east wing, south limit of the closed part
+
+// ------------------------------------------------------------------ plan units to metres
+/** Horizontal scale: parking spaces 2.6 -> 2.8 m wide, the building and the plot grow with them. */
+const K = 2.8 / 2.6;
+/** For the scenery drawn around the plot (client). */
+export const NANTES_SCALE = K;
+/** Heights in the building, plan -> real: nothing moves below 2.9 m, then each ceiling is raised. */
+const LIFT: readonly (readonly [number, number])[] = [
+  [2.9, 2.9], [GCEIL, 4.1], [CEIL, 4.4], [SLAB, 4.8], [UP, 5], [7.1, 7.6], [UTOP, 8.8], [BH, 10.4],
+];
+const lift = (y: number) => {
+  if (y <= LIFT[0][0]) return y;
+  for (let i = 1; i < LIFT.length; i++) {
+    const [a0, b0] = LIFT[i - 1], [a1, b1] = LIFT[i];
+    if (y <= a1) return b0 + (y - a0) * (b1 - b0) / (a1 - a0);
+  }
+  const [a, b] = LIFT[LIFT.length - 1];
+  return y + b - a;
+};
+/** In plan units: on or inside the building (its facade trims included). */
+const inBuilding = (x: number, z: number) => x > BX0 - 0.7 && x < BX1 + 0.7 && z > BZ0 - 0.7 && z < BZ1 + 0.7;
+/** Boxes and decor already in metres: the final conversion leaves them alone. */
+const FIXED = new Set<object>();
+const fixed = (fn: () => void) => {
+  const b = m.boxes.length, d = m.decor.length;
+  fn();
+  for (let i = b; i < m.boxes.length; i++) FIXED.add(m.boxes[i]);
+  for (let i = d; i < m.decor.length; i++) FIXED.add(m.decor[i]);
+};
+/** A vehicle helper taking plan coordinates: the vehicle keeps its real size. */
+const real = <A extends unknown[]>(f: (b: MapBuilder, x: number, z: number, ...a: A) => void) =>
+  (b: MapBuilder, x: number, z: number, ...a: A) => fixed(() => f(b, x * K, z * K, ...a));
+const car = real(car0), van = real(van0), gallardo = real(gallardo0), diavel = real(diavel0), warningTriangle = real(warningTriangle0);
+{ // kit props too
+  const prop0 = m.prop.bind(m);
+  m.prop = (p, x, z, o = {}) => {
+    fixed(() => prop0(p, x * K, z * K, { ...o, y: inBuilding(x, z) ? lift(o.y ?? 0) : o.y }));
+    return m;
+  };
+}
 /** Something solid that is not a plain block: an invisible box to collide with, a box to look at. */
 const mass = (x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, color: string = C.brick) => {
   m.rect(x0, z0, x1, z1, y1 - y0, "#000000", "prop", y0);
@@ -426,8 +473,11 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.stairs(8.5, SZ0 - r1, 0, 1, SX - GX0, MID, FL, 0, RUN);
   m.rect(GX0, SZ0, SX, ZN, MID, FL, "stairs");
   const zc = (SZ0 + ZN) / 2;
-  const r2 = m.stairs(GX0, zc, -1, 0, ZN - SZ0, UP, FL, MID);
-  m.rect(UX1, SZ0, GX0 - r2, ZN, UP, FL, "stairs");
+  // in metres: `lift` would stretch some steps beyond what a player can climb
+  fixed(() => {
+    const r2 = m.stairs(GX0 * K, zc * K, -1, 0, (ZN - SZ0) * K, lift(UP), FL, MID);
+    m.rect(UX1 * K, SZ0 * K, GX0 * K - r2, ZN * K, lift(UP), FL, "stairs");
+  });
   m.deco({ t: "paint", x: 8.5, z: (-0.7 + SZ0 - r1) / 2, w: 3, d: SZ0 - r1 + 0.7, y: 0.004, color: "#b9b5a8" });
   m.vbox(SX - 0.08, 3, 0.12, 1.2, 0.6, "#f4f2ea", 0.2); // radiator
   // upstairs corridor: carpet, a plant, lights
@@ -603,7 +653,7 @@ lamp(-7, -8.2, 0); lamp(4.4, -9.4, 0);
     m.vbox(x, Z - 0.225, 0.26, 0.02, 0.03, "#2a2d31", y + 0.21); // slot
   }
 }
-// the row: 24 spaces 2.6 m wide, square to the row (not to the building)
+// the row: 24 spaces 2.6 wide (2.8 m once enlarged), square to the row (not to the building)
 const S_PITCH = 2.6;
 for (let k = 0; k <= 24; k++) {
   const [x, z] = P(k * S_PITCH, SPACE_D / 2);
@@ -727,12 +777,34 @@ const lamps: LampDef[] = [
 /** Spawn in the south car park frame. */
 const at = (u: number, v: number, yaw?: number) => { const [x, z] = P(u, v); return spawn(x, 0, z, yaw); };
 
+// ------------------------------------------------------------------ plan units to metres, applied
+for (const b of m.boxes) {
+  if (FIXED.has(b)) continue;
+  const up = inBuilding((b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2);
+  for (const v of [b.min, b.max]) { v[0] *= K; v[2] *= K; if (up) v[1] = lift(v[1]); }
+}
+for (const d of m.decor) {
+  if (FIXED.has(d)) continue;
+  if (d.t === "cable") throw new Error("nantes: cable decor is not converted");
+  const up = inBuilding(d.x, d.z);
+  d.x *= K; d.z *= K;
+  if (d.t === "box") {
+    d.w *= K; d.d *= K;
+    if (up && !d.rz) { const y0 = lift(d.y - d.h / 2), y1 = lift(d.y + d.h / 2); d.y = (y0 + y1) / 2; d.h = y1 - y0; }
+    else if (up) d.y = lift(d.y);
+  } else {
+    if (d.t === "paint" || d.t === "hazard") { d.w *= K; d.d *= K; }
+    if (up && d.y !== undefined) d.y = lift(d.y);
+  }
+}
+const toMetres = (s: SpawnPoint): SpawnPoint => ({ ...s, x: s.x * K, z: s.z * K });
+
 export const NANTES: MapDef = {
   id: "nantes",
   name: "Marché Commun",
   desc: "Zone d'activité à Nantes : un immeuble de bureaux à contourner, son parking, l'allée de service.",
   boxes: m.boxes,
-  spawns: [
+  spawns: ([
     // south lane
     at(8, 9.5), at(48, 9.8), at(66, 9.5), at(84, 9),
     // east car park
@@ -743,18 +815,19 @@ export const NANTES: MapDef = {
     spawn(-41.5, 0, -2), spawn(-41.5, 0, 5), spawn(-43, 0, 12.5),
     // pavement in front of the building
     spawn(-20, 0, -4, Math.PI), spawn(5, 0, -4, Math.PI), spawn(-8, 0, -6.5, Math.PI),
-  ],
-  closeSpawns: [
+  ] as SpawnPoint[]).map(toMetres),
+  closeSpawns: ([
     spawn(-8, 0, -4.2, Math.PI), spawn(-6.5, 0, -6.8, Math.PI), spawn(-9.5, 0, -7, Math.PI), spawn(-3, 0, -4.2, Math.PI),
     spawn(-13, 0, -4.2, Math.PI), at(30.5, 9.3, 0), at(34.5, 10.4, 0), at(26.5, 10.4, 0),
     at(38, 11.2, -Math.PI / 2), at(22, 9.3, Math.PI / 2), at(42, 9.6, -Math.PI / 2), spawn(-12, 0, -4.2, Math.PI),
-  ],
-  halfX: HX,
-  halfZ: HZ,
+  ] as SpawnPoint[]).map(toMetres),
+  halfX: HX * K,
+  halfZ: HZ * K,
   floor: {
-    tile: 2, // tile centres on even coordinates: zones below change on odd ones
+    tile: 2 * K, // in plan units, tile centres on even coordinates: zones below change on odd ones
     grout: "#4d4f53",
-    color: (x, z, odd) => {
+    color: (rx, rz, odd) => {
+      const x = rx / K, z = rz / K; // back to plan units
       const lawn = odd ? "#6f9c50" : "#78a658", paved = odd ? "#a9a79e" : "#b1afa6", space = odd ? "#5b5e63" : "#606368";
       const south = hedgeZ(x);
       if (z > NZ) return odd ? "#5f6267" : "#63666a"; // the north neighbour's yard
@@ -771,7 +844,7 @@ export const NANTES: MapDef = {
   },
   scenery: "bizpark",
   land: "#8f9a84",
-  lamps,
+  lamps: lamps.map((l) => ({ ...l, x: l.x * K, y: lift(l.y), z: l.z * K })),
   decor: m.decor,
-  podium: { x: -5, y: 0, z: -10, yaw: -Math.PI / 2 },
+  podium: { x: -5 * K, y: 0, z: -10 * K, yaw: -Math.PI / 2 },
 };

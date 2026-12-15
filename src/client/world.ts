@@ -16,6 +16,7 @@ import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTextur
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { getMap, type BoxKind, type LampDef, type MapBox, type MapDef, type SceneryKind } from "../shared/map";
+import { NANTES_SCALE } from "../shared/maps/nantes";
 import { AMBIANCES, type Ambiance } from "./ambiance";
 import type { Decor } from "./props";
 
@@ -382,6 +383,7 @@ const SIGN_URLS: Record<string, string> = Object.fromEntries(
 
 function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number) {
   const hx = map.halfX, hz = map.halfZ;
+  const NK = NANTES_SCALE; // the plot's own coordinates below are in the units of its first plan
   const boxAt = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, jit = 0.03, rotY = 0) => {
     const b = CreateBox("hb", { width: w, height: h, depth: d }, scene);
     b.position.set(x, y + h / 2, z);
@@ -422,8 +424,8 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   boxAt(sx, -0.25, 0, 9.4, 0.2, 500, ASPHALT, 0.02);
   boxAt(sx - 6.4, -0.2, 0, 3.4, 0.2, 500, PAVE, 0.02);
   for (let z = -120; z <= 120; z += 7) boxAt(sx, -0.05, z, 0.16, 0.012, 3, "#e8e4d8", 0);
-  boxAt(-hx - 2, -0.19, -13.4, 3.7, 0.2, 6.4, ASPHALT, 0.02); // the way in, behind the container
-  for (let z = -8; z < 23; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
+  boxAt(-hx - 2, -0.19, -13.4 * NK, 3.7, 0.2, 6.9, ASPHALT, 0.02); // the way in, behind the container
+  for (let z = -8 * NK; z < 23 * NK; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
     boxAt(-hx - 0.5, 0, z, 0.16, 0.9, 0.16, "#8a6a4a", 0.04);
     boxAt(-hx - 0.5, 0.62, z + 1.6, 0.08, 0.12, 3.2, "#8a6a4a", 0.04);
   }
@@ -460,14 +462,14 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
 
   // north: the neighbour's yard, a pale shed with a lower grey wing, a small rusty-roofed building
   boxAt(4, -0.22, hz + 6.5, hx * 2 + 30, 0.2, 13, ASPHALT, 0.02);
-  // the sheds stand close to the plot: 9 m behind its north hedge (z 26), inside the map rectangle
+  // the sheds stand close to the plot: 7 m behind its north hedge (z 28), inside the map rectangle
   shed(-6, 50, 46, 30, 8.5, "#d3d3ce", "#bfc2c2", "s");
   shed(-34, 46, 9, 22, 4.6, "#8f959b", "#767c82", "s");
   shed(36, 49, 22, 9, 5, "#d5d2c8", "#a5523d", "s");
-  for (const x of [-40, -36.5, -33]) parked(x, 31, false);
+  for (const x of [-40, -36.5, -33]) parked(x, 32.5, false);
   // company open day in the yard east of the pale shed: marquees, barbecues with sausages, tables, bunting
   {
-    const Z = 34; // just behind the north hedge of the plot (z 23)
+    const Z = 36; // just behind the north hedge of the plot (z 28)
     const marquee = (x: number, z: number, w: number, d: number, top: string) => {
       for (const dx of [-1, 1]) for (const dz of [-1, 1]) boxAt(x + dx * (w / 2 - 0.1), -0.2, z + dz * (d / 2 - 0.1), 0.12, 2.7, 0.12, "#c9ccd0", 0.02);
       boxAt(x, 2.5, z, w + 0.2, 0.35, d + 0.2, top, 0.02);
@@ -512,7 +514,7 @@ function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => numbe
   shed(-29, -hz - 19, 13, 14, 5.5, "#7a8088", "#4a4f55", "n");
   // caravans and their trucks parked along that lane, right behind the south hedge (which runs 10° off the axes)
   {
-    const A = 0.178, laneZ = (x: number) => -5.7 - (x + 38) * Math.tan(A) - 12.8 - 6.5;
+    const A = 0.178, laneZ = (x: number) => (-5.7 - 38 * Math.tan(A) - 12.8) * NK - x * Math.tan(A) - 6.5;
     const caravan = (x: number, len: number, dz = 0) => {
       const z = laneZ(x) + dz, c = Math.cos(A), s = Math.sin(A);
       boxAt(x, 0.35, z, len, 2.15, 2.3, "#eeece4", 0.02, A);
