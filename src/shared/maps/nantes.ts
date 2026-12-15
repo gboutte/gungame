@@ -514,8 +514,11 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
       if (y0 > UP + 0.01 || color === C.brick) continue;
       // door frame around the opening, proud of both faces: on walls of one colour the doorways must read from any angle
       const FW = 0.09, th = f1 - f0 + 0.06, mid = (f0 + f1) / 2;
-      const bar = (c: number, len: number, h: number, y: number) => { if (alongX) m.vbox(c, mid, len, th, h, FRAME, y); else m.vbox(mid, c, th, len, h, FRAME, y); };
-      bar(h0 - FW / 2, FW, y1 - UP, UP); bar(h1 + FW / 2, FW, y1 - UP, UP); bar((h0 + h1) / 2, h1 - h0 + 2 * FW, FW, y1);
+      const bar = (c: number, len: number, h: number, y: number, t = th) => { if (alongX) m.vbox(c, mid, len, t, h, FRAME, y); else m.vbox(mid, c, t, len, h, FRAME, y); };
+      // 1 cm into the opening and past each other: no face of the frame lies in the plane of a wall face or of another bar
+      const IN_ = 0.01;
+      bar(h0 - FW / 2 + IN_ / 2, FW + IN_, y1 - UP, UP); bar(h1 + FW / 2 - IN_ / 2, FW + IN_, y1 - UP, UP);
+      bar((h0 + h1) / 2, h1 - h0 + 2 * FW + 0.02, FW + IN_, y1 - IN_, th + 0.01);
     }
     piece(at, a1, UP, UTOP);
   };
