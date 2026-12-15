@@ -310,7 +310,7 @@ for (const side of [-1, 1]) {
   m.vbox(BX0 - 0.12, 15.6, 0.05, 1, 0.9, "#8d9499", 7.9); // "26 bis" plate
 }
 // east gable
-for (const z of [1, 7.25, 11, 15.5]) win("e", z, 6.1, 2.2, 1.5, true); // 7.25: in the middle of the break room
+for (const z of [7.25, 11, 15.5]) win("e", z, 6.1, 2.2, 1.5, true); // none in the meeting room; 7.25: in the middle of the break room
 win("e", 1, 2.1, 2.2, 1.5, true); win("e", 11, 2.1, 2.2, 1.5, true); win("e", 15.5, 2.1, 2.2, 1.5, true);
 // the east door (end of the shop's corridor) is open: frame and one leaf swung out
 m.vbox(BX1 + 0.03, 6, 0.06, 2, 0.12, C.frame, 2.2);
@@ -515,7 +515,7 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   };
   // outer walls, windows open
   run(true, BZ0, BZ0 + T, UX0, BX1, C.brick, [W(2), [6.45, 9.55, 5.05, 7.25], [10.45, 13.55, 5.05, 7.25], W(18)], BZ0 + T + 0.01);
-  run(false, X1, BX1, BZ0 + T, BZ1 - T, C.brick, [W(1), W(7.25), W(11), W(15.5)], X1 - 0.01);
+  run(false, X1, BX1, BZ0 + T, BZ1 - T, C.brick, [W(7.25), W(11), W(15.5)], X1 - 0.01);
   run(true, BZ1 - T, BZ1, WING, BX1, C.brick, [W(18)], BZ1 - T - 0.01);
   m.vbox(UX0 + 0.01, (BZ0 + UZ0) / 2, 0.02, UZ0 - BZ0, UTOP - UP, IN, UP);
   m.vbox((SX + WING) / 2, NWZ - 0.01, WING - SX, 0.02, UTOP - UP, IN, UP); m.vbox(WING + 0.01, (NWZ + BZ1) / 2, 0.02, BZ1 - NWZ, UTOP - UP, IN, UP);
@@ -538,10 +538,10 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   // ceilings, carpets, tiles in the toilets
   m.vbox((UX0 + SX) / 2, (BZ0 + UZ0) / 2, SX - UX0, UZ0 - BZ0, 0.05, "#f1efe8", UTOP - 0.05);
   m.vbox((SX + BX1) / 2, (BZ0 + BZ1) / 2, BX1 - SX, BZ1 - BZ0, 0.05, "#f1efe8", UTOP - 0.05);
-  m.deco({ t: "paint", x: (UX0 + PX) / 2, z: (BZ0 + UZ0) / 2, w: PX - UX0, d: UZ0 - BZ0, y: UP, color: "#5d6f86" });
+  m.deco({ t: "paint", x: (UX0 + PX) / 2, z: (BZ0 + UZ0) / 2, w: PX - UX0, d: UZ0 - BZ0, y: UP, color: "#6a7a8c" });
   // not over the stairwell (x PX..SX north of the corridor): it would hang there as a floor to walk through
-  m.deco({ t: "paint", x: (PX + SX) / 2, z: (BZ0 + UZ1) / 2, w: SX - PX, d: UZ1 - BZ0, y: UP, color: "#77808a" });
-  m.deco({ t: "paint", x: (SX + BX1) / 2, z: (BZ0 + BZ1) / 2, w: BX1 - SX, d: BZ1 - BZ0, y: UP, color: "#77808a" });
+  m.deco({ t: "paint", x: (PX + SX) / 2, z: (BZ0 + UZ1) / 2, w: SX - PX, d: UZ1 - BZ0, y: UP, color: "#6a7a8c" });
+  m.deco({ t: "paint", x: (SX + BX1) / 2, z: (BZ0 + BZ1) / 2, w: BX1 - SX, d: BZ1 - BZ0, y: UP, color: "#6a7a8c" });
   m.deco({ t: "paint", x: 11.65, z: 6.05, w: 2.9, d: 3.7, y: UP + 0.004, color: "#d8dde0" });
   // furniture
   const desk = (x: number, z: number, face: 1 | -1) => { // the chair is on the `face` side along z
@@ -575,7 +575,9 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   // wing: the meeting room (big table, chairs, screen), the archives, the break room
   m.box(18.2, -0.7, 4.6, 1.5, 0.75, C.wood, "block", UP);
   for (const x of [16.5, 17.65, 18.8, 19.95]) for (const dz of [-1.15, 1.15]) m.vbox(x, -0.7 + dz, 0.5, 0.5, 0.48, "#3a3d42", UP);
-  m.vbox(21, 2.88, 1.9, 0.05, 1.05, "#2a2d31", UP + 1.1);
+  m.vbox(19.3, 2.88, 2.1, 0.04, 0.9, "#f4f2ea", UP + 1.15); // board with the company logo, on the north wall
+  m.deco({ t: "sign", img: "dotnet", x: 19.3, y: UP + 1.6, z: 2.85, w: 1.8, h: 0.557 });
+  m.vbox(X1 - 0.03, -0.4, 0.03, 2, 1.1, "#f4f2ea", UP + 1.1); m.vbox(X1 - 0.05, -0.4, 0.02, 1.8, 0.06, "#8d9499", UP + 1.04); // whiteboard on the east wall
   for (const z of [3.35, 4.95]) {
     m.box(20.9, z, 3, 0.5, 1.9, "#8d9499", "block", UP);
     for (const y of [0.5, 1.0, 1.5]) for (let i = 0; i < 7; i++) m.vbox(19.7 + i * 0.4, z + (z < 4 ? 0.27 : -0.27), 0.32, 0.04, 0.36, i % 3 ? "#b08a5a" : "#3f6fb0", UP + y - 0.2);
@@ -585,7 +587,7 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   for (const dx of [-1.05, 1.05]) m.vbox(21.2 + dx, 7.2, 0.45, 0.45, 0.48, "#c8452f", UP);
   m.box(22.3, 8.75, 0.7, 0.6, 1.8, "#f4f2ea", "block", UP); m.box(19.3, 8.8, 1.6, 0.5, 0.9, "#8d9499", "block", UP);
   m.vbox(19.1, 8.8, 0.3, 0.3, 0.35, "#2a2d31", UP + 0.9); // coffee machine
-  m.deco({ t: "paint", x: 20.55, z: 7.25, w: 4.3, d: 3.7, y: UP + 0.004, color: "#cfcbbd" });
+  m.deco({ t: "paint", x: (CX + X1) / 2 + 0.05, z: 7.25, w: X1 - CX - 0.1, d: 3.7, y: UP + 0.004, color: "#cfcbbd" });
   // north open-plan office: six desks face to face, more desks along the east wall of its south part
   for (const x of [17.6, 19.7, 21.8]) { desk(x, 14.85, -1); desk(x, 15.7, 1); }
   desk(19.4, 9.85, 1); desk(21.6, 9.85, 1); // along the south wall: the east wall has two windows
