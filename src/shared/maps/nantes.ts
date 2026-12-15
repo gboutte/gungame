@@ -539,7 +539,9 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.vbox((UX0 + SX) / 2, (BZ0 + UZ0) / 2, SX - UX0, UZ0 - BZ0, 0.05, "#f1efe8", UTOP - 0.05);
   m.vbox((SX + BX1) / 2, (BZ0 + BZ1) / 2, BX1 - SX, BZ1 - BZ0, 0.05, "#f1efe8", UTOP - 0.05);
   m.deco({ t: "paint", x: (UX0 + PX) / 2, z: (BZ0 + UZ0) / 2, w: PX - UX0, d: UZ0 - BZ0, y: UP, color: "#5d6f86" });
-  m.deco({ t: "paint", x: (PX + BX1) / 2, z: (BZ0 + BZ1) / 2, w: BX1 - PX, d: BZ1 - BZ0, y: UP, color: "#77808a" });
+  // not over the stairwell (x PX..SX north of the corridor): it would hang there as a floor to walk through
+  m.deco({ t: "paint", x: (PX + SX) / 2, z: (BZ0 + UZ1) / 2, w: SX - PX, d: UZ1 - BZ0, y: UP, color: "#77808a" });
+  m.deco({ t: "paint", x: (SX + BX1) / 2, z: (BZ0 + BZ1) / 2, w: BX1 - SX, d: BZ1 - BZ0, y: UP, color: "#77808a" });
   m.deco({ t: "paint", x: 14.15, z: 6.05, w: 2.9, d: 3.7, y: UP + 0.004, color: "#d8dde0" });
   // furniture
   const desk = (x: number, z: number, face: 1 | -1) => { // the chair is on the `face` side along z
