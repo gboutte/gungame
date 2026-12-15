@@ -559,10 +559,10 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   // open-plan office: desks back to back, cabinets on the west wall
   for (const x of [-0.6, 1.8, 4.2]) { desk(x, 0.2, -1); desk(x, 1.05, 1); }
   m.box(UX0 + 0.35, -0.5, 0.6, 3, 1.3, "#8d9499", "block", UP); plant(5.6, -2.1); plant(UX0 + 0.5, 4.2);
+  m.box(UX0 + 0.4, 2.5, 0.8, 1.4, 0.45, "#5d6f86", "block", UP); m.vbox(UX0 + 0.08, 2.5, 0.16, 1.4, 0.5, "#4f6076", UP + 0.45); // small sofa on the west wall
   lights([[0, -1], [4, -1], [0, 2.8], [4, 2.8]]);
   // south office
   deskZ(8.5, -0.3, -1); deskZ(9.3, -0.3, 1); deskZ(12.6, -0.3, -1); m.box(12.7, 1.4, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
-  m.box(PX + 0.6, 1, 0.8, 1.4, 0.45, "#5d6f86", "block", UP); m.vbox(PX + 0.28, 1, 0.16, 1.4, 0.5, "#4f6076", UP + 0.45); // small sofa on the west wall
   // hall: sofa, low table, water fountain, coffee machine
   m.box(PX + 0.85, 3.4, 0.8, 2, 0.45, "#5d6f86", "block", UP); m.vbox(PX + 0.53, 3.4, 0.16, 2, 0.5, "#4f6076", UP + 0.45);
   m.box(8.3, 3.4, 0.6, 1, 0.4, C.wood, "block", UP);
