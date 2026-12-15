@@ -320,10 +320,6 @@ m.vbox(BX1 + 0.85, EAST_DOOR[1] + 0.05, 1.6, 0.05, 2.15, "#55606b", 0.03);
 for (const x of [-28, -12, 6, 18]) { m.vbox(x === 6 ? 4.9 : x + 2, BZ0 - 0.07, 0.12, 0.12, 7.5, "#8d9499"); m.vbox(x === 18 ? 15.4 : x, BZ1 + 0.07, 0.12, 0.12, 7.5, "#8d9499"); }
 for (const [x, z] of [[-24, 4], [-19, 9], [-13, 5], [-7, 10], [-1, 4], [5, 9], [11, 5]]) m.vbox(x, z, 1.2, 1.2, 0.35, C.skylight, BH);
 m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roofUnit, BH); m.vbox(18, 4, 1.3, 1.3, 0.8, C.roofUnit, BH);
-// the small white utility hut by the gable
-m.rect(-40.2, 11.2, -37.6, 13.4, 2.3, C.hut, "block");
-m.vbox(-38.9, 12.3, 2.8, 2.4, 0.1, "#b9b9b3", 2.3);
-m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
 
 // ------------------------------------------------------------------ shop interior (ground floor of the east unit)
 // Reception behind the right-hand doors of the east entrance, with its counter; behind the counter a
@@ -733,6 +729,22 @@ car(m, 28.1, bz(9), Math.PI, C.carBlack);
 gallardo(m, 28, bz(6), 0);
 diavel(m, 28.2, bz(5), 0);
 cutBike(m, 34, -4, 0.5); // lying in the east alley, sawn in two
+// outside the plot, on the street pavement: a "for sale" board on a wooden post, a chainsaw left stuck
+// in the cut it has started through the post (visual only; metres)
+fixed(() => {
+  const X = -HX * K - 1.1, Z = -21.6, WOOD = "#8a6a4a", CUT = 0.85;
+  m.vbox(X, Z, 0.16, 0.16, 2.7, WOOD);
+  m.vbox(X + 0.1, Z, 0.04, 1.2, 0.8, "#f4f2ea", 1.75);
+  m.deco({ t: "sign", img: "avendre", x: X + 0.125, y: 2.15, z: Z, w: 1.14, h: 0.76, r: -Math.PI / 2 });
+  m.vbox(X, Z + 0.035, 0.17, 0.1, 0.035, "#3b2a18", CUT); // the kerf, a bit more than half way through
+  m.vbox(X, Z + 0.3, 0.09, 0.62, 0.02, "#9a9ea2", CUT + 0.008); // guide bar
+  m.vbox(X, Z + 0.3, 0.1, 0.64, 0.012, "#2a2d31", CUT + 0.012); // chain
+  m.vbox(X, Z + 0.78, 0.24, 0.36, 0.24, "#e8642a", CUT - 0.1); // engine
+  m.vbox(X, Z + 0.74, 0.3, 0.05, 0.3, "#2a2d31", CUT - 0.08); // front handle
+  m.vbox(X, Z + 1.02, 0.07, 0.2, 0.07, "#2a2d31", CUT + 0.05); // rear handle
+  m.vbox(X, Z + 1.11, 0.07, 0.05, 0.2, "#2a2d31", CUT - 0.1);
+  for (const [dx, dz, w] of [[0.12, 0.1, 0.3], [-0.15, 0.2, 0.22], [0.05, -0.12, 0.18]]) m.deco({ t: "paint", x: X + dx, z: Z + dz, w, d: w * 0.8, y: 0.002, r: dx * 9, color: "#d9c08c" }); // sawdust
+});
 car(m, 27.9, bz(2), 0, C.carGreen);
 car(m, 42.2, az(4), 0, C.carBlue);
 car(m, 42.1, A_Z0 - 9 * E_PITCH, 0, C.carBlack); // badly parked: astride the line between spaces 7 and 8 from the south
