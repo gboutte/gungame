@@ -575,8 +575,10 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   // wing: the meeting room (big table, chairs, screen), the archives, the break room
   m.box(18.2, -0.7, 4.6, 1.5, 0.75, C.wood, "block", UP);
   for (const x of [16.5, 17.65, 18.8, 19.95]) for (const dz of [-1.15, 1.15]) m.vbox(x, -0.7 + dz, 0.5, 0.5, 0.48, "#3a3d42", UP);
-  m.vbox(19.3, 2.88, 2.1, 0.04, 0.9, "#f4f2ea", UP + 1.15); // board with the company logo, on the north wall
-  m.deco({ t: "sign", img: "dotnet", x: 19.3, y: UP + 1.6, z: 2.85, w: 1.8, h: 0.557 });
+  // board with the company logo, on the north wall: the picture is the board (white, cut flush with the
+  // text on both sides, white margin above and below); the box behind only gives it a thickness
+  m.vbox(19.3, 2.88, 1.9 / K, 0.04, 0.671, "#ffffff", UP + 1.265);
+  m.deco({ t: "sign", img: "dotnet", x: 19.3, y: UP + 1.6, z: 2.85, w: 1.9, h: 0.671 });
   m.vbox(X1 - 0.03, -0.4, 0.03, 2, 1.1, "#f4f2ea", UP + 1.1); m.vbox(X1 - 0.05, -0.4, 0.02, 1.8, 0.06, "#8d9499", UP + 1.04); // whiteboard on the east wall
   for (const z of [3.35, 4.95]) {
     m.box(20.9, z, 3, 0.5, 1.9, "#8d9499", "block", UP);
