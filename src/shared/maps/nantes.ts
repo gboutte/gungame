@@ -559,12 +559,13 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   // open-plan office: desks back to back, cabinets on the west wall
   for (const x of [-0.6, 1.8, 4.2]) { desk(x, 0.2, -1); desk(x, 1.05, 1); }
   m.box(UX0 + 0.35, -0.5, 0.6, 3, 1.3, "#8d9499", "block", UP); plant(5.6, -2.1); plant(UX0 + 0.5, 4.2);
-  m.box(UX0 + 0.4, 2.5, 0.8, 1.4, 0.45, "#5d6f86", "block", UP); m.vbox(UX0 + 0.08, 2.5, 0.16, 1.4, 0.5, "#4f6076", UP + 0.45); // small sofa on the west wall
+  m.box(UX0 + 0.45, 2.5, 0.9, 1.6, 0.45, "#b5533c", "block", UP); m.vbox(UX0 + 0.1, 2.5, 0.2, 1.6, 0.5, "#96422f", UP + 0.45); // small sofa on the west wall
+  for (const dz of [-0.72, 0.72]) m.vbox(UX0 + 0.45, 2.5 + dz, 0.9, 0.16, 0.2, "#96422f", UP + 0.45); // its armrests
   lights([[0, -1], [4, -1], [0, 2.8], [4, 2.8]]);
   // south office
   deskZ(8.5, -0.3, -1); deskZ(9.3, -0.3, 1); deskZ(12.6, -0.3, -1); m.box(12.7, 1.4, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
   // hall: sofa, low table, water fountain, coffee machine
-  m.box(PX + 0.85, 3.4, 0.8, 2, 0.45, "#5d6f86", "block", UP); m.vbox(PX + 0.53, 3.4, 0.16, 2, 0.5, "#4f6076", UP + 0.45);
+  m.box(PX + 0.85, 3.4, 0.8, 2, 0.45, "#b5533c", "block", UP); m.vbox(PX + 0.53, 3.4, 0.16, 2, 0.5, "#96422f", UP + 0.45);
   m.box(8.3, 3.4, 0.6, 1, 0.4, C.wood, "block", UP);
   m.box(9.6, 8, 0.4, 0.4, 1.1, "#c9ccd0", "block", UP); m.vbox(9.6, 8, 0.3, 0.3, 0.4, "#7fb6d6", UP + 1.1);
   m.box(8.4, 8, 1.2, 0.6, 0.9, "#8d9499", "block", UP); m.vbox(8.2, 8, 0.3, 0.3, 0.35, "#2a2d31", UP + 0.9);
@@ -577,8 +578,8 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   for (const x of [16.5, 17.65, 18.8, 19.95]) for (const dz of [-1.15, 1.15]) m.vbox(x, -0.7 + dz, 0.5, 0.5, 0.48, "#3a3d42", UP);
   // board with the company logo, on the north wall: the picture is the board (white, cut flush with the
   // text on both sides, white margin above and below); the box behind only gives it a thickness
-  m.vbox(19.3, 2.88, 1.9 / K, 0.04, 0.671, "#ffffff", UP + 1.265);
-  m.deco({ t: "sign", img: "dotnet", x: 19.3, y: UP + 1.6, z: 2.85, w: 1.9, h: 0.671 });
+  m.vbox(19.3, 2.88, 1.9 / K, 0.04, 1.007, "#ffffff", UP + 1.1);
+  m.deco({ t: "sign", img: "dotnet", x: 19.3, y: UP + 1.6035, z: 2.85, w: 1.9, h: 1.007, glow: 0.6 });
   m.vbox(X1 - 0.03, -0.4, 0.03, 2, 1.1, "#f4f2ea", UP + 1.1); m.vbox(X1 - 0.05, -0.4, 0.02, 1.8, 0.06, "#8d9499", UP + 1.04); // whiteboard on the east wall
   for (const z of [3.35, 4.95]) {
     m.box(20.9, z, 3, 0.5, 1.9, "#8d9499", "block", UP);

@@ -209,6 +209,11 @@ function* worldSteps(
     sm.useAlphaFromDiffuseTexture = false;
     sm.transparencyMode = 1; // alpha test
     sm.specularColor = new Color3(0, 0, 0);
+    if (d.glow) { // indoor picture: lit by itself so its white stays white on a wall the sun never reaches
+      const em = new Texture(url, scene);
+      em.level = d.glow;
+      sm.emissiveTexture = em;
+    }
     p.material = sm;
     p.isPickable = false;
     p.freezeWorldMatrix();
