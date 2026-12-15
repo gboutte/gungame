@@ -319,14 +319,14 @@ function weaveUVs(m: Mesh) {
 function weaveTexture(scene: Scene): DynamicTexture {
   const N = 128, C = 16, H = C / 2, tex = new DynamicTexture("weave", N, scene, true);
   const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.fillStyle = "#c4c4c4";
+  ctx.fillStyle = "#ebebeb";
   ctx.fillRect(0, 0, N, N);
   for (let i = 0; i < N / C; i++) {
     for (let j = 0; j < N / C; j++) {
       const across = (i + j) % 2 === 0;
       for (let s = 0; s < 2; s++) { // two strands per cell, lit on their middle
         const g = across ? ctx.createLinearGradient(0, j * C + s * H, 0, j * C + s * H + H) : ctx.createLinearGradient(i * C + s * H, 0, i * C + s * H + H, 0);
-        g.addColorStop(0, "#cfcfcf"); g.addColorStop(0.45, "#ffffff"); g.addColorStop(1, "#d6d6d6");
+        g.addColorStop(0, "#eeeeee"); g.addColorStop(0.45, "#ffffff"); g.addColorStop(1, "#f1f1f1");
         ctx.fillStyle = g;
         if (across) ctx.fillRect(i * C + 1, j * C + s * H, C - 2, H); else ctx.fillRect(i * C + s * H, j * C + 1, H, C - 2);
       }
