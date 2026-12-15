@@ -559,8 +559,6 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   // open-plan office: desks back to back, cabinets on the west wall
   for (const x of [-0.6, 1.8, 4.2]) { desk(x, 0.2, -1); desk(x, 1.05, 1); }
   m.box(UX0 + 0.35, -0.5, 0.6, 3, 1.3, "#8d9499", "block", UP); plant(5.6, -2.1); plant(UX0 + 0.5, 4.2);
-  m.box(UX0 + 0.45, 2.5, 0.9, 1.6, 0.45, "#b5533c", "block", UP); m.vbox(UX0 + 0.1, 2.5, 0.2, 1.6, 0.5, "#96422f", UP + 0.45); // small sofa on the west wall
-  for (const dz of [-0.72, 0.72]) m.vbox(UX0 + 0.45, 2.5 + dz, 0.9, 0.16, 0.2, "#96422f", UP + 0.45); // its armrests
   lights([[0, -1], [4, -1], [0, 2.8], [4, 2.8]]);
   // south office
   deskZ(8.5, -0.3, -1); deskZ(9.3, -0.3, 1); deskZ(13.15, -0.3, -1); m.box(13.25, 1.4, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
@@ -594,6 +592,9 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   // north open-plan office: six desks face to face, more desks along the east wall of its south part
   for (const x of [17.6, 19.7, 21.8]) { desk(x, 14.85, -1); desk(x, 15.7, 1); }
   desk(19.4, 9.85, 1); desk(21.6, 9.85, 1); // along the south wall: the east wall has two windows
+  // small sofa against the west wall (the closed part), by the door
+  m.box(WING + 0.45, 15, 0.9, 1.6, 0.45, "#b5533c", "block", UP); m.vbox(WING + 0.1, 15, 0.2, 1.6, 0.5, "#96422f", UP + 0.45);
+  for (const dz of [-0.72, 0.72]) m.vbox(WING + 0.45, 15 + dz, 0.9, 0.16, 0.2, "#96422f", UP + 0.45);
   plant(13.6, 17.2); m.box(22.3, 13.2, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
   lights([[14.4, 3.5], [14.4, 9.5], [18.2, -0.7], [19.5, 4.15], [19.5, 7.2], [15, 15.3], [18, 15.3], [21, 15.3], [19.5, 10.8]]);
 }
