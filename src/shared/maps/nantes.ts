@@ -524,7 +524,7 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.vbox(SX - 0.01, (NWZ + UZ1) / 2, 0.02, UZ1 - NWZ, UTOP - UP, IN, UP);
   run(true, 1.9, 2.1, PX + 0.2, CX, IN, [D(9.85, 12.05), D(13.8, 15.2)]); // also the meeting room's door, at the end of the wing corridor
   //                 // south office | hall
-  run(false, WING - 0.1, WING + 0.1, BZ0 + T, 1.9, IN, []);               // south office | meeting room
+  run(false, 13.55, 13.75, BZ0 + T, 1.9, IN, []);                         // south office | meeting room, right after the tall window of the entrance
   run(false, WING - 0.1, WING + 0.1, 4.1, NWZ, IN, []);                   // toilets | wing corridor
   run(false, 10, 10.2, 4.1, NWZ, IN, []);                                 // toilets, west
   run(true, 4.1, 4.3, 10.2, WING - 0.1, IN, [D(11, 12.2)]);               // toilets, south
@@ -563,7 +563,7 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   for (const dz of [-0.72, 0.72]) m.vbox(UX0 + 0.45, 2.5 + dz, 0.9, 0.16, 0.2, "#96422f", UP + 0.45); // its armrests
   lights([[0, -1], [4, -1], [0, 2.8], [4, 2.8]]);
   // south office
-  deskZ(8.5, -0.3, -1); deskZ(9.3, -0.3, 1); deskZ(12.6, -0.3, -1); m.box(12.7, 1.4, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
+  deskZ(8.5, -0.3, -1); deskZ(9.3, -0.3, 1); deskZ(13.15, -0.3, -1); m.box(13.25, 1.4, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
   // hall: sofa, low table, water fountain, coffee machine
   m.box(PX + 0.85, 3.4, 0.8, 2, 0.45, "#b5533c", "block", UP); m.vbox(PX + 0.53, 3.4, 0.16, 2, 0.5, "#96422f", UP + 0.45);
   m.box(8.3, 3.4, 0.6, 1, 0.4, C.wood, "block", UP);
