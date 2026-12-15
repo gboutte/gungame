@@ -786,6 +786,11 @@ const lamps: LampDef[] = [
 /** Spawn in the south car park frame. */
 const at = (u: number, v: number, yaw?: number) => { const [x, z] = P(u, v); return spawn(x, 0, z, yaw); };
 
+// Office walls (entrance, stairwell, upper floor): white woven wall covering instead of the plain paint.
+const OFFICE_WALL = "#e4e1d6", WOVEN_WHITE = "#f7f6f2";
+for (const b of m.boxes) if (b.color === OFFICE_WALL) { b.color = WOVEN_WHITE; b.tex = "weave"; }
+for (const d of m.decor) if (d.t === "box" && d.color === OFFICE_WALL && !d.r && !d.rz) { d.color = WOVEN_WHITE; d.tex = "weave"; }
+
 // ------------------------------------------------------------------ plan units to metres, applied
 for (const b of m.boxes) {
   if (FIXED.has(b)) continue;

@@ -36,6 +36,8 @@ export function paint(mesh: Mesh, hex: string, jitter = 0) {
 
 export interface World {
   arena: Mesh; scenery: Mesh;
+  /** Textured walls (woven wall covering), null on a map without any. Casts shadows like the arena. */
+  walls: Mesh | null;
   /** Shows or hides the whole world (a world built ahead stays hidden until its match starts). */
   setEnabled(on: boolean): void;
   /**
@@ -92,13 +94,16 @@ function* worldSteps(
 ): Generator<void, World, void> {
   const parts: Mesh[] = [];
   const decor: Mesh[] = [];
+  const woven: Mesh[] = [];
   const theme = map.scenery;
+  let hw = 0;
   let hp = 0, hd = 0;
   /** Hidden build: the pieces made since the last call must not be drawn while they wait for the merge. */
   const hide = () => {
     if (!hidden) return;
     for (; hp < parts.length; hp++) parts[hp].setEnabled(false);
     for (; hd < decor.length; hd++) decor[hd].setEnabled(false);
+    for (; hw < woven.length; hw++) woven[hw].setEnabled(false);
   };
 
   // Floor as slabs with dark joints (visual only, the physics floor is one box).
@@ -133,6 +138,13 @@ function* worldSteps(
     const sx = b.max[0] - b.min[0], sy = b.max[1] - b.min[1], sz = b.max[2] - b.min[2];
     const m = CreateBox("b", { width: sx, height: sy, depth: sz }, scene);
     m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
+    if (b.tex) { // no jitter: neighbouring pieces of one wall must be the same white
+      paint(m, b.color);
+      weaveUVs(m);
+      woven.push(m);
+      hide();
+      continue;
+    }
     paint(m, b.color, 0.06);
     parts.push(m);
     detail(b, add, theme);
@@ -146,6 +158,17 @@ function* worldSteps(
     hide();
     yield;
   }
+
+  for (const d of map.decor) {
+    if (d.t !== "box" || !d.tex) continue;
+    const m = CreateBox("w", { width: d.w, height: d.h, depth: d.d }, scene);
+    m.position.set(d.x, d.y, d.z);
+    paint(m, d.color);
+    weaveUVs(m);
+    woven.push(m);
+  }
+  hide();
+  yield;
 
   dressing?.dress(scene, map, parts, add);
   hide();
@@ -192,6 +215,16 @@ function* worldSteps(
   const arena = yield* merge(parts, "arena");
   arena.receiveShadows = true;
   const scenery = yield* merge(decor, "scenery");
+  let walls: Mesh | null = null, wallMat: StandardMaterial | null = null;
+  if (woven.length) {
+    wallMat = new StandardMaterial("wallMat", scene);
+    wallMat.specularColor = new Color3(0.04, 0.04, 0.04);
+    wallMat.diffuseTexture = weaveTexture(scene);
+    wallMat.freeze();
+    walls = yield* merge(woven, "walls");
+    walls.material = wallMat;
+    walls.receiveShadows = true;
+  }
 
   // Pictures on walls (company signs): one small textured quad each.
   const signs: Mesh[] = [];
@@ -257,10 +290,52 @@ function* worldSteps(
     free(signs);
     arena.dispose();
     scenery.dispose();
+    walls?.dispose();
+    wallMat?.dispose(false, true);
     mat.dispose(false, true);
   };
-  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky, ...signs]) m.setEnabled(on); };
-  return { arena, scenery, setEnabled, setAmbiance, dispose };
+  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky, ...signs]) m.setEnabled(on); walls?.setEnabled(on); };
+  return { arena, scenery, walls, setEnabled, setAmbiance, dispose };
+}
+
+/** Metres covered by one repeat of the weave texture. */
+const WEAVE_REPEAT = 0.4;
+
+/** UVs of an unrotated box taken from its world position, so the weave runs on across neighbouring pieces. */
+function weaveUVs(m: Mesh) {
+  const p = m.getVerticesData(VertexBuffer.PositionKind)!, n = m.getVerticesData(VertexBuffer.NormalKind)!;
+  const uv = new Float32Array(p.length / 3 * 2);
+  const { x, y, z } = m.position;
+  for (let i = 0; i < p.length / 3; i++) {
+    const wx = (p[i * 3] + x) / WEAVE_REPEAT, wy = (p[i * 3 + 1] + y) / WEAVE_REPEAT, wz = (p[i * 3 + 2] + z) / WEAVE_REPEAT;
+    const ax = Math.abs(n[i * 3]), ay = Math.abs(n[i * 3 + 1]);
+    uv[i * 2] = ax > 0.5 ? wz : wx;
+    uv[i * 2 + 1] = ay > 0.5 ? wz : wy;
+  }
+  m.setVerticesData(VertexBuffer.UVKind, uv);
+}
+
+/** Woven glass-fibre wall covering, painted white: a basket weave in light greys, multiplied by the wall colour. */
+function weaveTexture(scene: Scene): DynamicTexture {
+  const N = 128, C = 16, H = C / 2, tex = new DynamicTexture("weave", N, scene, true);
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  ctx.fillStyle = "#c4c4c4";
+  ctx.fillRect(0, 0, N, N);
+  for (let i = 0; i < N / C; i++) {
+    for (let j = 0; j < N / C; j++) {
+      const across = (i + j) % 2 === 0;
+      for (let s = 0; s < 2; s++) { // two strands per cell, lit on their middle
+        const g = across ? ctx.createLinearGradient(0, j * C + s * H, 0, j * C + s * H + H) : ctx.createLinearGradient(i * C + s * H, 0, i * C + s * H + H, 0);
+        g.addColorStop(0, "#cfcfcf"); g.addColorStop(0.45, "#ffffff"); g.addColorStop(1, "#d6d6d6");
+        ctx.fillStyle = g;
+        if (across) ctx.fillRect(i * C + 1, j * C + s * H, C - 2, H); else ctx.fillRect(i * C + s * H, j * C + 1, H, C - 2);
+      }
+    }
+  }
+  tex.update();
+  tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE; // a DynamicTexture clamps by default
+  tex.anisotropicFilteringLevel = 4;
+  return tex;
 }
 
 /** Kinds that get the dark top cap. */

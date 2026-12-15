@@ -151,6 +151,7 @@ function dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
         break;
       }
       case "box":
+        if (d.tex) break; // textured walls are drawn by world.ts, in their own mesh
         add(d.x, d.y, d.z, d.w, d.h, d.d, d.color, d.r ?? 0, d.rz ?? 0);
         break;
       case "paint":

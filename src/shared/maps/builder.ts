@@ -19,6 +19,8 @@ export interface MapBox {
   max: [number, number, number];
   color: string;
   kind: BoxKind;
+  /** drawn with a tiling texture over its colour: "weave" = woven glass-fibre wall covering */
+  tex?: "weave";
 }
 
 export interface SpawnPoint {
@@ -41,7 +43,7 @@ export type DecorDef =
   | { t: "oil" | "manhole" | "grate" | "sand"; x: number; z: number; y?: number; s?: number; r?: number }
   | { t: "paint" | "hazard"; x: number; z: number; w: number; d: number; y?: number; r?: number; color?: string }
   /** A plain box, visual only: (x, y, z) is its centre, `r` its yaw and `rz` its tilt (radians). */
-  | { t: "box"; x: number; y: number; z: number; w: number; h: number; d: number; color: string; r?: number; rz?: number }
+  | { t: "box"; x: number; y: number; z: number; w: number; h: number; d: number; color: string; r?: number; rz?: number; /** as `MapBox.tex`, unrotated boxes only */ tex?: "weave" }
   /** A picture on a wall (file `assets/signs/<img>.*`, skipped if absent): centre, size, yaw; faces -z at r = 0. */
   | { t: "sign"; img: string; x: number; y: number; z: number; w: number; h: number; r?: number; /** 0..1: lit by itself (indoors) */ glow?: number }
   | { t: "cable"; a: [number, number, number]; b: [number, number, number]; sag?: number; lanterns?: boolean }

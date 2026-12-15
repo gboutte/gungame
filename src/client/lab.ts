@@ -91,7 +91,7 @@ if (params.has("scene")) {
   const map = getMap(params.get("map") ?? undefined);
   setActiveMap(map);
   const decor = params.has("noprops") ? undefined : await loadDecor();
-  const { arena, scenery } = buildWorld(scene, amb, map, decor);
+  const { arena, scenery, walls } = buildWorld(scene, amb, map, decor);
   const shadows = new ShadowGenerator(2048, sn);
   shadows.usePercentageCloserFiltering = true;
   shadows.filteringQuality = ShadowGenerator.QUALITY_MEDIUM;
@@ -99,6 +99,7 @@ if (params.has("scene")) {
   shadows.normalBias = 0.02;
   shadows.darkness = amb.shadowDarkness;
   shadows.addShadowCaster(arena, false);
+  if (walls) shadows.addShadowCaster(walls, false);
   const view = params.get("view");
   let vm: ViewModel | null = null;
   const sp = map.spawns[Number(params.get("spawn") ?? 0) % map.spawns.length];
