@@ -17,6 +17,7 @@ export const MAP_WEATHERS: Record<string, readonly WeatherId[]> = {
   arena: ["clear", "clear", "clear", "rain", "fog", "snow"],
   docks: ["clear", "clear", "clear", "rain", "fog", "snow"],
   desert: ["clear", "clear", "sand", "fog"],
+  nantes: ["clear", "clear", "clear", "rain", "rain", "fog"],
 };
 
 export function drawWeather(mapId: string, rand: () => number = Math.random): WeatherId {

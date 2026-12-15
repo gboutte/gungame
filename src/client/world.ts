@@ -5,6 +5,7 @@ import { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { CreateBox } from "@babylonjs/core/Meshes/Builders/boxBuilder";
 import { CreateCylinder } from "@babylonjs/core/Meshes/Builders/cylinderBuilder";
 import { StandardMaterial } from "@babylonjs/core/Materials/standardMaterial";
+import { Texture } from "@babylonjs/core/Materials/Textures/texture";
 import { Color3 } from "@babylonjs/core/Maths/math.color";
 import { VertexBuffer } from "@babylonjs/core/Buffers/buffer";
 import { DataBuffer } from "@babylonjs/core/Buffers/dataBuffer";
@@ -15,6 +16,7 @@ import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTextur
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { getMap, type BoxKind, type LampDef, type MapBox, type MapDef, type SceneryKind } from "../shared/map";
+import { NANTES_SCALE } from "../shared/maps/nantes";
 import { AMBIANCES, type Ambiance } from "./ambiance";
 import type { Decor } from "./props";
 
@@ -34,6 +36,8 @@ export function paint(mesh: Mesh, hex: string, jitter = 0) {
 
 export interface World {
   arena: Mesh; scenery: Mesh;
+  /** Textured walls (woven wall covering), null on a map without any. Casts shadows like the arena. */
+  walls: Mesh | null;
   /** Shows or hides the whole world (a world built ahead stays hidden until its match starts). */
   setEnabled(on: boolean): void;
   /**
@@ -90,13 +94,16 @@ function* worldSteps(
 ): Generator<void, World, void> {
   const parts: Mesh[] = [];
   const decor: Mesh[] = [];
+  const woven: Mesh[] = [];
   const theme = map.scenery;
+  let hw = 0;
   let hp = 0, hd = 0;
   /** Hidden build: the pieces made since the last call must not be drawn while they wait for the merge. */
   const hide = () => {
     if (!hidden) return;
     for (; hp < parts.length; hp++) parts[hp].setEnabled(false);
     for (; hd < decor.length; hd++) decor[hd].setEnabled(false);
+    for (; hw < woven.length; hw++) woven[hw].setEnabled(false);
   };
 
   // Floor as slabs with dark joints (visual only, the physics floor is one box).
@@ -131,6 +138,13 @@ function* worldSteps(
     const sx = b.max[0] - b.min[0], sy = b.max[1] - b.min[1], sz = b.max[2] - b.min[2];
     const m = CreateBox("b", { width: sx, height: sy, depth: sz }, scene);
     m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
+    if (b.tex) { // no jitter: neighbouring pieces of one wall must be the same white
+      paint(m, b.color);
+      weaveUVs(m);
+      woven.push(m);
+      hide();
+      continue;
+    }
     paint(m, b.color, 0.06);
     parts.push(m);
     detail(b, add, theme);
@@ -145,6 +159,17 @@ function* worldSteps(
     yield;
   }
 
+  for (const d of map.decor) {
+    if (d.t !== "box" || !d.tex) continue;
+    const m = CreateBox("w", { width: d.w, height: d.h, depth: d.d }, scene);
+    m.position.set(d.x, d.y, d.z);
+    paint(m, d.color);
+    weaveUVs(m);
+    woven.push(m);
+  }
+  hide();
+  yield;
+
   dressing?.dress(scene, map, parts, add);
   hide();
   yield;
@@ -154,6 +179,7 @@ function* worldSteps(
   const deco: Deco = (m, hex, jitter = 0) => { paint(m, hex, jitter); decor.push(m); return m; };
   if (theme === "harbor") harborScenery(scene, map, deco, rand);
   else if (theme === "desert") desertScenery(scene, map, deco, rand);
+  else if (theme === "bizpark") bizparkScenery(scene, map, deco, rand);
   else hillsScenery(scene, map, deco, rand);
   const land = Color3.FromHexString(amb.land);
   for (const d of decor) {
@@ -189,6 +215,44 @@ function* worldSteps(
   const arena = yield* merge(parts, "arena");
   arena.receiveShadows = true;
   const scenery = yield* merge(decor, "scenery");
+  let walls: Mesh | null = null, wallMat: StandardMaterial | null = null;
+  if (woven.length) {
+    wallMat = new StandardMaterial("wallMat", scene);
+    wallMat.specularColor = new Color3(0.04, 0.04, 0.04);
+    wallMat.diffuseTexture = weaveTexture(scene);
+    wallMat.freeze();
+    walls = yield* merge(woven, "walls");
+    walls.material = wallMat;
+    walls.receiveShadows = true;
+  }
+
+  // Pictures on walls (company signs): one small textured quad each.
+  const signs: Mesh[] = [];
+  for (const d of map.decor) {
+    if (d.t !== "sign") continue;
+    const url = SIGN_URLS[d.img];
+    if (!url) continue;
+    const p = CreatePlane("sign", { width: d.w, height: d.h }, scene);
+    p.position.set(d.x, d.y, d.z);
+    p.rotation.y = d.r ?? 0;
+    const sm = new StandardMaterial("signMat", scene);
+    const tex = new Texture(url, scene);
+    tex.hasAlpha = true;
+    sm.diffuseTexture = tex;
+    sm.useAlphaFromDiffuseTexture = false;
+    sm.transparencyMode = 1; // alpha test
+    sm.specularColor = new Color3(0, 0, 0);
+    if (d.glow) { // indoor picture: lit by itself so its white stays white on a wall the sun never reaches
+      const em = new Texture(url, scene);
+      em.level = d.glow;
+      sm.emissiveTexture = em;
+    }
+    p.material = sm;
+    p.isPickable = false;
+    p.freezeWorldMatrix();
+    if (hidden) p.setEnabled(false);
+    signs.push(p);
+  }
 
   // What depends on the time of day apart from the land tint: the sky and the night lamps.
   let shown = !hidden;
@@ -223,12 +287,55 @@ function* worldSteps(
   /** Frees the meshes, materials and textures of this world. Compiled shaders stay cached for the next one. */
   const dispose = () => {
     free(sky);
+    free(signs);
     arena.dispose();
     scenery.dispose();
+    walls?.dispose();
+    wallMat?.dispose(false, true);
     mat.dispose(false, true);
   };
-  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky]) m.setEnabled(on); };
-  return { arena, scenery, setEnabled, setAmbiance, dispose };
+  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky, ...signs]) m.setEnabled(on); walls?.setEnabled(on); };
+  return { arena, scenery, walls, setEnabled, setAmbiance, dispose };
+}
+
+/** Metres covered by one repeat of the weave texture. */
+const WEAVE_REPEAT = 0.4;
+
+/** UVs of an unrotated box taken from its world position, so the weave runs on across neighbouring pieces. */
+function weaveUVs(m: Mesh) {
+  const p = m.getVerticesData(VertexBuffer.PositionKind)!, n = m.getVerticesData(VertexBuffer.NormalKind)!;
+  const uv = new Float32Array(p.length / 3 * 2);
+  const { x, y, z } = m.position;
+  for (let i = 0; i < p.length / 3; i++) {
+    const wx = (p[i * 3] + x) / WEAVE_REPEAT, wy = (p[i * 3 + 1] + y) / WEAVE_REPEAT, wz = (p[i * 3 + 2] + z) / WEAVE_REPEAT;
+    const ax = Math.abs(n[i * 3]), ay = Math.abs(n[i * 3 + 1]);
+    uv[i * 2] = ax > 0.5 ? wz : wx;
+    uv[i * 2 + 1] = ay > 0.5 ? wz : wy;
+  }
+  m.setVerticesData(VertexBuffer.UVKind, uv);
+}
+
+/** Woven glass-fibre wall covering, painted white: a basket weave in light greys, multiplied by the wall colour. */
+function weaveTexture(scene: Scene): DynamicTexture {
+  const N = 128, C = 16, H = C / 2, tex = new DynamicTexture("weave", N, scene, true);
+  const ctx = tex.getContext() as CanvasRenderingContext2D;
+  ctx.fillStyle = "#ebebeb";
+  ctx.fillRect(0, 0, N, N);
+  for (let i = 0; i < N / C; i++) {
+    for (let j = 0; j < N / C; j++) {
+      const across = (i + j) % 2 === 0;
+      for (let s = 0; s < 2; s++) { // two strands per cell, lit on their middle
+        const g = across ? ctx.createLinearGradient(0, j * C + s * H, 0, j * C + s * H + H) : ctx.createLinearGradient(i * C + s * H, 0, i * C + s * H + H, 0);
+        g.addColorStop(0, "#eeeeee"); g.addColorStop(0.45, "#ffffff"); g.addColorStop(1, "#f1f1f1");
+        ctx.fillStyle = g;
+        if (across) ctx.fillRect(i * C + 1, j * C + s * H, C - 2, H); else ctx.fillRect(i * C + s * H, j * C + 1, H, C - 2);
+      }
+    }
+  }
+  tex.update();
+  tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE; // a DynamicTexture clamps by default
+  tex.anisotropicFilteringLevel = 4;
+  return tex;
 }
 
 /** Kinds that get the dark top cap. */
@@ -341,6 +448,205 @@ function harborScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number
   lt.position.set(hx + 70, 20.5, -hz - 50);
   deco(lt, "#c84a3a");
   boxAt(hx + 40, -1.6, -hz - 50, 60, 1.6, 5, "#8f8b83", 0.03);
+}
+
+/**
+ * Business park around the "nantes" map (no walls there, so all of this is in view): the street to the
+ * west, the neighbours' sheds as plain boxes where the satellite view shows them, woods to the east,
+ * then more sheds and trees far away to close the horizon.
+ */
+/** Wall pictures by name: `assets/signs/<name>.<ext>`. */
+const SIGN_URLS: Record<string, string> = Object.fromEntries(
+  Object.entries(import.meta.glob("./assets/signs/*.{png,webp,jpg}", { eager: true, query: "?url&no-inline", import: "default" }) as Record<string, string>)
+    .map(([path, url]) => [path.slice(path.lastIndexOf("/") + 1, path.lastIndexOf(".")), url]),
+);
+
+function bizparkScenery(scene: Scene, map: MapDef, deco: Deco, rand: () => number) {
+  const hx = map.halfX, hz = map.halfZ;
+  const NK = NANTES_SCALE; // the plot's own coordinates below are in the units of its first plan
+  const boxAt = (x: number, y: number, z: number, w: number, h: number, d: number, hex: string, jit = 0.03, rotY = 0) => {
+    const b = CreateBox("hb", { width: w, height: h, depth: d }, scene);
+    b.position.set(x, y + h / 2, z);
+    b.rotation.y = rotY;
+    return deco(b, hex, jit);
+  };
+  const ASPHALT = "#5f6267", PAVE = "#a9a79e";
+  boxAt(0, -1.2, 0, 500, 1, 500, map.land, 0.02);
+  /** A shed: walls, a roof slab in another colour, a dark band of doors and windows on the side facing the map. */
+  const shed = (x: number, z: number, w: number, d: number, h: number, wall: string, roof: string, face: "n" | "s" | "e" | "w") => {
+    boxAt(x, -0.2, z, w, h + 0.2, d, wall);
+    boxAt(x, h, z, w + 0.4, 0.35, d + 0.4, roof, 0.02);
+    const band = shade(wall, 0.55);
+    if (face === "s") boxAt(x, 1, z - d / 2 - 0.03, w * 0.7, 1.6, 0.06, band, 0.02);
+    if (face === "n") boxAt(x, 1, z + d / 2 + 0.03, w * 0.7, 1.6, 0.06, band, 0.02);
+    if (face === "e") boxAt(x + w / 2 + 0.03, 1, z, 0.06, 1.6, d * 0.7, band, 0.02);
+    if (face === "w") boxAt(x - w / 2 - 0.03, 1, z, 0.06, 1.6, d * 0.7, band, 0.02);
+  };
+  const tree = (x: number, z: number, s: number) => {
+    const t = CreateCylinder("tr", { diameter: 0.5 * s, height: 3 * s, tessellation: 5 }, scene);
+    t.position.set(x, 1.5 * s - 0.2, z);
+    deco(t, "#6b4f38");
+    const c = CreateSphere("cr", { diameter: 5 * s, segments: 3 }, scene);
+    c.scaling.y = 0.85;
+    c.position.set(x, 4.4 * s, z);
+    c.rotation.y = rand() * 3;
+    deco(c, ["#4e7a40", "#5c8a47", "#467238", "#6a9650"][Math.floor(rand() * 4)], 0.08);
+  };
+  const parked = (x: number, z: number, alongX: boolean) => {
+    const c = ["#dedcd4", "#3a3d42", "#8a8f96", "#b83a3a", "#2f5f9e", "#b4b9bd"][Math.floor(rand() * 6)];
+    boxAt(x, -0.2, z, alongX ? 4.2 : 1.8, 1.1, alongX ? 1.8 : 4.2, c);
+    boxAt(x, 0.9, z, alongX ? 2.1 : 1.6, 0.5, alongX ? 1.6 : 2.1, "#2c3640", 0.02);
+  };
+
+  // the street along the west side: pavement, roadway with centre dashes, the far pavement
+  const sx = -hx - 8.5;
+  boxAt(-hx - 2, -0.2, 0, 3.6, 0.2, 500, PAVE, 0.02);
+  boxAt(sx, -0.25, 0, 9.4, 0.2, 500, ASPHALT, 0.02);
+  boxAt(sx - 6.4, -0.2, 0, 3.4, 0.2, 500, PAVE, 0.02);
+  for (let z = -120; z <= 120; z += 7) boxAt(sx, -0.05, z, 0.16, 0.012, 3, "#e8e4d8", 0);
+  boxAt(-hx - 2, -0.19, -13.4 * NK, 3.7, 0.2, 6.9, ASPHALT, 0.02); // the way in, behind the container
+  for (let z = -8 * NK; z < 23 * NK; z += 3.2) { // wooden post-and-rail fence in front of the street hedge
+    boxAt(-hx - 0.5, 0, z, 0.16, 0.9, 0.16, "#8a6a4a", 0.04);
+    boxAt(-hx - 0.5, 0.62, z + 1.6, 0.08, 0.12, 3.2, "#8a6a4a", 0.04);
+  }
+  for (const z of [-40, -6, 30, 64]) { // street lights
+    boxAt(sx - 5.2, 0, z, 0.2, 8, 0.2, "#6c7075", 0.02);
+    boxAt(sx - 4, 7.9, z, 2.4, 0.14, 0.3, "#6c7075", 0.02);
+  }
+  parked(sx + 1.6, -20, false); parked(sx - 1.8, 41, false);
+  // the roundabout south-west of the plot, where a side street leaves to the west
+  {
+    const rz = -hz - 14;
+    const disc = (r: number, y: number, h: number, hex: string) => {
+      const c = CreateCylinder("rb", { diameter: r * 2, height: h, tessellation: 20 }, scene);
+      c.position.set(sx, y + h / 2, rz);
+      return deco(c, hex, 0.02);
+    };
+    boxAt(sx - 30, -0.25, rz, 52, 0.2, 8, ASPHALT, 0.02); // the side street
+    for (let x = sx - 12; x > sx - 54; x -= 7) boxAt(x, -0.05, rz, 3, 0.012, 0.16, "#e8e4d8", 0);
+    disc(9, -0.19, 0.2, ASPHALT); // ring road, over the pavements and the centre dashes
+    disc(3.4, -0.1, 0.24, "#c9c7be"); // kerb of the central island
+    disc(2.9, -0.1, 0.34, "#73a154");
+    disc(1.1, 0.2, 0.5, "#4e7a40");
+    for (let i = 0; i < 5; i++) { // zebra crossings on the two street arms
+      boxAt(sx - 3.6 + i * 1.8, 0.012, rz + 11.5, 0.9, 0.012, 3, "#e8e4d8", 0);
+      boxAt(sx - 3.6 + i * 1.8, 0.012, rz - 11.5, 0.9, 0.012, 3, "#e8e4d8", 0);
+    }
+    for (const a of [0.9, 2.6, 4.2, 5.6]) { // blue roundabout signs
+      const x = sx + Math.cos(a) * 3, z = rz + Math.sin(a) * 3;
+      boxAt(x, 0.2, z, 0.08, 1.1, 0.08, "#6c7075", 0.02);
+      boxAt(x, 1.3, z, 0.6, 0.6, 0.06, "#2f5f9e", 0.02, -a + Math.PI / 2);
+    }
+    parked(sx - 6.5, rz + 2, false);
+  }
+
+  // north: the neighbour's yard, a pale shed with a lower grey wing, a small rusty-roofed building
+  boxAt(4, -0.22, hz + 6.5, hx * 2 + 30, 0.2, 13, ASPHALT, 0.02);
+  // the sheds stand close to the plot: 7 m behind its north hedge (z 28), inside the map rectangle
+  shed(-6, 50, 46, 30, 8.5, "#d3d3ce", "#bfc2c2", "s");
+  shed(-34, 46, 9, 22, 4.6, "#8f959b", "#767c82", "s");
+  shed(36, 49, 22, 9, 5, "#d5d2c8", "#a5523d", "s");
+  for (const x of [-40, -36.5, -33]) parked(x, 32.5, false);
+  // company open day in the yard east of the pale shed: marquees, barbecues with sausages, tables, bunting
+  {
+    const Z = 36; // just behind the north hedge of the plot (z 28)
+    const marquee = (x: number, z: number, w: number, d: number, top: string) => {
+      for (const dx of [-1, 1]) for (const dz of [-1, 1]) boxAt(x + dx * (w / 2 - 0.1), -0.2, z + dz * (d / 2 - 0.1), 0.12, 2.7, 0.12, "#c9ccd0", 0.02);
+      boxAt(x, 2.5, z, w + 0.2, 0.35, d + 0.2, top, 0.02);
+      boxAt(x, 2.85, z, w * 0.7, 0.4, d * 0.7, "#f4f2ea", 0.02);
+      boxAt(x, 3.25, z, w * 0.35, 0.4, d * 0.35, "#f4f2ea", 0.02);
+      boxAt(x, 0.55, z, w * 0.6, 0.06, 0.8, "#e9e6dc", 0.02); // trestle table
+      boxAt(x, -0.2, z, w * 0.5, 0.75, 0.08, "#8a6a4a", 0.03);
+    };
+    const barbecue = (x: number, z: number) => {
+      for (const dx of [-0.5, 0.5]) boxAt(x + dx, -0.2, z, 0.08, 0.9, 0.5, "#2a2c30", 0.02);
+      boxAt(x, 0.7, z, 1.3, 0.3, 0.7, "#1f2023", 0.02);
+      boxAt(x, 1.0, z, 1.2, 0.03, 0.6, "#6c7075", 0.02); // grill
+      for (let i = 0; i < 6; i++) boxAt(x - 0.45 + i * 0.18, 1.03, z + (i % 2 ? 0.08 : -0.08), 0.09, 0.08, 0.34, i % 3 ? "#a8452c" : "#7a2f1e", 0.05); // sausages
+      for (let i = 0; i < 4; i++) boxAt(x + (rand() - 0.5) * 0.7, 1.7 + i * 0.75, z + (rand() - 0.5) * 0.5, 0.5 + i * 0.2, 0.4, 0.5 + i * 0.2, "#c9c9c6", 0.03); // smoke
+    };
+    marquee(20, Z + 1, 5, 4, "#f4f2ea"); marquee(27.5, Z + 2.5, 6, 4, "#c8452f"); marquee(36, Z + 1, 5, 4, "#f4f2ea");
+    barbecue(23.6, Z - 1.6); barbecue(31.8, Z - 1.2);
+    boxAt(25.2, -0.2, Z - 1.7, 0.45, 0.9, 0.45, "#3f6fb0", 0.03); // gas bottle
+    for (const x of [22, 30, 38]) { // picnic tables
+      boxAt(x, 0.5, Z - 4, 1.8, 0.08, 0.8, "#8a6a4a", 0.04);
+      for (const dz of [-0.7, 0.7]) boxAt(x, -0.2, Z - 4 + dz, 1.8, 0.62, 0.3, "#8a6a4a", 0.04);
+    }
+    // bunting between two masts, high enough to be seen over the hedge
+    for (const x of [16.5, 40]) boxAt(x, -0.2, Z - 5.2, 0.14, 4.6, 0.14, "#c9ccd0", 0.02);
+    boxAt(28.25, 4.25, Z - 5.2, 23.5, 0.04, 0.04, "#e8e4d8", 0);
+    for (let i = 0; i < 22; i++) boxAt(17.5 + i * 1.03, 3.85, Z - 5.2, 0.5, 0.4, 0.03, ["#c8452f", "#f1c232", "#3f6fb0", "#5c8a47"][i % 4], 0);
+    for (const [x, c] of [[17, "#c8452f"], [39.6, "#f1c232"], [28, "#3f6fb0"]] as const) { // balloons
+      boxAt(x, 2.2, Z + 4.2, 0.03, 1.6, 0.03, "#e8e4d8", 0);
+      boxAt(x, 3.8, Z + 4.2, 0.6, 0.7, 0.6, c, 0.02);
+    }
+  }
+  // east: the dark workshop right behind the hedge, its yard, the second orange container, parked cars
+  shed(hx + 20, 9, 30, 36, 8, "#5a5f67", "#3f434a", "w");
+  boxAt(hx + 4.2, 3.2, 9, 0.2, 0.5, 36.4, "#e6e4dc", 0.02);
+  boxAt(hx + 20.5, -0.22, -22, 41, 0.2, 26, ASPHALT, 0.02);
+  boxAt(hx + 12, -0.2, -14, 2.44, 2.8, 12.2, "#c8552f", 0.04, 0.5);
+  for (let i = 0; i < 9; i++) parked(hx + 44 + (i % 3) * 3, -6 + Math.floor(i / 3) * 9 + rand() * 2, true);
+  // south: the neighbour's lane, then the long grey shed with its rusty red roof and blue-grey end
+  boxAt(10, -0.22, -hz - 5.5, hx * 2 + 60, 0.2, 9, ASPHALT, 0.02);
+  shed(8, -hz - 25, 62, 28, 8.5, "#b4b7b9", "#a5523d", "n");
+  shed(49, -hz - 25, 20, 28, 8.5, "#a9b0b8", "#7f8ea3", "n");
+  shed(-29, -hz - 19, 13, 14, 5.5, "#7a8088", "#4a4f55", "n");
+  // caravans and their trucks parked along that lane, right behind the south hedge (which runs 10° off the axes)
+  {
+    const A = 0.178, laneZ = (x: number) => (-5.7 - 38 * Math.tan(A) - 12.8) * NK - x * Math.tan(A) - 6.5;
+    const caravan = (x: number, len: number, dz = 0) => {
+      const z = laneZ(x) + dz, c = Math.cos(A), s = Math.sin(A);
+      boxAt(x, 0.35, z, len, 2.15, 2.3, "#eeece4", 0.02, A);
+      boxAt(x, 1.05, z, len + 0.04, 0.25, 2.34, ["#7f8ea3", "#a3553d", "#5c8a47"][Math.floor(rand() * 3)], 0.02, A); // stripe
+      boxAt(x, 2.5, z, len - 0.5, 0.12, 2, "#dcdad2", 0.02, A); // roof
+      boxAt(x + 0.5 * c, 1.45, z - 0.5 * s, 1.3, 0.6, 2.36, "#2c3640", 0.02, A); // windows
+      boxAt(x, -0.2, z, 0.7, 0.7, 2.2, "#1c1d20", 0.02, A); // wheels
+      boxAt(x + (len / 2 + 0.7) * c, 0.25, z - (len / 2 + 0.7) * s, 1.4, 0.1, 0.5, "#6c7075", 0.02, A); // drawbar
+    };
+    const truck = (x: number, flatbed: boolean, dz = 0) => {
+      const z = laneZ(x) + dz, c = Math.cos(A), s = Math.sin(A);
+      boxAt(x + 2 * c, 0.1, z - 2 * s, 1.9, 1.9, 2.1, "#e6e4dc", 0.03, A); // cab
+      boxAt(x + 2.5 * c, 1.15, z - 2.5 * s, 0.95, 0.6, 2.14, "#2c3640", 0.02, A);
+      if (flatbed) {
+        boxAt(x - 0.6 * c, 0.75, z + 0.6 * s, 3.6, 0.18, 2.2, "#6c7075", 0.02, A);
+        boxAt(x - 0.6 * c, 0.9, z + 0.6 * s, 3.6, 0.45, 0.08, "#8d9499", 0.02, A);
+        boxAt(x - 1 * c, 0.93, z + 1 * s, 1.8, 0.7, 1.6, ["#8a6a4a", "#5a5f67"][Math.floor(rand() * 2)], 0.05, A); // load
+      } else boxAt(x - 0.7 * c, 0.3, z + 0.7 * s, 3.6, 2.2, 2.1, "#e6e4dc", 0.03, A);
+      for (const d of [1.9, -1.7]) boxAt(x + d * c, -0.2, z - d * s, 0.75, 0.75, 2.2, "#1c1d20", 0.02, A);
+    };
+    caravan(-30, 5.6); truck(-22.5, false);
+    caravan(-13, 6.8, -0.6); truck(-4.5, true, 0.4);
+    caravan(4.5, 5.2, 0.3); caravan(12.5, 6.4, -0.5); truck(20.5, false);
+    caravan(29, 7, 0.2); truck(37, true, -0.4); caravan(44, 5.4);
+    for (const x of [-9, 8.5, 33]) { // gas bottles and a folding table by the doors
+      boxAt(x, -0.2, laneZ(x) - 2.2, 0.35, 0.75, 0.35, "#3f6fb0", 0.03);
+      boxAt(x + 1.4, 0.45, laneZ(x + 1.4) - 2.4, 1.1, 0.06, 0.7, "#dcdad2", 0.02, A);
+    }
+  }
+  parked(60, -hz - 7, true);
+  // across the street: a wide grey shed and a dark office building
+  shed(sx - 30, 26, 38, 56, 9, "#8c9198", "#6f747a", "e");
+  shed(sx - 24, -30, 26, 26, 7, "#4d5258", "#383c41", "e");
+  shed(sx - 26, -72, 30, 30, 8, "#c9c6bd", "#8d9499", "e");
+  for (const z of [-22, -19, -16, 4, 10]) parked(sx - 9.5, z, true);
+
+  // woods east and south-east (the plots themselves have very few trees)
+  for (let i = 0; i < 46; i++) tree(hx + 42 + rand() * 80, -90 + rand() * 150, 1.3 + rand() * 0.9);
+  for (const [x, z] of [[hx + 6, -hz - 2], [hx + 12, -hz - 12], [hx - 8, -hz - 1]]) tree(x, z, 1.2 + rand() * 0.4); // the clump south-east of the gate
+  // far away: more sheds, then a belt of trees, so the horizon is never empty
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2 + rand() * 0.15;
+    const r = 120 + rand() * 45;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (x > hx + 30 && z > -100 && z < 70) continue; // the woods
+    boxAt(x, -0.3, z, 24 + rand() * 30, 6 + rand() * 6, 18 + rand() * 22,
+      ["#b4b7b9", "#d3d3ce", "#8c9198", "#c9c6bd", "#7a8088"][i % 5], 0.04, rand() < 0.5 ? 0 : Math.PI / 2);
+  }
+  for (let i = 0; i < 70; i++) {
+    const a = rand() * Math.PI * 2, r = 150 + rand() * 70;
+    tree(Math.cos(a) * r, Math.sin(a) * r, 1.8 + rand() * 1.4);
+  }
 }
 
 /** Desert village: sand, more flat-roofed houses beyond the walls, palms, dunes and mesas. */

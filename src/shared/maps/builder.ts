@@ -19,6 +19,8 @@ export interface MapBox {
   max: [number, number, number];
   color: string;
   kind: BoxKind;
+  /** drawn with a tiling texture over its colour: "weave" = woven glass-fibre wall covering */
+  tex?: "weave";
 }
 
 export interface SpawnPoint {
@@ -40,12 +42,16 @@ export type DecorDef =
   | { t: "prop"; p: PropName; x: number; y: number; z: number; r: number; s: number }
   | { t: "oil" | "manhole" | "grate" | "sand"; x: number; z: number; y?: number; s?: number; r?: number }
   | { t: "paint" | "hazard"; x: number; z: number; w: number; d: number; y?: number; r?: number; color?: string }
+  /** A plain box, visual only: (x, y, z) is its centre, `r` its yaw and `rz` its tilt (radians). */
+  | { t: "box"; x: number; y: number; z: number; w: number; h: number; d: number; color: string; r?: number; rz?: number; /** as `MapBox.tex`, unrotated boxes only */ tex?: "weave" }
+  /** A picture on a wall (file `assets/signs/<img>.*`, skipped if absent): centre, size, yaw; faces -z at r = 0. */
+  | { t: "sign"; img: string; x: number; y: number; z: number; w: number; h: number; r?: number; /** 0..1: lit by itself (indoors) */ glow?: number }
   | { t: "cable"; a: [number, number, number]; b: [number, number, number]; sag?: number; lanterns?: boolean }
   | { t: "flood" | "ac" | "rug"; x: number; y: number; z: number; nx: number; nz: number; color?: string; w?: number; h?: number }
   | { t: "antenna" | "vent" | "jar" | "palmTop" | "goods"; x: number; y: number; z: number; s?: number; color?: string };
 
 /** Look of the world outside the walls. */
-export type SceneryKind = "hills" | "harbor" | "desert";
+export type SceneryKind = "hills" | "harbor" | "desert" | "bizpark";
 
 export interface MapDef {
   id: string;
@@ -120,6 +126,12 @@ export class MapBuilder {
       ax = Math.min(ax, wx); bx = Math.max(bx, wx); az = Math.min(az, wz); bz = Math.max(bz, wz);
     }
     this.boxes.push({ min: [x + ax + k, y + y0 * s, z + az + k], max: [x + bx - k, y + y1 * s, z + bz - k], color: "#000000", kind: "prop" });
+    return this;
+  }
+
+  /** Visual-only box (no collision), same arguments as `box`: for trims no thicker than a few cm, or out of reach. */
+  vbox(cx: number, cz: number, sx: number, sz: number, h: number, color: string, y0 = 0): this {
+    this.decor.push({ t: "box", x: cx, y: y0 + h / 2, z: cz, w: sx, h, d: sz, color });
     return this;
   }
 

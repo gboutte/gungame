@@ -116,6 +116,7 @@ function dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
   for (const d of map.decor) {
     switch (d.t) {
       case "prop": break;
+      case "sign": break; // textured, made by the world
       case "oil": {
         const s = d.s ?? 0.8, r = d.r ?? (d.x * 1.7 + d.z) % Math.PI, y = (d.y ?? 0) + 0.007;
         disc(d.x, y, d.z, s, "#24211e", 9, 1.5, r);
@@ -149,6 +150,10 @@ function dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
         parts.push(m);
         break;
       }
+      case "box":
+        if (d.tex) break; // textured walls are drawn by world.ts, in their own mesh
+        add(d.x, d.y, d.z, d.w, d.h, d.d, d.color, d.r ?? 0, d.rz ?? 0);
+        break;
       case "paint":
         add(d.x, (d.y ?? 0) + 0.005, d.z, d.w, 0.008, d.d, d.color ?? "#e8e4d8", d.r ?? 0);
         break;

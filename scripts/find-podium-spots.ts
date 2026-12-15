@@ -28,7 +28,7 @@ function cameraPath(): [number, number, number][] {
 }
 const PATH = cameraPath();
 
-for (const id of ["arena", "docks", "desert"]) {
+for (const id of ["arena", "docks", "desert", "nantes"]) {
   const map = getMap(id);
   const boxes = map.boxes.slice(1); // without the physics floor
   const found: { x: number; y: number; z: number; yaw: number; score: number }[] = [];
