@@ -498,6 +498,7 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   type Hole = [number, number, number, number]; // from, to along the wall, bottom, top
   const D = (a: number, b: number): Hole => [a, b, UP, UP + 2.2];
   const W = (c: number): Hole => [c - 1.1, c + 1.1, 5.35, 6.85];
+  const FRAME = "#454a52"; // door frames: anthracite
   /** A wall of the upper floor along x (`alongX`) or z, `f0..f1` thick, from a0 to a1, with openings; `line`: where its lining goes. */
   const run = (alongX: boolean, f0: number, f1: number, a0: number, a1: number, color: string, holes: Hole[], line?: number) => {
     const piece = (p0: number, p1: number, y0: number, y1: number) => {
@@ -510,6 +511,11 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
     for (const [h0, h1, y0, y1] of [...holes].sort((p, q) => p[0] - q[0])) {
       piece(at, h0, UP, UTOP); piece(h0, h1, UP, y0); piece(h0, h1, y1, UTOP);
       at = h1;
+      if (y0 > UP + 0.01 || color === C.brick) continue;
+      // door frame around the opening, proud of both faces: on walls of one colour the doorways must read from any angle
+      const FW = 0.09, th = f1 - f0 + 0.06, mid = (f0 + f1) / 2;
+      const bar = (c: number, len: number, h: number, y: number) => { if (alongX) m.vbox(c, mid, len, th, h, FRAME, y); else m.vbox(mid, c, th, len, h, FRAME, y); };
+      bar(h0 - FW / 2, FW, y1 - UP, UP); bar(h1 + FW / 2, FW, y1 - UP, UP); bar((h0 + h1) / 2, h1 - h0 + 2 * FW, FW, y1);
     }
     piece(at, a1, UP, UTOP);
   };
@@ -520,7 +526,7 @@ m.vbox(-40.23, 12.3, 0.04, 1, 1.9, "#b9b9b3");
   m.vbox(UX0 + 0.01, (BZ0 + UZ0) / 2, 0.02, UZ0 - BZ0, UTOP - UP, IN, UP);
   m.vbox((SX + WING) / 2, NWZ - 0.01, WING - SX, 0.02, UTOP - UP, IN, UP); m.vbox(WING + 0.01, (NWZ + BZ1) / 2, 0.02, BZ1 - NWZ, UTOP - UP, IN, UP);
   run(true, UZ0 - 0.2, UZ0, UX0, PX, IN, [D(-1.2, 2.3)]);                 // open-plan office | corridor
-  run(false, PX, PX + 0.2, BZ0 + T, UZ1 - 0.1, IN, [D(5.5, 7.9)]);        // corridor and open-plan office | hall, south office
+  run(false, PX, PX + 0.2, BZ0 + T, UZ1 - 0.1, IN, [D(5.5, 7.9)], PX - 0.01);        // corridor and open-plan office | hall, south office
   m.vbox(SX - 0.01, (NWZ + UZ1) / 2, 0.02, UZ1 - NWZ, UTOP - UP, IN, UP);
   run(true, 1.9, 2.1, PX + 0.2, CX, IN, [D(9.85, 12.05), D(13.8, 15.2)]); // also the meeting room's door, at the end of the wing corridor
   //                 // south office | hall
@@ -786,10 +792,13 @@ const lamps: LampDef[] = [
 /** Spawn in the south car park frame. */
 const at = (u: number, v: number, yaw?: number) => { const [x, z] = P(u, v); return spawn(x, 0, z, yaw); };
 
-// Office walls (entrance, stairwell, upper floor): white woven wall covering instead of the plain paint.
-const OFFICE_WALL = "#e4e1d6", WOVEN_WHITE = "#f7f6f2";
-for (const b of m.boxes) if (b.color === OFFICE_WALL) { b.color = WOVEN_WHITE; b.tex = "weave"; }
-for (const d of m.decor) if (d.t === "box" && d.color === OFFICE_WALL && !d.r && !d.rz) { d.color = WOVEN_WHITE; d.tex = "weave"; }
+// Upper floor from the hall eastwards (hall, offices, meeting room, wing): white woven wall covering.
+// The stair corridor, the west office and the ground floor keep their plain paint.
+const OFFICE_WALL = "#e4e1d6", WOVEN_WHITE = "#f7f6f2", WOVEN_X0 = 6.2; // the corridor | hall partition
+for (const b of m.boxes) if (b.color === OFFICE_WALL && b.min[1] >= UP - 0.01 && (b.min[0] + b.max[0]) / 2 >= WOVEN_X0) { b.color = WOVEN_WHITE; b.tex = "weave"; }
+for (const d of m.decor) {
+  if (d.t === "box" && d.color === OFFICE_WALL && !d.r && !d.rz && d.y - d.h / 2 >= UP - 0.01 && d.x >= WOVEN_X0) { d.color = WOVEN_WHITE; d.tex = "weave"; }
+}
 
 // ------------------------------------------------------------------ plan units to metres, applied
 for (const b of m.boxes) {
