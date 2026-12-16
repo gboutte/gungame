@@ -99,7 +99,7 @@ if (params.has("scene")) {
   shadows.normalBias = 0.02;
   shadows.darkness = amb.shadowDarkness;
   shadows.addShadowCaster(arena, false);
-  if (walls) shadows.addShadowCaster(walls, false);
+  for (const m of walls) shadows.addShadowCaster(m, false);
   const view = params.get("view");
   let vm: ViewModel | null = null;
   const sp = map.spawns[Number(params.get("spawn") ?? 0) % map.spawns.length];

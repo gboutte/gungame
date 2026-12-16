@@ -19,7 +19,7 @@
 //   - inside the building, heights go through `lift` (higher ceilings, doors, windows and furniture
 //     keep their size).
 // Vehicles, kit props and the second flight of stairs are placed at their real size (`fixed`).
-import { MapBuilder, spawn, type MapDef, type LampDef, type SpawnPoint } from "./builder";
+import { MapBuilder, spawn, type MapDef, type LampDef, type SpawnPoint, type SurfaceTex } from "./builder";
 import { car as car0, van as van0, gallardo as gallardo0, diavel as diavel0, cutBike as cutBike0, warningTriangle as warningTriangle0 } from "./vehicles";
 
 const C = {
@@ -674,12 +674,11 @@ if (GAME) {
   const W0 = BX0 + T, S0 = BZ0 + T, N0 = BZ1 - T; // inner faces of the outer walls
   const GA = -27, EA = -12, MZ = 8; // garage | hall and store, hall | store, hall and store | offices
   type Hole = [number, number, number]; // from, to along the wall, top
-  /** A ground-floor wall along x (`alongX`) or z, `f0..f1` thick, from a0 to a1, with doorways; `lines`: where its linings go. */
-  const wall = (alongX: boolean, f0: number, f1: number, a0: number, a1: number, color: string, holes: Hole[], lines: number[] = []) => {
+  /** A ground-floor wall along x (`alongX`) or z, `f0..f1` thick, from a0 to a1, with doorways. What shows of it in a room is its `face`. */
+  const wall = (alongX: boolean, f0: number, f1: number, a0: number, a1: number, color: string, holes: Hole[]) => {
     const piece = (p0: number, p1: number, y0: number, y1: number) => {
       if (p1 - p0 < 0.01 || y1 - y0 < 0.01) return;
       if (alongX) mass(p0, f0, p1, f1, y0, y1, color); else mass(f0, p0, f1, p1, y0, y1, color);
-      for (const l of lines) { if (alongX) m.vbox((p0 + p1) / 2, l, p1 - p0, 0.02, y1 - y0, IN, y0); else m.vbox(l, (p0 + p1) / 2, 0.02, p1 - p0, y1 - y0, IN, y0); }
     };
     let at = a0;
     for (const [h0, h1, top] of [...holes].sort((p, q) => p[0] - q[0])) {
@@ -693,24 +692,55 @@ if (GAME) {
     }
     piece(at, a1, 0, CEIL);
   };
-  // outer walls
-  wall(true, BZ0, S0, BX0, UX0, C.brick, [[...G_PORCH[0], 2.3], [...G_PORCH[1], 2.3], [...G_SOUTH, 2.3]], [S0 + 0.01]);
-  wall(true, N0, BZ1, BX0, UX0, C.brick, [[...G_NORTH, 2.2]], [N0 - 0.01]);
-  wall(false, BX0, W0, S0, N0, C.brick, [[...G_WEST, 2.5]], [W0 + 0.01]);
-  // east side: the masses of the east part, lined; the corridor opens in it
-  m.vbox(UX0 - 0.01, (S0 + G_COR[0]) / 2, 0.02, G_COR[0] - S0, CEIL, IN); m.vbox(UX0 - 0.01, (G_COR[1] + G_SZ[0]) / 2, 0.02, G_SZ[0] - G_COR[1], CEIL, IN);
-  m.vbox(UX0 - 0.01, (G_COR[0] + G_COR[1]) / 2, 0.02, G_COR[1] - G_COR[0], CEIL - GCEIL, IN, GCEIL);
-  m.vbox(UX0 - 0.01, (G_SZ[1] + N0) / 2, 0.02, N0 - G_SZ[1], CEIL, IN);
+  const WEST: Hole[] = [[...G_WEST, 2.5]], SOUTH: Hole[] = [[...G_PORCH[0], 2.3], [...G_PORCH[1], 2.3], [...G_SOUTH, 2.3]], NORTH: Hole[] = [[...G_NORTH, 2.2]];
+  const GA_HOLES: Hole[] = [[0, 3, 2.4], [11, 14, 2.4]], MZ_HOLES: Hole[] = [[-25.5, -23.3, 2.4], [-16.5, -14.3, 2.4]];
+  const EA_HOLES: Hole[] = [[-1.8, 0.6, 2.4], [6, 9, 2.4], [12.5, 15, 2.4]];
+  wall(true, BZ0, S0, BX0, UX0, C.brick, SOUTH); wall(true, N0, BZ1, BX0, UX0, C.brick, NORTH); wall(false, BX0, W0, S0, N0, C.brick, WEST);
   // partitions, with wide doorways
-  wall(false, GA - 0.1, GA + 0.1, S0, N0, IN, [[0, 3, 2.4], [11, 14, 2.4]]);
-  wall(true, MZ - 0.1, MZ + 0.1, GA + 0.1, EA - 0.1, IN, [[-25.5, -23.3, 2.4], [-16.5, -14.3, 2.4]]);
-  wall(false, EA - 0.1, EA + 0.1, S0, N0, IN, [[-1.8, 0.6, 2.4], [6, 9, 2.4], [12.5, 15, 2.4]]);
+  wall(false, GA - 0.1, GA + 0.1, S0, N0, IN, GA_HOLES); wall(true, MZ - 0.1, MZ + 0.1, GA + 0.1, EA - 0.1, IN, MZ_HOLES); wall(false, EA - 0.1, EA + 0.1, S0, N0, IN, EA_HOLES);
+
+  // What shows of the walls, room by room: horizontal bands (bottom, top, colour, texture, thickness) from floor to ceiling.
+  type Band = [number, number, string, SurfaceTex?, number?];
+  /** One face of a room: along x or z at `f`, the room being on the `side` of it, from a0 to a1, cut around the doorways. */
+  const face = (alongX: boolean, f: number, side: 1 | -1, a0: number, a1: number, bands: Band[], holes: Hole[] = []) => {
+    for (const [y0, y1, color, tex, th = 0.02] of bands) {
+      const put = (p0: number, p1: number, b: number, t: number) => {
+        if (p1 - p0 < 0.01 || t - b < 0.01) return;
+        const c = f + side * th / 2;
+        if (alongX) m.vbox((p0 + p1) / 2, c, p1 - p0, th, t - b, color, b, tex); else m.vbox(c, (p0 + p1) / 2, th, p1 - p0, t - b, color, b, tex);
+      };
+      let at = a0;
+      for (const [h0, h1, top] of holes.filter((h) => h[1] > a0 && h[0] < a1).sort((p, q) => p[0] - q[0])) {
+        put(at, h0, y0, y1); put(h0, h1, Math.max(y0, top), y1);
+        at = h1;
+      }
+      put(at, a1, y0, y1);
+    }
+  };
+  const room = (x0: number, z0: number, x1: number, z1: number, bands: Band[], w: Hole[], e: Hole[], s: Hole[], n: Hole[]) => {
+    face(false, x0, 1, z0, z1, bands, w); face(false, x1, -1, z0, z1, bands, e); face(true, z0, 1, x0, x1, bands, s); face(true, z1, -1, x0, x1, bands, n);
+  };
+  // garage and store room: painted blocks, a darker washable base; hall: dark panelling under a rail; offices and corridor: plain paint on a skirting
+  const blocks = (base: string, line: string): Band[] => [[0, 1.2, base, "block"], [1.2, 1.28, line, undefined, 0.025], [1.28, CEIL, "#f0eee6", "block"]];
+  const HALL_W: Band[] = [[0, 0.12, "#2f3a42", undefined, 0.035], [0.12, 1.05, "#4f7480", "plaster"], [1.05, 1.13, "#e9e6dc", undefined, 0.04], [1.13, CEIL, "#f1ede2", "plaster"]];
+  const OFFICE_W: Band[] = [[0, 0.12, "#454a52", undefined, 0.035], [0.12, CEIL, "#ece9df", "plaster"]];
+  room(W0, S0, GA - 0.1, N0, blocks("#8798a3", "#d8a93a"), WEST, GA_HOLES, [], []);
+  room(GA + 0.1, S0, EA - 0.1, MZ - 0.1, HALL_W, GA_HOLES, EA_HOLES, SOUTH, MZ_HOLES);
+  room(GA + 0.1, MZ + 0.1, EA - 0.1, N0, blocks("#9a9b8d", "#b3563c"), GA_HOLES, EA_HOLES, MZ_HOLES, NORTH);
+  room(EA + 0.1, S0, UX0, N0, OFFICE_W, EA_HOLES, [[...G_COR, GCEIL], [...G_SZ, CEIL]], SOUTH, []);
   // ceiling (not over the stairwell), floors
   const ceil = (x0: number, z0: number, x1: number, z1: number) => m.vbox((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, 0.06, "#f1efe8", CEIL - 0.06);
   ceil(W0, S0, UX0, G_SZ[0]); ceil(W0, G_SZ[1], UX0, N0); ceil(W0, G_SZ[0], G_SX0, G_SZ[1]);
-  const floor = (x0: number, z0: number, x1: number, z1: number, color: string) => m.deco({ t: "paint", x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, y: 0.004, color });
-  floor(W0, S0, GA - 0.1, N0, "#8e9093"); floor(GA + 0.1, S0, EA - 0.1, MZ - 0.1, "#cfcbbd"); floor(GA + 0.1, MZ + 0.1, EA - 0.1, N0, "#8e9093");
-  floor(EA + 0.1, S0, UX0, N0, "#5d6f86"); floor(UX0, G_COR[0], GX0, G_COR[1], "#b9b5a8");
+  const floor = (x0: number, z0: number, x1: number, z1: number, color: string, tex?: SurfaceTex) => m.vbox((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, 0.013, color, 0, tex);
+  floor(W0, S0, GA - 0.1, N0, "#a3a4a3", "concrete"); floor(GA + 0.1, S0, EA - 0.1, MZ - 0.1, "#ddd6c6", "tiles"); floor(GA + 0.1, MZ + 0.1, EA - 0.1, N0, "#aeaba2", "concrete");
+  floor(EA + 0.1, S0, UX0, N0, "#667c95", "carpet"); floor(UX0, G_COR[0], GX0, G_COR[1], "#ddd6c6", "tiles");
+  // thresholds: the thickness of the partitions, between two floors
+  for (const [a, b] of GA_HOLES) floor(GA - 0.1, a, GA + 0.1, b, FRAME);
+  for (const [a, b] of EA_HOLES) floor(EA - 0.1, a, EA + 0.1, b, FRAME);
+  for (const [a, b] of MZ_HOLES) floor(a, MZ - 0.1, b, MZ + 0.1, FRAME);
+  // garage: the bay of the van, painted on the slab, and a drop of oil
+  for (const z of [7.6, 10.6]) m.deco({ t: "paint", x: -31.6, z, w: 5.4, d: 0.1, y: 0.01, color: "#d8a93a" });
+  m.deco({ t: "oil", x: -33.6, z: 6.4, y: 0.014, s: 0.28 });
   for (const [x, z] of [[-32, 2], [-32, 9], [-32, 15], [-23, 2.5], [-16, 2.5], [-23, 13], [-16, 13], [-7, -0.5], [-7, 8], [-7, 14]]) m.vbox(x, z, 1.2, 0.3, 0.05, "#fffdf2", CEIL - 0.12);
 
   // --- the second staircase: straight, climbing east in its slot, to a doorway in the west wall of the open-plan office
@@ -728,7 +758,8 @@ if (GAME) {
   m.vbox(LX + T / 2, (z0 + z1) / 2, T + 0.07, z1 - z0, 0.09, FRAME, UP + 2.2 - 0.09);
 
   // --- the corridor to the stair hall: linings, ceiling, lights
-  for (const z of [G_COR[0] + 0.01, G_COR[1] - 0.01]) m.vbox((UX0 + GX0) / 2, z, GX0 - UX0, 0.02, GCEIL, IN);
+  const COR_W: Band[] = [OFFICE_W[0], [0.12, GCEIL, "#ece9df", "plaster"]];
+  face(true, G_COR[0], 1, UX0, GX0, COR_W); face(true, G_COR[1], -1, UX0, GX0, COR_W);
   m.vbox((UX0 + GX0) / 2, (G_COR[0] + G_COR[1]) / 2, GX0 - UX0, G_COR[1] - G_COR[0], 0.05, "#f1efe8", GCEIL - 0.05);
   for (const x of [0, 4.5]) m.vbox(x, (G_COR[0] + G_COR[1]) / 2, 0.3, 1.2, 0.05, "#fffdf2", GCEIL - 0.12);
 
