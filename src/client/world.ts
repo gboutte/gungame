@@ -313,6 +313,7 @@ const SURFACES: Record<SurfaceTex, { repeat: number; size: number; wall: boolean
   concrete: { repeat: 4, size: 512, wall: false, draw: drawConcrete },
   tiles: { repeat: 1.2, size: 256, wall: false, draw: drawTiles },
   carpet: { repeat: 1, size: 256, wall: false, draw: drawCarpet },
+  parquet: { repeat: 1.6, size: 512, wall: false, draw: drawParquet },
 };
 
 /** UVs of an unrotated box taken from its world position, so a texture runs on across neighbouring pieces. */
@@ -439,6 +440,30 @@ function drawCarpet(c: Ctx, n: number, rand: () => number) {
     }
   }
   speckle(c, n, rand, 6000, 0.05);
+}
+
+/** Parquet: strips of 10 cm in staggered lengths, each with its own tone and a light grain along it. */
+function drawParquet(c: Ctx, n: number, rand: () => number) {
+  const ROWS = 16, h = n / ROWS;
+  for (let r = 0; r < ROWS; r++) {
+    const y = r * h, shift = ((r * 5) % 8) * n / 8;
+    for (let b = 0; b < 2; b++) { // two boards per row, wrapped around the edge of the texture
+      const x = (shift + b * n / 2) % n, tone = 226 + rand() * 26;
+      for (const ox of [x, x - n]) {
+        c.fillStyle = grey(tone);
+        c.fillRect(ox, y, n / 2, h);
+        c.fillStyle = grey(176);
+        c.fillRect(ox, y, 1.5, h);
+      }
+    }
+    for (let k = 0; k < 5; k++) { // grain
+      c.fillStyle = `rgba(0,0,0,${0.02 + rand() * 0.035})`;
+      c.fillRect(0, y + 3 + rand() * (h - 6), n, 1 + rand());
+    }
+    c.fillStyle = grey(184);
+    c.fillRect(0, y, n, 1.5);
+  }
+  speckle(c, n, rand, 2500, 0.025);
 }
 
 /** Kinds that get the dark top cap. */

@@ -16,9 +16,9 @@ export type BoxKind =
 
 /**
  * Tiling textures multiplied by the colour of a box: woven glass-fibre covering, rolled paint, painted breeze blocks,
- * worn concrete, square floor tiles, carpet tiles. One mesh (one draw call) per texture used on a map.
+ * worn concrete, square floor tiles, carpet tiles, parquet strips. One mesh (one draw call) per texture used on a map.
  */
-export type SurfaceTex = "weave" | "plaster" | "block" | "concrete" | "tiles" | "carpet";
+export type SurfaceTex = "weave" | "plaster" | "block" | "concrete" | "tiles" | "carpet" | "parquet";
 
 export interface MapBox {
   min: [number, number, number];

@@ -526,7 +526,7 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
 // of the upstairs corridor. That corridor is an L: south along x UX0..UX1, then east to the shop's wall.
 // Its two doors (south, and east at the end) lead to the upper floor, see below.
 {
-  const IN = "#e4e1d6", FL = "#9c988c", T = 0.3, MID = 2;
+  const IN = "#e4e1d6", FL = "#75808c", T = 0.3, MID = 2; // FL: the carpet, stairs included
   const solid = (x0: number, z0: number, x1: number, z1: number, color = IN, y0 = 0, h = GCEIL - y0) => {
     m.rect(x0, z0, x1, z1, h, "#000000", "prop", y0);
     m.vbox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0), Math.abs(z1 - z0), h, color, y0);
@@ -540,7 +540,7 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   solid(UX0, UZ0, UX1, ZN, IN, 0, UP);
   solid(UX1, UZ0, GX0, UZ1, IN, 0, UP);
   solid(GX0, UZ0, SX, UZ1, IN, SLAB, UP - SLAB);
-  m.vbox(8.5, UZ0 - 0.01, 3, 0.02, SLAB - GCEIL, IN, GCEIL);
+  m.vbox(8.5, UZ0 + 0.005, 3, 0.02, SLAB - GCEIL, IN, GCEIL);
   solid(UX1, UZ1, GX0, SZ0, IN, 0, UTOP);
   solid(GX0, UZ1 - 0.1, SX, UZ1 + 0.1, IN, UP, UTOP - UP); // upstairs wall above the stairwell
   // linings of the brick masses around
@@ -563,11 +563,11 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   m.vbox(8.5, (BZ0 + UZ0) / 2, 3, UZ0 - BZ0, 0.05, "#f1efe8", GCEIL - 0.05); // ceilings
   m.vbox((UX0 + SX) / 2, (UZ0 + ZN) / 2, SX - UX0, ZN - UZ0, 0.05, "#f1efe8", UTOP - 0.05);
   // entrance: doormat, two bins against the wall, letter boxes
-  m.deco({ t: "paint", x: 8.5, z: -1.7, w: 3, d: 2, y: 0.004, color: "#b9b5a8" });
-  m.deco({ t: "paint", x: 8.6, z: -2.1, w: 1.6, d: 0.9, y: 0.01, color: "#3a3d42" });
+  m.deco({ t: "paint", x: 8.6, z: -2.1, w: 1.6, d: 0.9, y: 0.02, color: "#3a3d42" });
   for (const [z, lid] of [[-1.2, "#d8b13a"], [-0.6, "#4f7fb5"]] as const) { m.box(7.74, z, 0.44, 0.5, 0.9, "#565b62", "block"); m.vbox(7.75, z, 0.48, 0.54, 0.07, lid, 0.9); }
   m.vbox(SX - 0.1, -1.6, 0.16, 1.6, 0.9, "#8d9499", 1); for (let i = 0; i < 4; i++) m.vbox(SX - 0.19, -2.2 + i * 0.4, 0.02, 0.34, 0.36, "#b9bdc0", 1.05 + (i % 2) * 0.42);
   // a straight flight at the end of the corridor, up to the corner landing, then the flight to the left
+  const stair0 = m.boxes.length;
   const RUN = 0.7, r1 = (Math.ceil(MID / 0.4 - 1e-6) - 1) * RUN;
   m.stairs(8.5, SZ0 - r1, 0, 1, SX - GX0, MID, FL, 0, RUN);
   m.rect(GX0, SZ0, SX, ZN, MID, FL, "stairs");
@@ -577,11 +577,12 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
     const r2 = m.stairs(GX0 * K, zc * K, -1, 0, (ZN - SZ0) * K, lift(UP), FL, MID);
     m.rect(UX1 * K, SZ0 * K, GX0 * K - r2, ZN * K, lift(UP), FL, "stairs");
   });
-  m.deco({ t: "paint", x: 8.5, z: (-0.7 + SZ0 - r1) / 2, w: 3, d: SZ0 - r1 + 0.7, y: 0.004, color: "#b9b5a8" });
+  m.vbox(8.5, (BZ0 + SZ0 - r1) / 2, 3, SZ0 - r1 - BZ0, 0.013, FL, 0, "carpet");
+  for (let i = stair0; i < m.boxes.length; i++) if (m.boxes[i].kind === "stairs") m.boxes[i].tex = "carpet";
   m.vbox(SX - 0.08, 3, 0.12, 1.2, 0.6, "#f4f2ea", 0.2); // radiator
   // upstairs corridor: carpet, a plant, lights
-  m.deco({ t: "paint", x: (UX0 + UX1) / 2, z: (UZ0 + ZN) / 2, w: UX1 - UX0, d: ZN - UZ0, y: UP, color: "#6a7a8c" });
-  m.deco({ t: "paint", x: (UX1 + SX) / 2, z: (UZ0 + UZ1) / 2, w: SX - UX1, d: UZ1 - UZ0, y: UP, color: "#6a7a8c" });
+  m.vbox((UX0 + UX1) / 2, (UZ0 - 0.1 + ZN) / 2, UX1 - UX0, ZN - UZ0 + 0.1, 0.013, FL, UP, "carpet");
+  m.vbox((UX1 + 6.3) / 2, (UZ0 - 0.1 + UZ1) / 2, 6.3 - UX1, UZ1 - UZ0 + 0.1, 0.013, FL, UP, "carpet"); // up to the door of the hall
   m.box(UX0 + 0.45, UZ0 + 0.45, 0.5, 0.5, 0.5, "#b0603a", "block", UP); m.vbox(UX0 + 0.45, UZ0 + 0.45, 0.7, 0.7, 0.9, "#4e7a40", UP + 0.5);
   for (const [x, z, y] of [[8.5, -1, GCEIL], [8.5, 3, GCEIL], [8.5, 11, UTOP], [3.5, zc, UTOP], [-1.15, 10, UTOP], [3, 6.75, UTOP], [8, 6.75, UTOP]]) m.vbox(x, z, 0.3, 1.2, 0.05, "#fffdf2", y - 0.12);
 }
@@ -651,7 +652,18 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   // ceilings, carpets, tiles in the toilets
   m.vbox((UX0 + SX) / 2, (BZ0 + UZ0) / 2, SX - UX0, UZ0 - BZ0, 0.05, "#f1efe8", UTOP - 0.05);
   m.vbox((SX + BX1) / 2, (BZ0 + BZ1) / 2, BX1 - SX, BZ1 - BZ0, 0.05, "#f1efe8", UTOP - 0.05);
-  m.deco({ t: "paint", x: (UX0 + PX) / 2, z: (BZ0 + UZ0) / 2, w: PX - UX0, d: UZ0 - BZ0, y: UP, color: "#6a7a8c" });
+  { // west office: oak parquet, plain warm white paint, the west wall in sage green, a dark skirting
+    const Z0 = BZ0 + T, Z1 = UZ0 - 0.2, TH = 0.016, OFF = 0.02; // in front of the linings, behind the door frames
+    m.vbox((UX0 + PX + 0.1) / 2, (BZ0 + UZ0 - 0.1) / 2, PX + 0.1 - UX0, UZ0 - 0.1 - BZ0, 0.013, "#c79a66", UP, "parquet");
+    for (const [y0, y1, th, wall, west, tex] of [[UP, UP + 0.12, 0.04, "#454a52", "#454a52", undefined], [UP + 0.12, UTOP, TH, "#f1ece0", "#9fb0a2", "plaster"]] as const) {
+      const h = y1 - y0, off = th === TH ? OFF : th / 2;
+      m.vbox(UX0 + off, (Z0 + Z1) / 2, th, Z1 - Z0, h, west, y0, tex);
+      m.vbox(PX - off, (Z0 + Z1) / 2, th, Z1 - Z0, h, wall, y0, tex);
+      const along = (z: number, a: number, b: number, b0 = y0, b1 = y1) => { if (b1 - b0 > 0.01) m.vbox((a + b) / 2, z, b - a, th, b1 - b0, wall, b0, tex); };
+      along(Z1 - off, UX0, -1.2 - (th === TH ? 0 : 0.09)); along(Z1 - off, 2.3 + (th === TH ? 0 : 0.09), PX); along(Z1 - off, -1.2, 2.3, Math.max(y0, UP + 2.2)); // around the door
+      along(Z0 + off, UX0, 0.9); along(Z0 + off, 3.1, PX); along(Z0 + off, 0.9, 3.1, y0, Math.min(y1, 5.35)); along(Z0 + off, 0.9, 3.1, Math.max(y0, 6.85)); // around the window
+    }
+  }
   // not over the stairwell (x PX..SX north of the corridor): it would hang there as a floor to walk through
   m.deco({ t: "paint", x: (PX + SX) / 2, z: (BZ0 + UZ1) / 2, w: SX - PX, d: UZ1 - BZ0, y: UP, color: "#6a7a8c" });
   m.deco({ t: "paint", x: (SX + BX1) / 2, z: (BZ0 + BZ1) / 2, w: BX1 - SX, d: BZ1 - BZ0, y: UP, color: "#6a7a8c" });
@@ -1166,12 +1178,15 @@ const lamps: LampDef[] = [
 /** Spawn in the south car park frame. */
 const at = (u: number, v: number, yaw?: number) => { const [x, z] = P(u, v); return spawn(x, 0, z, yaw); };
 
-// Upper floor from the hall eastwards (hall, offices, meeting room, wing): white woven wall covering.
-// The stair corridor, the west office and the ground floor keep their plain paint.
+// White woven wall covering: the upper floor from the hall eastwards (hall, offices, meeting room, wing), and the
+// way to it, i.e. the entrance corridor, its stairs and the corridor upstairs. The west office has its own walls.
 const OFFICE_WALL = "#e4e1d6", WOVEN_WHITE = "#f7f6f2", WOVEN_X0 = 6.2; // the corridor | hall partition
-for (const b of m.boxes) if (b.color === OFFICE_WALL && b.min[1] >= UP - 0.01 && (b.min[0] + b.max[0]) / 2 >= WOVEN_X0) { b.color = WOVEN_WHITE; b.tex = "weave"; }
+/** On the way from the entrance to the hall: the corridor from the street door, the stair hall, the corridor upstairs. */
+const onWay = (x: number, z: number) => x > UX0 - 0.02 && x < SX + 0.02 && z > BZ0 && z < ZN + 0.02 && (x > SMALL_DOOR[1] || z > SR_Z1 + 0.02);
+const woven = (x: number, z: number, y0: number) => (x >= WOVEN_X0 && y0 >= UP - 0.01) || onWay(x, z);
+for (const b of m.boxes) if (b.color === OFFICE_WALL && woven((b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, b.min[1])) { b.color = WOVEN_WHITE; b.tex = "weave"; }
 for (const d of m.decor) {
-  if (d.t === "box" && d.color === OFFICE_WALL && !d.r && !d.rz && d.y - d.h / 2 >= UP - 0.01 && d.x >= WOVEN_X0) { d.color = WOVEN_WHITE; d.tex = "weave"; }
+  if (d.t === "box" && d.color === OFFICE_WALL && !d.tex && !d.r && !d.rz && woven(d.x, d.z, d.y - d.h / 2)) { d.color = WOVEN_WHITE; d.tex = "weave"; }
 }
 
 // ------------------------------------------------------------------ plan units to metres, applied
