@@ -204,7 +204,6 @@ const ring = (y0: number, h: number, out: number, color: string) => {
   m.vbox(BX0 - out / 2, (BZ0 + BZ1) / 2, out, BZ1 - BZ0, h, color, y0);
   m.vbox(BX1 + out / 2, (BZ0 + BZ1) / 2, out, BZ1 - BZ0, h, color, y0);
 };
-ring(0.3, 0.001, 0.05, "#7c4231");
 { // plinth, cut at the two open doors of the shop
   const P = "#7c4231", o = 0.05;
   /** A length of plinth along x, cut at the doorways. */
@@ -526,7 +525,7 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
 // of the upstairs corridor. That corridor is an L: south along x UX0..UX1, then east to the shop's wall.
 // Its two doors (south, and east at the end) lead to the upper floor, see below.
 {
-  const IN = "#e4e1d6", FL = "#75808c", T = 0.3, MID = 2; // FL: the carpet, stairs included
+  const IN = "#e4e1d6", FL = "#75808c", T = 0.3, MID = 2; // FL: the carpet, from the first step up
   const solid = (x0: number, z0: number, x1: number, z1: number, color = IN, y0 = 0, h = GCEIL - y0) => {
     m.rect(x0, z0, x1, z1, h, "#000000", "prop", y0);
     m.vbox((x0 + x1) / 2, (z0 + z1) / 2, Math.abs(x1 - x0), Math.abs(z1 - z0), h, color, y0);
@@ -577,7 +576,7 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
     const r2 = m.stairs(GX0 * K, zc * K, -1, 0, (ZN - SZ0) * K, lift(UP), FL, MID);
     m.rect(UX1 * K, SZ0 * K, GX0 * K - r2, ZN * K, lift(UP), FL, "stairs");
   });
-  m.vbox(8.5, (BZ0 + SZ0 - r1) / 2, 3, SZ0 - r1 - BZ0, 0.013, FL, 0, "carpet");
+  m.vbox(8.5, (BZ0 + SZ0 - r1) / 2, 3, SZ0 - r1 - BZ0, 0.013, "#f4f3ee", 0, "tiles"); // white tiles up to the first step
   for (let i = stair0; i < m.boxes.length; i++) if (m.boxes[i].kind === "stairs") m.boxes[i].tex = "carpet";
   m.vbox(SX - 0.08, 3, 0.12, 1.2, 0.6, "#f4f2ea", 0.2); // radiator
   // upstairs corridor: carpet, a plant, lights
@@ -665,9 +664,10 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
     }
   }
   // not over the stairwell (x PX..SX north of the corridor): it would hang there as a floor to walk through
-  m.deco({ t: "paint", x: (PX + SX) / 2, z: (BZ0 + UZ1) / 2, w: SX - PX, d: UZ1 - BZ0, y: UP, color: "#6a7a8c" });
-  m.deco({ t: "paint", x: (SX + BX1) / 2, z: (BZ0 + BZ1) / 2, w: BX1 - SX, d: BZ1 - BZ0, y: UP, color: "#6a7a8c" });
-  m.deco({ t: "paint", x: 11.65, z: 6.05, w: 2.9, d: 3.7, y: UP + 0.004, color: "#d8dde0" });
+  const OAK = "#d3d2ce"; // light grey parquet, from the hall to the far end of the wing
+  m.vbox((PX + 0.1 + SX) / 2, (BZ0 + UZ1) / 2, SX - PX - 0.1, UZ1 - BZ0, 0.013, OAK, UP, "parquet");
+  m.vbox((SX + BX1) / 2, (BZ0 + BZ1) / 2, BX1 - SX, BZ1 - BZ0, 0.013, OAK, UP, "parquet");
+  m.vbox(11.65, 6.05, 2.9, 3.7, 0.022, "#f4f3ee", UP, "tiles"); // toilets
   // furniture
   const desk = (x: number, z: number, face: 1 | -1) => { // the chair is on the `face` side along z
     m.box(x, z, 1.8, 0.8, 0.75, C.wood, "block", UP);
@@ -725,7 +725,6 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   for (const dx of [-1.05, 1.05]) m.vbox(21.2 + dx, 7.2, 0.45, 0.45, 0.48, "#c8452f", UP);
   m.box(22.3, 8.75, 0.7, 0.6, 1.8, "#f4f2ea", "block", UP); m.box(19.3, 8.8, 1.6, 0.5, 0.9, "#8d9499", "block", UP);
   m.vbox(19.1, 8.8, 0.3, 0.3, 0.35, "#2a2d31", UP + 0.9); // coffee machine
-  m.deco({ t: "paint", x: (CX + X1) / 2 + 0.05, z: 7.25, w: X1 - CX - 0.1, d: 3.7, y: UP + 0.004, color: "#cfcbbd" });
   // north open-plan office: six desks face to face, more desks along the east wall of its south part
   for (const x of [17.6, 19.7, 21.8]) { desk(x, 14.85, -1); desk(x, 15.7, 1); }
   desk(19.4, 9.85, 1); desk(21.6, 9.85, 1); // along the south wall: the east wall has two windows
