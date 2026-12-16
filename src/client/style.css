@@ -711,3 +711,6 @@ table.stats .dot { display: inline-block; width: 10px; height: 10px; border-radi
 #endScreen.side table.stats th, #endScreen.side table.stats td { padding: 5px 4px; }
 /* streak, damage and favourite weapon: the titles above already call out the best of them */
 #endScreen.side table.stats :is(th, td):nth-child(n + 7) { display: none; }
+
+/* visit room: a walk, no weapon */
+#hud.visit #crosshair, #hud.visit #ladder, #hud.visit #hpBox, #hud.visit #ammoBox, #hud.visit #timer, #hud.visit #cookGauge { display: none; }

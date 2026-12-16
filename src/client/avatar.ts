@@ -319,6 +319,8 @@ export class Avatar {
   private hand: TransformNode | null = null;
   private torso: TransformNode | null = null;
   private afterAnim: Observer<Scene> | null = null;
+  /** Visit room: nobody holds a weapon. Set by the game before any avatar is built. */
+  static unarmed = false;
   private weapon: Mesh | null = null;
   private weaponLevel = -1;
   private hold: Hold = HOLD_RIFLE;
@@ -450,6 +452,9 @@ export class Avatar {
     if (!t || this.deathT >= 0) return;
     t.rotationQuaternion ??= Quaternion.FromEulerVector(t.rotation);
     t.rotationQuaternion.multiplyInPlace(Quaternion.RotationAxisToRef(AXIS_X, this.pitch * 0.6 * (1 - this.lean) + SPRINT_LEAN * this.lean, TMP_Q));
+    if (Avatar.unarmed && this.weapon) { // built before the game knew this is the visit room
+      this.shadows?.removeShadowCaster(this.weapon); this.weapon.dispose(); this.weapon = null;
+    }
     // gun at the hand, aimed along the view; carried low and across the body while sprinting
     if (this.weapon && this.hand) {
       this.hand.computeWorldMatrix(true);
@@ -561,6 +566,7 @@ export class Avatar {
   }
 
   setWeapon(level: number) {
+    if (Avatar.unarmed) return;
     if (level === this.weaponLevel) return;
     this.weaponLevel = level;
     this.hold = holdOf(level);
@@ -687,6 +693,9 @@ export class Avatar {
       } else if (this.sprint) {
         this.setTargets("Run", 1);
         this.setRate("Run", run * 0.95);
+      } else if (moving && Avatar.unarmed) { // visit: empty hands, arms swinging
+        this.setTargets("Run", 1);
+        this.setRate("Run", Math.min(1.15, run * 0.95));
       } else if (moving) {
         this.setTargets(shooting ? "Run_Shoot" : "Run_Gun", 1);
         this.setRate("Run_Gun", Math.min(1.15, run * 0.95));
@@ -694,7 +703,8 @@ export class Avatar {
       } else if (shooting) {
         this.setTargets("Idle_Shoot", 1);
       } else {
-        this.setTargets("Idle", 1 - this.hold.raise, "Aim", this.hold.raise);
+        const raise = Avatar.unarmed ? 0 : this.hold.raise; // visit: arms down
+        this.setTargets("Idle", 1 - raise, "Aim", raise);
         this.setRate("Idle", this.idleRate);
       }
     }

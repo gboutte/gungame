@@ -102,6 +102,8 @@ export class Hud {
   }
 
   show(v: boolean) { this.el.hud.classList.toggle("hidden", !v); }
+  /** Visit room: no weapon, so no crosshair, ladder, health nor ammo. */
+  setVisit(v: boolean) { if (this.changed("visit", v)) this.el.hud.classList.toggle("visit", v); }
 
   setHp(hp: number, maxHp: number) {
     if (!this.changed("hp", `${hp}/${maxHp}`)) return;

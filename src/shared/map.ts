@@ -15,6 +15,8 @@ export const MAP_IDS: readonly string[] = MAP_LIST.map((m) => m.id);
 export const DEFAULT_MAP_ID = ARENA.id;
 /** Value of the `map` setting that draws another map for each match (the one in play is `GameState.mapId`). */
 export const MAP_RANDOM = "random";
+/** Map of the visit room (`/?visite`). */
+export const VISIT_MAP_ID = NANTES.id;
 
 /** Unknown or missing id (old saved settings) → the original arena. */
 export function getMap(id: string | undefined): MapDef {

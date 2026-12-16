@@ -1,5 +1,5 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { ROOM_NAME, PLAYER_COLORS, OUTFIT_COUNT, RECONNECT_GRACE_S } from "../shared/constants";
+import { ROOM_NAME, VISIT_ROOM, PLAYER_COLORS, OUTFIT_COUNT, RECONNECT_GRACE_S } from "../shared/constants";
 import { weaponAssetsReady } from "./models";
 import type { JoinOptions, LookMsg } from "../shared/protocol";
 import { Game, type Settings } from "./game";
@@ -373,6 +373,8 @@ function onLookClick(e: Event) {
 $("lobbyLook").addEventListener("click", onLookClick);
 $("pauseLook").addEventListener("click", onLookClick);
 
+/** `/?visite` opens the visit of the map (the shared VISIT_ROOM). */
+const VISIT_PARAM = "visite";
 let inviteId = new URLSearchParams(location.search).get("r");
 
 async function showInvite(refresh = false) {
@@ -550,7 +552,7 @@ let room: Room | null = null;
 // the same browser can take the seat back from another tab, through the room list or an invite link.
 // A token in use by a live tab is never tried (seatInUse): the server would close that tab's connection.
 
-interface Seat { roomId: string; token: string; t: number }
+interface Seat { roomId: string; token: string; t: number; visit?: boolean }
 const SEAT_KEY = "gungame.seat"; // sessionStorage: this tab's seat
 const SEATS_KEY = "gungame.seats"; // localStorage: seats of all tabs, `t` = last time the tab was seen in the room
 const SEAT_GONE = "seat-gone";
@@ -573,7 +575,7 @@ function seatFor(roomId: string | null): Seat | null {
 }
 function saveSeat(r: Room) {
   const old = tabSeat()?.token;
-  const seat: Seat = { roomId: r.roomId, token: r.reconnectionToken, t: Date.now() };
+  const seat: Seat = { roomId: r.roomId, token: r.reconnectionToken, t: Date.now(), ...(r.name === VISIT_ROOM ? { visit: true } : {}) };
   writeStore(() => sessionStorage, SEAT_KEY, seat);
   storeSeats([seat, ...storedSeats().filter((s) => s.token !== old && s.token !== seat.token)]);
 }
@@ -665,8 +667,10 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
   const keep = new URLSearchParams(location.search);
   // testing: `?amb=` and `?weather=` force the time of day and the weather on this client (game.ts `syncSky`)
   const forced = ["amb", "weather"].map((k) => (keep.get(k) ? `&${k}=${encodeURIComponent(keep.get(k)!)}` : "")).join("");
-  history.replaceState(null, "", `/?r=${room.roomId}${keep.has("debug") ? "&debug" : ""}${forced}`);
-  $<HTMLInputElement>("inviteLink").value = `${location.origin}/?r=${room.roomId}`;
+  // the visit is one room for everybody: its address is `/?visite`, whatever the room id
+  const here = room.name === VISIT_ROOM ? VISIT_PARAM : `r=${room.roomId}`;
+  history.replaceState(null, "", `/?${here}${keep.has("debug") ? "&debug" : ""}${forced}`);
+  $<HTMLInputElement>("inviteLink").value = `${location.origin}/?${here}`;
 
   $("pauseRoom").textContent = "";
   game = new Game(canvas, room, settings, sfx, (paused) => setPaused(paused));
@@ -727,6 +731,7 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
     }
     // Connection lost for good on this page. The room stays in the lobby's invite card: "Rejoindre" takes the
     // held seat back if the server still has it, and joins as a new player otherwise.
+    if (r.name === VISIT_ROOM) { inviteId = null; showLobby("Connexion au serveur perdue. Recharge la page pour reprendre la visite."); return; }
     inviteId = r.roomId;
     showLobby(`Connexion au serveur perdue. Ta place est gardée ${Math.round(RECONNECT_GRACE_S / 60)} minutes : clique sur « Rejoindre » pour reprendre.`);
   });
@@ -794,7 +799,8 @@ function renderPause() {
     n.textContent = p.name + (p.me ? " (toi)" : "");
     const w = document.createElement("span");
     w.className = "pw";
-    w.textContent = `${p.away ? "déconnecté · " : ""}${killTarget ? `${Math.min(p.kills, killTarget)}/${killTarget} kills` : `${p.level + 1}. ${WEAPONS[p.weapon]?.name ?? "?"} · ${p.kills} kills`}`;
+    if (room?.name === VISIT_ROOM) w.textContent = p.away ? "déconnecté" : ""; // a walk: no weapon, no score
+    else w.textContent = `${p.away ? "déconnecté · " : ""}${killTarget ? `${Math.min(p.kills, killTarget)}/${killTarget} kills` : `${p.level + 1}. ${WEAPONS[p.weapon]?.name ?? "?"} · ${p.kills} kills`}`;
     li.append(dot, n);
     if (p.owner) { const c = document.createElement("span"); c.className = "crown"; c.title = "Créateur"; c.textContent = "👑"; li.append(c); }
     li.append(w);
@@ -850,7 +856,7 @@ function disarmQuit() {
   clearTimeout(quitArmed);
   quitArmed = 0;
   $("quitBtn").classList.remove("confirm");
-  $("quitBtn").textContent = "Quitter la partie";
+  $("quitBtn").textContent = room?.name === VISIT_ROOM ? "Quitter la visite" : "Quitter la partie";
 }
 
 $("copyBtn").addEventListener("click", async () => {
@@ -879,7 +885,12 @@ $("quitBtn").addEventListener("click", async () => {
 showLobby();
 // Page reloaded while in a room: straight back on the same seat.
 const reloaded = tabSeat();
-if (reloaded) {
+if (new URLSearchParams(location.search).has(VISIT_PARAM)) {
+  // `/?visite`: straight into the shared visit, on our seat if the page was reloaded, without going through the lobby
+  if (!nameInput.value.trim()) nameInput.value = "Visiteur";
+  const opts = { name: nameInput.value.trim(), ...look } satisfies JoinOptions;
+  void join(async () => (reloaded?.visit ? await takeSeat(reloaded.roomId) : null) ?? client.joinOrCreate(VISIT_ROOM, opts));
+} else if (reloaded) {
   inviteId ??= reloaded.roomId;
   void join(async () => {
     const r = await takeSeat(reloaded.roomId);

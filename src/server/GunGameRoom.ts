@@ -3,16 +3,16 @@ import { GameState, Player } from "./state";
 import {
   MAX_PLAYERS, PATCH_RATE_MS, SERVER_TICK_MS, EYE_HEIGHT, STEP_HEIGHT, CROUCH_DROP,
   MAX_HP, RESPAWN_DELAY_MS, SPAWN_PROTECTION_MS, END_SCREEN_MS, MAX_LAG_COMPENSATION_MS,
-  PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS, OUTFIT_COUNT, RECONNECT_GRACE_S, RECONNECT_BODY_S,
+  PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_COLORS, OUTFIT_COUNT, RECONNECT_GRACE_S, RECONNECT_BODY_S, VISIT_ROOM,
 } from "../shared/constants";
 import {
   WEAPONS, KNIFE_INDEX, QUICK_MELEE_COOLDOWN_MS, isBackstab, meleeDamage, meleeDirs, minShotGapMs, type WeaponDef,
 } from "../shared/weapons";
 import {
-  sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS,
+  sanitizeSettings, buildLadder, settingsSummary, DEFAULT_SETTINGS, VISIT_SETTINGS,
   REGEN_DELAY_MS, REGEN_PER_SEC, type GameSettings, grenadesEnabled, isOnlyWeapon, ONLY_RANDOM,
 } from "../shared/settings";
-import { MAP_RANDOM, drawMapId, getMap, type MapBox, type MapDef, type SpawnPoint } from "../shared/map";
+import { MAP_RANDOM, VISIT_MAP_ID, drawMapId, getMap, type MapBox, type MapDef, type SpawnPoint } from "../shared/map";
 import { TIME_RANDOM, WEATHER_RANDOM, drawTime, drawWeather } from "../shared/weather";
 import { raycastMap, rayPlayer } from "../shared/physics";
 import { GRENADE_SELF_MULT, GRENADE_WEAPON, grenadeDamage, simulateGrenade } from "../shared/grenade";
@@ -130,26 +130,33 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.patchRate = PATCH_RATE_MS;
     this.maxMessagesPerSecond = 120;
 
+    // The visit is told by the name the room was defined under (server/index.ts), never by a client option.
+    const visit = this.roomName === VISIT_ROOM;
+    this.state.visit = visit;
+    if (visit) this.maxClients = Infinity; // one visit for everybody
     const isPublic = options?.isPublic !== false;
-    const roomName = sanitizeName(options?.roomName, `Partie de ${sanitizeName(options?.name, "quelqu'un")}`, 28);
+    const roomName = visit ? `Visite · ${getMap(VISIT_MAP_ID).name}` : sanitizeName(options?.roomName, `Partie de ${sanitizeName(options?.name, "quelqu'un")}`, 28);
     this.listingName = roomName;
     this.state.name = roomName;
     this.listingPublic = isPublic;
     if (!isPublic) this.setPrivate(true);
     const asked = options?.settings as Partial<GameSettings> | undefined;
     // faaah is on by default where the flag is (a client that sent no choice gets it)
-    this.applySettings(sanitizeSettings(FEATURES.faaah && asked?.faaah === undefined ? { ...asked, faaah: true } : asked));
+    if (visit) this.applySettings(sanitizeSettings({ ...VISIT_SETTINGS, map: VISIT_MAP_ID }));
+    else this.applySettings(sanitizeSettings(FEATURES.faaah && asked?.faaah === undefined ? { ...asked, faaah: true } : asked));
     this.startClock();
+    /** Weapons and the dev menu do not exist in the visit. */
+    const game = <T>(f: (client: Client, msg: T) => void) => (client: Client, msg: T) => { if (!visit) f(client, msg); };
 
     this.onMessage("input", (client, msg: InputMsg) => this.handleInput(client, msg));
     this.onMessage("spectate", (client, msg: SpectateMsg) => this.handleSpectate(client, msg));
-    this.onMessage("shoot", (client, msg: ShootMsg) => this.handleShoot(client, msg));
-    this.onMessage("melee", (client, msg: MeleeMsg) => this.handleMelee(client, msg));
-    this.onMessage("cook", (client, msg: CookMsg) => this.handleCook(client, msg));
-    this.onMessage("throw", (client, msg: ThrowMsg) => this.handleThrow(client, msg));
-    this.onMessage("reload", (client) => this.handleReload(client));
+    this.onMessage("shoot", game((client, msg: ShootMsg) => this.handleShoot(client, msg)));
+    this.onMessage("melee", game((client, msg: MeleeMsg) => this.handleMelee(client, msg)));
+    this.onMessage("cook", game((client, msg: CookMsg) => this.handleCook(client, msg)));
+    this.onMessage("throw", game((client, msg: ThrowMsg) => this.handleThrow(client, msg)));
+    this.onMessage("reload", game((client) => this.handleReload(client)));
     this.onMessage("look", (client, msg: LookMsg) => this.handleLook(client, msg));
-    this.onMessage("dev", (client, msg: DevAction) => this.handleDev(client, msg));
+    this.onMessage("dev", game((client, msg: DevAction) => this.handleDev(client, msg)));
     this.onMessage("ping", (client, c: number) => {
       if (isNum(c)) client.send("pong", { c, s: Date.now(), l: Math.round(this.tickMs * 100) / 100 } satisfies PongMsg);
     });
@@ -176,7 +183,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     // Late joiners start at the lowest level currently in play.
     let minLevel = Infinity;
     this.state.players.forEach((o) => { if (!o.dummy && !o.spectator) minLevel = Math.min(minLevel, o.level); });
-    if (!this.state.ownerId) this.state.ownerId = client.sessionId;
+    if (!this.state.ownerId && !this.state.visit) this.state.ownerId = client.sessionId; // the visit has no owner: no F2
     this.setLevel(p, this.state.phase === "playing" && Number.isFinite(minLevel) ? minLevel : 0);
 
     this.state.players.set(client.sessionId, p);
@@ -242,7 +249,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const r = this.rt.get(id);
     const p = this.state.players.get(id);
     if (!r || !p) return;
-    if (!this.state.ownerId) this.state.ownerId = id; // the owner's seat expired while nobody else was connected
+    if (!this.state.ownerId && !this.state.visit) this.state.ownerId = id; // the owner's seat expired while nobody else was connected
     if (p.away) {
       p.away = false;
       if (!p.spectator) this.spawn(id);
@@ -361,9 +368,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     this.mpCache = null;
     this.state.settings = JSON.stringify(s);
     this.state.ladder.splice(0, this.state.ladder.length, ...buildLadder(s.ladder, Math.random, s.onlyWeapon));
-    this.maxClients = s.maxPlayers;
+    if (!this.state.visit) this.maxClients = s.maxPlayers;
     void this.setMatchmaking({
-      maxClients: s.maxPlayers,
+      ...(this.state.visit ? {} : { maxClients: s.maxPlayers }),
       metadata: { roomName: this.listingName, isPublic: this.listingPublic, summary: this.summary() },
     });
   }
@@ -493,6 +500,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   }
 
   private pickSpawn(id: string): SpawnPoint {
+    const door = this.state.visit && this.map.entrance;
+    // visitors appear in front of the entrance, spread a little so that a group does not come out of one point
+    if (door) return { ...door, x: door.x + (Math.random() - 0.5) * 2.4, z: door.z - Math.random() * 1.6 };
     const points = this.state.dev.closeSpawn ? this.map.closeSpawns : this.map.spawns;
 
     // Pick among the spawn points farthest from living enemies.

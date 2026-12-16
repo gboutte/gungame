@@ -1,6 +1,8 @@
 // Gameplay & network constants shared by client and server.
 
 export const ROOM_NAME = "arena";
+/** The visit: one shared room, opened by `/?visite`. Nobody is armed, everyone appears at the map's entrance. */
+export const VISIT_ROOM = "visit";
 export const MAX_PLAYERS = 8;
 
 export const SERVER_TICK_MS = 1000 / 30; // simulation tick

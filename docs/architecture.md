@@ -84,6 +84,14 @@ de réapparition. `npx tsx scripts/test-player-collision.ts` rejoue les cas, ave
 **Nouvel effet visuel** : dans `client/fx.ts` ou sur son modèle (pool créé au démarrage, plafond, matériau
 partagé). Voir `docs/perf-guidelines.md`.
 
+**Visite** (`/?visite`) : une deuxième room Colyseus, `VISIT_ROOM` (`shared/constants.ts`), même classe
+`GunGameRoom`. Le client y entre par `joinOrCreate`, donc tout le monde se retrouve dans la même, sans limite
+de joueurs ; elle n'apparaît pas dans la liste des parties. Le serveur la reconnaît à `this.roomName`, jamais
+à une option du client, et pose `state.visit`. En visite : carte `VISIT_MAP_ID` et réglages `VISIT_SETTINGS`
+(jour, temps clair, pas de chrono), apparition à `MapDef.entrance` (`pickSpawn`), messages d'armes et F2
+ignorés, pas de propriétaire. Le client lit `state.visit` : pas d'arme en main ni sur les autres
+(`Avatar.unarmed`), pas de tir, ATH réduit (`#hud.visit`). Une carte visitable doit définir `entrance`.
+
 **Météo et heure** : deux paramètres de partie (`settings.weather`, `settings.time`, ids et tirages dans
 `shared/weather.ts`), « Aléatoire » par défaut. Comme pour la carte, le réglage n'est pas ce qui est joué : le
 serveur tire et pose `state.weather` et `state.amb` (`GunGameRoom.applySky`, `restartMatch`), le client les suit
