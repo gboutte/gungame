@@ -93,21 +93,38 @@ export function rayBox(
   minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number,
   maxDist: number,
 ): number {
+  // one slab per axis, written out: this runs for every box of the map on every ray, so no arrays
   let tmin = 0;
   let tmax = maxDist;
-  const o = [ox, oy, oz], d = [dx, dy, dz], mn = [minX, minY, minZ], mx = [maxX, maxY, maxZ];
-  for (let i = 0; i < 3; i++) {
-    if (Math.abs(d[i]) < 1e-9) {
-      if (o[i] < mn[i] || o[i] > mx[i]) return -1;
-    } else {
-      const inv = 1 / d[i];
-      let t1 = (mn[i] - o[i]) * inv;
-      let t2 = (mx[i] - o[i]) * inv;
-      if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-      if (t1 > tmin) tmin = t1;
-      if (t2 < tmax) tmax = t2;
-      if (tmin > tmax) return -1;
-    }
+  if (Math.abs(dx) < 1e-9) {
+    if (ox < minX || ox > maxX) return -1;
+  } else {
+    const inv = 1 / dx;
+    let t1 = (minX - ox) * inv, t2 = (maxX - ox) * inv;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return -1;
+  }
+  if (Math.abs(dy) < 1e-9) {
+    if (oy < minY || oy > maxY) return -1;
+  } else {
+    const inv = 1 / dy;
+    let t1 = (minY - oy) * inv, t2 = (maxY - oy) * inv;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return -1;
+  }
+  if (Math.abs(dz) < 1e-9) {
+    if (oz < minZ || oz > maxZ) return -1;
+  } else {
+    const inv = 1 / dz;
+    let t1 = (minZ - oz) * inv, t2 = (maxZ - oz) * inv;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return -1;
   }
   return tmin;
 }
@@ -127,13 +144,14 @@ export function raycastMap(
   if (!hitBox) return null;
   // normal: the face closest to the hit point
   const px = ox + dx * best, py = oy + dy * best, pz = oz + dz * best;
-  const faces: [number, [number, number, number]][] = [
-    [Math.abs(px - hitBox.min[0]), [-1, 0, 0]], [Math.abs(px - hitBox.max[0]), [1, 0, 0]],
-    [Math.abs(py - hitBox.min[1]), [0, -1, 0]], [Math.abs(py - hitBox.max[1]), [0, 1, 0]],
-    [Math.abs(pz - hitBox.min[2]), [0, 0, -1]], [Math.abs(pz - hitBox.max[2]), [0, 0, 1]],
-  ];
-  faces.sort((a, b) => a[0] - b[0]);
-  return { dist: best, normal: faces[0][1] };
+  // same order as before (-x, +x, -y, +y, -z, +z), the first of the closest faces wins
+  let near = Math.abs(px - hitBox.min[0]), nx = -1, ny = 0, nz = 0, d = Math.abs(px - hitBox.max[0]);
+  if (d < near) { near = d; nx = 1; }
+  d = Math.abs(py - hitBox.min[1]); if (d < near) { near = d; nx = 0; ny = -1; nz = 0; }
+  d = Math.abs(py - hitBox.max[1]); if (d < near) { near = d; nx = 0; ny = 1; nz = 0; }
+  d = Math.abs(pz - hitBox.min[2]); if (d < near) { near = d; nx = 0; ny = 0; nz = -1; }
+  d = Math.abs(pz - hitBox.max[2]); if (d < near) { near = d; nx = 0; ny = 0; nz = 1; }
+  return { dist: best, normal: [nx, ny, nz] };
 }
 
 /** Ray vs a player's hitboxes at feet position (x,y,z). Returns {dist, head} or null. */
