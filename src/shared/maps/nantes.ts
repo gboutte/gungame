@@ -1318,6 +1318,7 @@ if (GAME) {
 }
 
 const toMetres = (s: SpawnPoint): SpawnPoint => ({ ...s, x: s.x * K, z: s.z * K });
+const UP_Y = 5; // floor of the upper storey, in metres (`UP` once lifted)
 
 return {
   id: GAME ? "nantes" : "nantes-visit",
@@ -1337,8 +1338,19 @@ return {
     spawn(-41.5, 0, -2), spawn(-41.5, 0, 5), spawn(-43, 0, 12.5),
     // pavement in front of the building
     spawn(-20, 0, -4, Math.PI), spawn(5, 0, -4, Math.PI), spawn(-8, 0, -6.5, Math.PI),
-    // game version: inside the west part (garage, store room, offices)
-    ...(GAME ? [spawn(-34, 0, 12.5, Math.PI / 2), spawn(-19.5, 0, 11, Math.PI), spawn(-4.5, 0, 6, -Math.PI / 2)] : []),
+    // game version, inside the building, spread over both floors and from west to east.
+    // Ground floor: garage, store room, west hall, offices by the second staircase, shop reception, shop warehouse
+    ...(GAME ? [
+      spawn(-34, 0, 12.5, Math.PI / 2), spawn(-19.5, 0, 11, Math.PI), spawn(-22, 0, 2, Math.PI / 2),
+      spawn(-4.5, 0, 6, -Math.PI / 2), spawn(13, 0, 1, 0), spawn(14, 0, 16, Math.PI / 2),
+    ] : []),
+    // Upper floor (y in metres, the top of the slab): west open-plan office, archives, training room, north
+    // open-plan office, hall, north and south of the east wing
+    ...(GAME ? [
+      spawn(-31, UP_Y, 6, Math.PI / 2), spawn(-35, UP_Y, 12, 0), spawn(-17, UP_Y, 14, Math.PI),
+      spawn(-10, UP_Y, 11, Math.PI), spawn(2, UP_Y, 7, Math.PI / 2), spawn(19, UP_Y, 12, -Math.PI / 2),
+      spawn(18, UP_Y, 1, -Math.PI / 2),
+    ] : []),
   ] as SpawnPoint[]).map(toMetres),
   closeSpawns: ([
     spawn(-8, 0, -4.2, Math.PI), spawn(-6.5, 0, -6.8, Math.PI), spawn(-9.5, 0, -7, Math.PI), spawn(-3, 0, -4.2, Math.PI),
