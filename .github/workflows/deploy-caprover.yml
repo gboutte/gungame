@@ -20,9 +20,6 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
       - name: Login to Container Registry
         uses: docker/login-action@v3
         with:
@@ -33,20 +30,23 @@ jobs:
       - name: Preset Image Name
         run: echo "IMAGE_URL=$(echo ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}:$(echo ${{ github.sha }} | cut -c1-7) | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
 
+      # Nothing in this job pulls from Docker Hub, which answers 429 to GitHub's runners: the Docker
+      # daemon's own builder (a buildx container comes from Docker Hub), base images from public.ecr.aws
+      # in the Dockerfile, and the CapRover CLI from npm instead of caprover/deploy-from-github
+      # (a container action built FROM a Docker Hub image).
       - name: Build and push Docker Image
-        uses: docker/build-push-action@v5
+        run: |
+          docker build -t "$IMAGE_URL" .
+          docker push "$IMAGE_URL"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
         with:
-          context: .
-          file: ./Dockerfile
-          push: true
-          tags: ${{ env.IMAGE_URL }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          node-version: 22
 
       - name: Deploy Image to CapRover
-        uses: caprover/deploy-from-github@v1.1.2
-        with:
-          server: "${{ secrets.CAPROVER_SERVER }}"
-          app: "${{ secrets.APP_NAME }}"
-          token: "${{ secrets.APP_TOKEN }}"
-          image: ${{ env.IMAGE_URL }}
+        env:
+          CAPROVER_URL: ${{ secrets.CAPROVER_SERVER }}
+          CAPROVER_APP: ${{ secrets.APP_NAME }}
+          CAPROVER_APP_TOKEN: ${{ secrets.APP_TOKEN }}
+        run: npx --yes caprover@2.4.4 deploy --caproverUrl "$CAPROVER_URL" --caproverApp "$CAPROVER_APP" --appToken "$CAPROVER_APP_TOKEN" --imageName "$IMAGE_URL"

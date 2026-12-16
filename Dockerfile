@@ -1,5 +1,6 @@
+# Base images: AWS mirror of the Docker official images, so that a deploy never depends on Docker Hub.
 # ---- build
-FROM node:22-alpine AS build
+FROM public.ecr.aws/docker/library/node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -8,7 +9,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # ---- run
-FROM node:22-alpine
+FROM public.ecr.aws/docker/library/node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=80
 COPY --from=build /app/package.json ./
