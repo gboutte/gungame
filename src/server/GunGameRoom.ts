@@ -319,12 +319,6 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const dt = Math.min(0.2, (now - this.lastTickAt) / 1000);
     this.lastTickAt = now;
 
-    // lag compensation history
-    const pos = new Map<string, SnapPos>();
-    this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, crouch: p.crouch }); });
-    this.history.push({ t: now, pos });
-    while (this.history.length && this.history[0].t < now - HISTORY_MS) this.history.shift();
-
     if (this.droppedAt.size) this.droppedAt.forEach((at, id) => { if (now - at >= BODY_MS) this.park(id); });
 
     // cooked too long: the grenade goes off in the hand
@@ -679,8 +673,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     }
 
     // Lag compensation: positions as seen by the shooter.
-    const target = Math.max(now - MAX_LAG_COMPENSATION_MS, Math.min(now, isNum(m.t) ? m.t : now));
-    const snap = this.snapshotAt(target);
+    const snap = this.snapshotAt(this.rewindTime(m.t));
 
     const pellets = m.d.slice(0, w.pellets);
     const damage = new Map<string, { dmg: number; head: boolean; back: boolean }>();
@@ -913,12 +906,64 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     return true;
   }
 
-  private snapshotAt(t: number) {
-    let best: Snapshot | null = null;
-    for (const s of this.history) {
-      if (!best || Math.abs(s.t - t) < Math.abs(best.t - t)) best = s;
-    }
-    return best?.pos;
+  private readonly bornAt = Date.now();
+  /** Room time: ms since the room was created, the timeline of `state.t`. */
+  private roomNow() { return Date.now() - this.bornAt; }
+
+  /**
+   * Just before a state goes out: stamps it and keeps the positions it carries. The history is thus made of
+   * exactly what the clients receive, each entry under the time they read in it.
+   */
+  onBeforePatch() {
+    const t = this.roomNow();
+    this.state.t = t;
+    if (this.state.visit) return; // nobody shoots there
+    const pos = new Map<string, SnapPos>();
+    this.state.players.forEach((p, id) => { if (p.alive) pos.set(id, { x: p.x, y: p.y, z: p.z, yaw: p.yaw, crouch: p.crouch }); });
+    this.history.push({ t, pos });
+    while (this.history.length && this.history[0].t < t - HISTORY_MS) this.history.shift();
+  }
+
+  /**
+   * Time to rewind to for a shot: the room time the shooter's screen was showing, as sent with the shot,
+   * kept within MAX_LAG_COMPENSATION_MS of now.
+   */
+  private rewindTime(sent: unknown): number {
+    const now = this.roomNow();
+    let t = isNum(sent) ? sent : now;
+    if (t > 1e11) t -= this.bornAt; // a page from before `state.t` sends the server's wall clock
+    return Math.max(now - MAX_LAG_COMPENSATION_MS, Math.min(now, t));
+  }
+
+  /**
+   * Where everybody was at room time `t`: between the two states around it, as the shooter's client drew
+   * them (same rule: straight line, the later one alone across a respawn).
+   */
+  private snapshotAt(t: number): Map<string, SnapPos> | undefined {
+    const h = this.history;
+    if (!h.length) return undefined;
+    if (t <= h[0].t) return h[0].pos;
+    let i = h.length - 1;
+    while (i > 0 && h[i].t > t) i--;
+    const a = h[i], b = h[i + 1];
+    if (!b || b.t <= a.t) return a.pos;
+    const k = (t - a.t) / (b.t - a.t);
+    if (k <= 0) return a.pos;
+    const out = new Map<string, SnapPos>();
+    b.pos.forEach((pb, id) => {
+      const pa = a.pos.get(id);
+      if (!pa || Math.hypot(pb.x - pa.x, pb.z - pa.z) > 4) { out.set(id, pb); return; }
+      let dyaw = pb.yaw - pa.yaw;
+      while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+      while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      out.set(id, {
+        x: pa.x + (pb.x - pa.x) * k, y: pa.y + (pb.y - pa.y) * k, z: pa.z + (pb.z - pa.z) * k,
+        yaw: pa.yaw + dyaw * k, crouch: k < 0.5 ? pa.crouch : pb.crouch,
+      });
+    });
+    // gone from the later state (died in between): still where the shooter saw them
+    a.pos.forEach((pa, id) => { if (!out.has(id)) out.set(id, pa); });
+    return out;
   }
 
   /** Grenade throw: validated, then simulated here; the explosion point is authoritative. */
@@ -1064,8 +1109,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (len < 1e-6) return;
     dx /= len; dy /= len; dz /= len;
 
-    const target = Math.max(now - MAX_LAG_COMPENSATION_MS, Math.min(now, isNum(m.t) ? m.t : now));
-    const snap = this.snapshotAt(target);
+    const snap = this.snapshotAt(this.rewindTime(m.t));
     const hit = this.meleeHit(id, ox, oy, oz, dx, dy, dz, knife.range, snap);
     this.broadcast("shot", {
       id, w: KNIFE_INDEX, o: [ox, oy, oz], e: hit ? [hit.end] : [], hitPlayer: hit ? [true] : [],
