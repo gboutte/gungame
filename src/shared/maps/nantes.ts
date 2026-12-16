@@ -118,7 +118,7 @@ const HALL_DOOR: [number, number] = [7.5, 9.6], BACK_DOOR: [number, number] = GA
 const WING = 13.1, NWZ = 8; // upstairs: west limit of the east wing, south limit of the closed part
 // Small room left of that entrance, behind its own narrow door in the same porch: x SR_X0..SMALL_DOOR[1],
 // from the facade to z = SR_Z1. The entrance corridor is a little narrower along it.
-const SMALL_DOOR: [number, number] = [GAME ? 5.6 : 6.4, 7.4], SR_X0 = 4.2, SR_Z1 = 2, SMALL_H = 2.15;
+const SMALL_DOOR: [number, number] = [6.4, 7.4], SR_X0 = 4.2, SR_Z1 = 2, SMALL_H = 2.15;
 // Game version only: doorways opened in the closed parts (from, to along the wall), and the tall hall of the second
 // staircase, open up to the roof: x G_HX0..UX0 - 0.3, z from the south facade to G_HZ1, ceiling at ROOF. South of the stair hall, the canteen: x UX0..G_CX1, south facade to z = UZ0.
 const G_PORCH: [[number, number], [number, number]] = [[-20.7, -18.4], [-17.6, -14.4]];
