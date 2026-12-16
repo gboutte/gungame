@@ -626,6 +626,23 @@ async function takeSeat(roomId: string): Promise<Room | null> {
 /** Join a room by id: back on our held seat if we have one, as a new player otherwise. */
 const enter = (roomId: string, opts: JoinOptions) => async () => (await takeSeat(roomId)) ?? client.joinById(roomId, opts);
 
+// A chunk loaded on demand (decor, character loader, shaders, post-process) is gone from the server after a
+// deploy: this tab runs the previous version. Nothing can be fetched any more, so offer to reload, once.
+let staleShown = false;
+window.addEventListener("vite:preloadError", (e) => {
+  e.preventDefault(); // otherwise the import error is thrown again as an unhandled rejection
+  if (staleShown) return;
+  staleShown = true;
+  const bar = document.createElement("div");
+  bar.className = "stale-version";
+  bar.textContent = "Une nouvelle version du jeu est en ligne. ";
+  const btn = document.createElement("button");
+  btn.textContent = "Recharger";
+  btn.addEventListener("click", () => location.reload());
+  bar.append(btn);
+  document.body.append(bar);
+});
+
 /** "Reconnexion…" over the game while the connection is down (reuses the "Connexion…" screen). */
 function showReconnecting(on: boolean) {
   connecting.classList.toggle("hidden", !on);

@@ -48,6 +48,9 @@ const server = defineServer({
     if (fs.existsSync(path.join(clientDir, "index.html"))) {
       // Vite puts a content hash in every file name under /assets: they can be cached for good.
       app.use("/assets", express.static(path.join(clientDir, "assets"), { maxAge: "1y", immutable: true, index: false }));
+      // A file that is no longer there (a tab opened before the last deploy asks for an old chunk) is a 404,
+      // not the page below with a 200: the client can then tell, and offer to reload.
+      app.use("/assets", (_req, res) => { res.status(404).type("text/plain").send("Not found"); });
       app.use(express.static(clientDir, { maxAge: "1h", index: false }));
       app.get(/^\/(?!api|matchmake).*/, (_req, res) => {
         res.sendFile(path.join(clientDir, "index.html"));

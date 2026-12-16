@@ -105,6 +105,16 @@ const STEP_GAIN = 0.35;
 const STEP_WALL_LOWPASS = 500;
 const HINT_EVERY_MS = 250; // how often the nearest enemy is looked for
 
+/**
+ * Start of the next firing interval. A shot is fired on the first frame after it was due; counting the
+ * interval from that frame lost up to a frame on every shot (a 70 ms weapon fired every 83 ms at 60 fps,
+ * every 100 ms at 30 fps). Counted from the time it was due, the rate of fire no longer depends on the
+ * frame rate. Not when the shot was due long ago (trigger released, weapon just drawn): no catching up.
+ */
+function cadence(dueAt: number, now: number): number {
+  return now - dueAt < 60 ? dueAt : now;
+}
+
 export class Game {
   private engine: Engine;
   private scene: Scene;
@@ -219,7 +229,10 @@ export class Game {
     private sfx: Sfx,
     private onPause: (paused: boolean) => void,
   ) {
-    this.engine = new Engine(canvas, true, { stencil: false, powerPreference: "high-performance", audioEngine: false }, false);
+    // With the post-process on, the scene is drawn off-screen with its own MSAA (postfx.ts): a multisampled
+    // canvas on top of it would only cost memory and a resolve. Chosen once, at the creation of the context:
+    // the post-process switched off during a match leaves the picture without antialiasing until the next one.
+    this.engine = new Engine(canvas, !settings.postfx, { stencil: false, powerPreference: "high-performance", audioEngine: false }, false);
     this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 1.5));
     const scene = (this.scene = new Scene(this.engine));
     scene.skipPointerMovePicking = true;
@@ -1264,7 +1277,7 @@ export class Game {
       if (this.ammo > 0) {
         this.fireOne(w);
         this.burstLeft--;
-        this.nextBurstAt = now + (w.burstIntervalMs ?? 70);
+        this.nextBurstAt = cadence(this.nextBurstAt, now) + (w.burstIntervalMs ?? 70);
       } else this.burstLeft = 0;
     }
     if (this.mouseDown && now >= this.nextFireAt && this.burstLeft === 0 && (w.auto || this.triggerReleased)) {
@@ -1274,7 +1287,7 @@ export class Game {
         this.startReload();
         return;
       }
-      this.nextFireAt = now + w.fireIntervalMs;
+      this.nextFireAt = cadence(this.nextFireAt, now) + w.fireIntervalMs;
       this.fireOne(w);
       if (w.burst) {
         this.burstLeft = w.burst - 1;
@@ -1499,8 +1512,11 @@ export class Game {
     this.handleShooting(now, armed && now >= this.meleeUntil && !this.nadeHeld);
 
     // --- network: send our position
-    if (alive && now - this.lastInputAt >= INPUT_RATE_MS) {
-      this.lastInputAt = now;
+    // Sent on a steady beat: the time left over after a send counts towards the next one, and 2 ms of slack
+    // absorb the jitter of the frames. Restarting from `now` made a 60 Hz screen (two frames = 33.3 ms, as
+    // often just under as just over) wait a third frame half of the time: 20 Hz, uneven.
+    if (alive && now - this.lastInputAt >= INPUT_RATE_MS - 2) {
+      this.lastInputAt = now - this.lastInputAt > 2 * INPUT_RATE_MS ? now : this.lastInputAt + INPUT_RATE_MS;
       const moving = Math.hypot(this.body.vx, this.body.vz) > 1;
       const crouch = this.body.crouching;
       const msg: InputMsg = {

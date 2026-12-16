@@ -738,3 +738,11 @@ table.stats .dot { display: inline-block; width: 10px; height: 10px; border-radi
 
 /* visit room: a walk, no weapon */
 #hud.visit #crosshair, #hud.visit #ladder, #hud.visit #hpBox, #hud.visit #ammoBox, #hud.visit #timer, #hud.visit #cookGauge { display: none; }
+
+/* this tab runs a version the server no longer has (main.ts, vite:preloadError) */
+.stale-version {
+  position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 1000;
+  padding: 10px 14px; border-radius: 8px; background: rgba(20, 22, 28, 0.94); color: #fff;
+  font-size: 14px; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45);
+}
+.stale-version button { margin-left: 8px; padding: 4px 12px; border: 0; border-radius: 6px; background: #f2b632; color: #1a1a1a; font-weight: 600; cursor: pointer; }

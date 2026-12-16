@@ -1,4 +1,4 @@
-import { Room, type Client } from "colyseus";
+import { Room, type Client, type RoomException, type RoomMethodName } from "colyseus";
 import { GameState, Player } from "./state";
 import {
   MAX_PLAYERS, PATCH_RATE_MS, SERVER_TICK_MS, EYE_HEIGHT, STEP_HEIGHT, CROUCH_DROP,
@@ -38,7 +38,7 @@ const newStats = (): Stats => ({ shots: 0, hits: 0, heads: 0, streak: 0, bestStr
 
 interface Runtime {
   lastInputAt: number;
-  lastShotAt: number;
+  shotReadyAt: number; // rate limiter: the earliest time of the next shot at the nominal rate (server ms)
   ammo: number;
   reloadUntil: number;
   respawnAt: number;
@@ -82,6 +82,20 @@ function lookIndex(raw: unknown, count: number): number {
   return typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw < count ? raw : -1;
 }
 const LOOK_INTERVAL_MS = 400;
+
+/**
+ * Rate limiter of the shots: how far ahead of the nominal rate the arrivals may run. Automatic weapons need
+ * room for two or three shots let go at once by the network; a slow weapon gets under half its interval, or
+ * it could fire two shots almost together.
+ */
+function shotBurstMs(gapMs: number): number {
+  return gapMs <= 110 ? 150 : Math.min(150, gapMs * 0.45);
+}
+
+/** A position or a direction from a client: exactly three finite numbers (a shorter array would be relayed as NaN). */
+function isVec3(v: unknown): v is [number, number, number] {
+  return Array.isArray(v) && v.length === 3 && v.every(isNum);
+}
 
 function isNum(n: unknown): n is number {
   return typeof n === "number" && Number.isFinite(n);
@@ -131,7 +145,9 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
   onCreate(options: JoinOptions) {
     this.patchRate = PATCH_RATE_MS;
-    this.maxMessagesPerSecond = 120;
+    // About 45 messages a second in play. A browser holds its sends back while the link stalls and lets them go
+    // at once: 120 closed the socket of an honest player after a 3 s stall.
+    this.maxMessagesPerSecond = 300;
 
     // The visit is told by the name the room was defined under (server/index.ts), never by a client option.
     const visit = this.roomName === VISIT_ROOM;
@@ -191,7 +207,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     this.state.players.set(client.sessionId, p);
     this.rt.set(client.sessionId, {
-      lastInputAt: Date.now(), lastShotAt: 0, ammo: this.weaponOf(p).magSize,
+      lastInputAt: Date.now(), shotReadyAt: 0, ammo: this.weaponOf(p).magSize,
       reloadUntil: 0, respawnAt: 0, protectedUntil: 0, lastDamageAt: 0, regenAcc: 0, stats: newStats(),
     });
     if (options?.spectator) { p.spectator = true; p.alive = false; }
@@ -285,6 +301,17 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
   }
 
   // ------------------------------------------------------------------ loop
+
+  private errorsLogged = 0;
+
+  /**
+   * Without this hook, an error thrown by the tick or by a timer of one room shuts the whole server down,
+   * every other match with it (Colyseus treats it as an uncaught exception of the process). With it, the
+   * room logs the error and carries on: the next tick runs. The log is capped, a broken tick fails 30 times a second.
+   */
+  onUncaughtException(err: RoomException, methodName: RoomMethodName) {
+    if (this.errorsLogged++ < 20) console.error(`[room ${this.roomId}] error in ${methodName}:`, err);
+  }
 
   private tick() {
     const now = Date.now();
@@ -619,18 +646,23 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing") return;
     if (m.life !== p.life || m.level !== p.level) return;
     r.fresh = false;
-    if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum)) return;
+    if (!isVec3(m.o) || !Array.isArray(m.d)) return;
 
     const now = Date.now();
     const w = this.weaponOf(p);
 
     // Rate limiting & ammo
-    if (now - r.lastShotAt < minShotGapMs(w) * 0.7) return;
+    // Shots are timed at their arrival, and the network bunches them: two shots fired 70 ms apart can arrive
+    // 30 ms apart. So no minimum gap between two arrivals, but a rate: each shot books the weapon for 0.9 gap
+    // (clock tolerance), and a shot is refused only when more than `shotBurstMs` are already booked ahead.
+    const gap = minShotGapMs(w);
+    const ready = Math.max(r.shotReadyAt, now);
+    if (ready - now > shotBurstMs(gap)) return;
     if (w.magSize) {
       if (r.reloadUntil && now < r.reloadUntil) return;
       if (r.ammo <= 0) return;
     }
-    r.lastShotAt = now;
+    r.shotReadyAt = ready + gap * 0.9;
     let emptied = false;
     if (w.magSize && !this.state.dev.infiniteAmmo) {
       r.ammo--;
@@ -657,7 +689,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
 
     if (w.melee) {
       const dir = pellets[0];
-      if (Array.isArray(dir) && dir.every(isNum) && Math.hypot(dir[0], dir[1], dir[2]) > 1e-6) {
+      if (isVec3(dir) && Math.hypot(dir[0], dir[1], dir[2]) > 1e-6) {
         const hit = this.meleeHit(id, ox, oy, oz, dir[0], dir[1], dir[2], w.range, snap);
         ends.push(hit ? hit.end : [ox, oy, oz]);
         hitPlayer.push(!!hit);
@@ -669,7 +701,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       }
     }
     for (const dir of w.melee ? [] : pellets) {
-      if (!Array.isArray(dir) || !dir.every(isNum)) continue;
+      if (!isVec3(dir)) continue;
       let [dx, dy, dz] = dir;
       const len = Math.hypot(dx, dy, dz);
       if (len < 1e-6) continue;
@@ -763,7 +795,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
       case "setLevel": {
         this.setLevel(me, Math.floor(Number(m.value) || 0));
         const r = this.rt.get(client.sessionId);
-        if (r) { r.ammo = this.weaponOf(me).magSize; r.reloadUntil = 0; r.lastShotAt = 0; }
+        if (r) { r.ammo = this.weaponOf(me).magSize; r.reloadUntil = 0; r.shotReadyAt = 0; }
         log(`Arme → ${this.weaponOf(me).name}`);
         break;
       }
@@ -873,7 +905,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     p.outfit = this.dummyCount % OUTFIT_COUNT;
     this.state.players.set(id, p);
     this.rt.set(id, {
-      lastInputAt: Date.now(), lastShotAt: 0, ammo: 0, reloadUntil: 0, respawnAt: 0, protectedUntil: 0, home: spot,
+      lastInputAt: Date.now(), shotReadyAt: 0, ammo: 0, reloadUntil: 0, respawnAt: 0, protectedUntil: 0, home: spot,
       lastDamageAt: 0, regenAcc: 0, stats: newStats(),
     });
     this.setLevel(p, 0);
@@ -929,7 +961,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
     r.fresh = false;
     if (!grenadesEnabled(this.cfg)) return;
-    if (!Array.isArray(m.o) || !Array.isArray(m.v) || !m.o.every(isNum) || !m.v.every(isNum)) return;
+    if (!isVec3(m.o) || !isVec3(m.v)) return;
     const now = Date.now();
     if (p.nadeAt && now < p.nadeAt - 300) return; // not recharged (small tolerance for clock jitter)
     const mp = this.moveParams();
@@ -1017,7 +1049,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const r = this.rt.get(id);
     if (!p || !r || !m || !p.alive || this.state.phase !== "playing" || m.life !== p.life) return;
     r.fresh = false;
-    if (!Array.isArray(m.o) || !Array.isArray(m.d) || !m.o.every(isNum) || !m.d.every(isNum)) return;
+    if (!isVec3(m.o) || !isVec3(m.d)) return;
     const now = Date.now();
     if (now - (r.lastMeleeAt ?? 0) < QUICK_MELEE_COOLDOWN_MS * 0.7) return;
     r.lastMeleeAt = now;
@@ -1157,7 +1189,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (kr) {
       kr.ammo = this.weaponOf(killer).magSize;
       kr.reloadUntil = 0;
-      kr.lastShotAt = 0;
+      kr.shotReadyAt = 0;
     }
     this.clients.getById(killerId)?.send("levelup", { level: killer.level });
   }
