@@ -119,12 +119,15 @@ const WING = 13.1, NWZ = 8; // upstairs: west limit of the east wing, south limi
 // Small room left of that entrance, behind its own narrow door in the same porch: x SR_X0..SMALL_DOOR[1],
 // from the facade to z = SR_Z1. The entrance corridor is a little narrower along it.
 const SMALL_DOOR: [number, number] = [6.4, 7.4], SR_X0 = 4.2, SR_Z1 = 2, SMALL_H = 2.15;
-// Game version only: doorways opened in the west part (from, to along the wall), the second staircase
-// (it starts at G_SX0 and climbs east along z G_SZ[0]..G_SZ[1]) and the tall hall it stands in, open up to the
-// roof: x G_HX0..UX0 - 0.3 (a wall with the upstairs doorway), z from the south facade to G_HZ1, ceiling at ROOF.
+// Game version only: doorways opened in the closed parts (from, to along the wall), and the tall hall of the second
+// staircase, open up to the roof: x G_HX0..UX0 - 0.3 (a wall with the upstairs doorway, z G_SZ), z from the south
+// facade to G_HZ1, ceiling at ROOF. South of the stair hall, the canteen: x UX0..G_CX1, south facade to z = UZ0.
 const G_PORCH: [[number, number], [number, number]] = [[-20.7, -18.4], [-17.6, -14.4]];
-const G_SOUTH: [number, number] = [-11.2, -8.8], G_NORTH: [number, number] = [-20.7, -19.3], G_WEST: [number, number] = [7.9, 10.3];
-const G_SX0 = -10.5, G_SZ: [number, number] = [1.9, 3.7];
+const G_SOUTH: [number, number] = [-11.2, -8.8], G_CANTEEN: [number, number] = [1, 3], G_WEST: [number, number] = [7.9, 10.3];
+const G_NORTH: [number, number][] = [[-30.7, -29.3], [-20.7, -19.3], [-6.7, -5.3]];
+const G_SZ: [number, number] = [1.9, 3.7], G_CX1 = 4;
+/** Centres of the open windows (2.2 wide) of these rooms; some stand a little off the 4 m bays, clear of a partition. */
+const G_WIN_S = [-34, -30, -25.4, -6], G_WIN_N = [-34, -25.4, -22, -18, -14, -10], G_WIN_HIGH = [-10, -6], G_WIN_CANTEEN = -1.1;
 const G_HX0 = -11.9, G_HZ1 = 7.6, ROOF = 8.8;
 
 // ------------------------------------------------------------------ plan units to metres
@@ -171,13 +174,21 @@ if (!GAME) m.rect(BX0, BZ0, UX0, BZ1, BH, C.brick, "block");
 else { // hollow ground floor (see "game version: the west part"), the upper storey closed around the tall hall
   m.rect(BX0, BZ0, G_HX0, BZ1, BH - CEIL, C.brick, "block", CEIL);
   m.rect(G_HX0, G_HZ1, UX0, BZ1, BH - CEIL, C.brick, "block", CEIL);
-  m.rect(G_HX0, BZ0, UX0, BZ0 + 0.3, BH - CEIL, C.brick, "block", CEIL);
+  let x0 = G_HX0;
+  for (const c of G_WIN_HIGH) { // high windows
+    m.rect(x0, BZ0, c - 1.1, BZ0 + 0.3, BH - CEIL, C.brick, "block", CEIL);
+    m.rect(c - 1.1, BZ0, c + 1.1, BZ0 + 0.3, 5.35 - CEIL, C.brick, "block", CEIL); m.rect(c - 1.1, BZ0, c + 1.1, BZ0 + 0.3, BH - 6.85, C.brick, "block", 6.85);
+    x0 = c + 1.1;
+  }
+  m.rect(x0, BZ0, UX0, BZ0 + 0.3, BH - CEIL, C.brick, "block", CEIL);
   m.rect(G_HX0, BZ0 + 0.3, UX0, G_HZ1, BH - ROOF, C.brick, "block", ROOF);
 }
 m.rect(UX0, BZ0, BX1, BZ1, BH - UTOP, C.brick, "block", UTOP);
 m.rect(UX0, ZN, SX, BZ1, UTOP, C.brick, "block");
 m.rect(SX, NWZ, WING, BZ1, UTOP - CEIL, C.brick, "block", CEIL); // no room above the warehouse
-mass(UX0, BZ0, SR_X0, UZ0, 0, UP); mass(SR_X0, SR_Z1, GX0, UZ0, 0, UP); // full, except the small room
+if (!GAME) mass(UX0, BZ0, SR_X0, UZ0, 0, UP);
+else { mass(G_CX1, BZ0, SR_X0, UZ0, 0, UP); mass(UX0, BZ0, G_CX1, UZ0, GCEIL, UP); } // the canteen
+mass(SR_X0, SR_Z1, GX0, UZ0, 0, UP); // full, except the small room
 mass(SR_X0, BZ0, SMALL_DOOR[0], BZ0 + 0.3, 0, UP); mass(SMALL_DOOR[0], BZ0, GX0, BZ0 + 0.3, SMALL_H, UP);
 mass(SR_X0, BZ0 + 0.3, GX0, SR_Z1, GCEIL, UP);
 mass(GX0, BZ0, SX, UZ0, GCEIL, UP); mass(SX, BZ0, BX1, BZ1, CEIL, UP); // under the upper floor
@@ -197,11 +208,11 @@ ring(0.3, 0.001, 0.05, "#7c4231");
     for (const [c0, c1] of cuts) { m.vbox((at + c0) / 2, z, c0 - at, o, 0.3, P); at = c1; }
     m.vbox((at + a1) / 2, z, a1 - at, o, 0.3, P);
   };
-  strip(BZ1 + o / 2, BX0, BACK_DOOR[0], GAME ? [G_NORTH] : []);
+  strip(BZ1 + o / 2, BX0, BACK_DOOR[0], GAME ? G_NORTH : []);
   m.vbox((BACK_DOOR[1] + BX1) / 2, BZ1 + o / 2, BX1 - BACK_DOOR[1], o, 0.3, P);
   if (!GAME) m.vbox(BX0 - o / 2, (BZ0 + BZ1) / 2, o, BZ1 - BZ0, 0.3, P);
   else { m.vbox(BX0 - o / 2, (BZ0 + G_WEST[0]) / 2, o, G_WEST[0] - BZ0, 0.3, P); m.vbox(BX0 - o / 2, (G_WEST[1] + BZ1) / 2, o, BZ1 - G_WEST[1], 0.3, P); }
-  strip(BZ0 - o / 2, BX0, HALL_DOOR[0], GAME ? [...G_PORCH, G_SOUTH, SMALL_DOOR] : [SMALL_DOOR]);
+  strip(BZ0 - o / 2, BX0, HALL_DOOR[0], GAME ? [...G_PORCH, G_SOUTH, G_CANTEEN, SMALL_DOOR] : [SMALL_DOOR]);
   m.vbox((HALL_DOOR[1] + SHOP_DOOR[0]) / 2, BZ0 - o / 2, SHOP_DOOR[0] - HALL_DOOR[1], o, 0.3, P);
   m.vbox((SHOP_DOOR[1] + BX1) / 2, BZ0 - o / 2, BX1 - SHOP_DOOR[1], o, 0.3, P);
   m.vbox(BX1 + o / 2, (BZ0 + EAST_DOOR[0]) / 2, o, EAST_DOOR[0] - BZ0, 0.3, P);
@@ -253,11 +264,16 @@ const door = (face: "s" | "n" | "w" | "e", u: number, w = 1.8, h = 2.3, color = 
 // the one near the east end of the real building.
 const SOUTH_DOORS = [-10, 2], SOUTH_PORCHES = [-18, 10], NORTH_DOORS = [-20, 4, 20];
 for (let x = -34; x <= 20; x += 4) {
+  const west = GAME && x < 4; // the ground floor of the game version: its windows are listed apart
   win("n", x, 6.1, 2.2, 1.5, x === 18);
-  if (!NORTH_DOORS.includes(x) && x % 8 !== 2) win("n", x, 2.1, 2.2, 1.5, x > SX);
+  if (!NORTH_DOORS.includes(x) && x % 8 !== 2 && (!west || x === -2)) win("n", x, 2.1, 2.2, 1.5, x > SX);
   if (SOUTH_PORCHES.some((c) => Math.abs(x - c) <= 4)) continue;
-  win("s", x, 6.1, 2.2, 1.5, x === 2 || x === 18);
-  if (!SOUTH_DOORS.includes(x)) win("s", x, 2.1, 2.2, 1.5, x > SX);
+  win("s", x, 6.1, 2.2, 1.5, x === 2 || x === 18 || (GAME && G_WIN_HIGH.includes(x)));
+  if (!SOUTH_DOORS.includes(x) && !west) win("s", x, 2.1, 2.2, 1.5, x > SX);
+}
+if (GAME) {
+  for (const x of [...G_WIN_S, G_WIN_CANTEEN]) win("s", x, 2.1, 2.2, 1.5, true);
+  for (const x of G_WIN_N) win("n", x, 2.1, 2.2, 1.5, true);
 }
 /** An open doorway on the south (-1) or north (1) facade: frame, and one leaf swung outwards. */
 const openDoor = (side: 1 | -1, [d0, d1]: [number, number], h: number) => {
@@ -267,7 +283,7 @@ const openDoor = (side: 1 | -1, [d0, d1]: [number, number], h: number) => {
   const len = Math.min(1.1, d1 - d0 - 0.1);
   m.vbox(d0 - 0.03, z + side * (len / 2 + 0.03), 0.05, len, h - 0.15, "#55606b", 0.03);
 };
-for (const x of SOUTH_DOORS) { if (GAME && x === -10) openDoor(-1, G_SOUTH, 2.3); else door("s", x, 2.4, 2.5); }
+for (const x of SOUTH_DOORS) { if (GAME) openDoor(-1, x === -10 ? G_SOUTH : G_CANTEEN, 2.3); else door("s", x, 2.4, 2.5); }
 for (const c of SOUTH_PORCHES) {
   const F = BZ0 - 0.2; // face of the frame
   const up = c === 10; // upstairs the tall windows of this entrance are openings
@@ -337,7 +353,8 @@ for (const c of SOUTH_PORCHES) {
     if (c === 10 && side === 1) hedge(hx + 0.6, z1, hx + 3, z1 + 1.2, 1.4); // the east one turns a corner along the pavement
   }
 }
-for (const x of NORTH_DOORS) if (x !== 20) { if (GAME && x === -20) openDoor(1, G_NORTH, 2.2); else door("n", x, 1.1, 2.2, "#55606b"); }
+for (const x of NORTH_DOORS) if (x !== 20) { if (!GAME || x !== -20) door("n", x, 1.1, 2.2, "#55606b"); }
+if (GAME) for (const d of G_NORTH) openDoor(1, d, 2.2);
 // the back door of the shop's warehouse is open: frame and the leaf swung out
 m.vbox(20, BZ1 + 0.03, 1.3, 0.06, 0.12, C.frame, 2.2);
 for (const x of BACK_DOOR) m.vbox(x, BZ1 + 0.03, 0.1, 0.06, 2.3, C.frame);
@@ -380,7 +397,8 @@ m.vbox(BX1 + 0.03, 6, 0.06, 2, 0.12, C.frame, 2.2);
 for (const z of EAST_DOOR) m.vbox(BX1 + 0.03, z, 0.06, 0.1, 2.3, C.frame);
 m.vbox(BX1 + 0.85, EAST_DOOR[1] + 0.05, 1.6, 0.05, 2.15, "#55606b", 0.03);
 // downpipes, roof skylights and units (out of reach)
-for (const x of [-28, -12, 6, 18]) { m.vbox(x === 6 ? 4.9 : x + 2, BZ0 - 0.07, 0.12, 0.12, 7.5, "#8d9499"); m.vbox(x === 18 ? 15.4 : x, BZ1 + 0.07, 0.12, 0.12, 7.5, "#8d9499"); }
+const PIPES: Record<number, number> = GAME ? { [-28]: -27.7, [-12]: -12.5, 6: 4.9 } : { 6: 4.9 }; // in the game version, clear of the open door and window
+for (const x of [-28, -12, 6, 18]) { m.vbox(PIPES[x] ?? x + 2, BZ0 - 0.07, 0.12, 0.12, 7.5, "#8d9499"); m.vbox(x === 18 ? 15.4 : x, BZ1 + 0.07, 0.12, 0.12, 7.5, "#8d9499"); }
 for (const [x, z] of [[-24, 4], [-19, 9], [-13, 5], [-7, 10], [-1, 4], [5, 9], [11, 5]]) m.vbox(x, z, 1.2, 1.2, 0.35, C.skylight, BH);
 m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roofUnit, BH); m.vbox(18, 4, 1.3, 1.3, 0.8, C.roofUnit, BH);
 
@@ -537,7 +555,7 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   // entrance: doormat, two bins against the wall, letter boxes
   m.deco({ t: "paint", x: 8.5, z: -1.7, w: 3, d: 2, y: 0.004, color: "#b9b5a8" });
   m.deco({ t: "paint", x: 8.6, z: -2.1, w: 1.6, d: 0.9, y: 0.01, color: "#3a3d42" });
-  for (const [z, lid] of [[-2.3, "#d8b13a"], [-1.5, "#4f7fb5"]] as const) { m.box(7.9, z, 0.75, 0.7, 1.05, "#565b62", "block"); m.vbox(7.9, z, 0.81, 0.76, 0.08, lid, 1.05); }
+  for (const [z, lid] of [[-1.2, "#d8b13a"], [-0.6, "#4f7fb5"]] as const) { m.box(7.74, z, 0.44, 0.5, 0.9, "#565b62", "block"); m.vbox(7.75, z, 0.48, 0.54, 0.07, lid, 0.9); }
   m.vbox(SX - 0.1, -1.6, 0.16, 1.6, 0.9, "#8d9499", 1); for (let i = 0; i < 4; i++) m.vbox(SX - 0.19, -2.2 + i * 0.4, 0.02, 0.34, 0.36, "#b9bdc0", 1.05 + (i % 2) * 0.42);
   // a straight flight at the end of the corridor, up to the corner landing, then the flight to the left
   const RUN = 0.7, r1 = (Math.ceil(MID / 0.4 - 1e-6) - 1) * RUN;
@@ -593,6 +611,7 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
     }
     piece(at, a1, UP, UTOP);
   };
+  const BAY: [number, number] = [6.8, 9.8]; // wide bay window between the hall and the south office, without panes
   // outer walls, windows open
   run(true, BZ0, BZ0 + T, UX0, BX1, C.brick, [W(2), [6.45, 9.55, 5.05, 7.25], [10.45, 13.55, 5.05, 7.25], W(18)], BZ0 + T + 0.01);
   run(false, X1, BX1, BZ0 + T, BZ1 - T, C.brick, [W(7.25), W(11), W(15.5)], X1 - 0.01);
@@ -606,8 +625,12 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   run(true, UZ0 - 0.2, UZ0, UX0, PX, IN, [D(-1.2, 2.3)]);                 // open-plan office | corridor
   run(false, PX, PX + 0.2, BZ0 + T, UZ1 - 0.1, IN, [D(5.5, 7.9)], PX - 0.01);        // corridor and open-plan office | hall, south office
   m.vbox(SX - 0.01, (NWZ + UZ1) / 2, 0.02, UZ1 - NWZ, UTOP - UP, IN, UP);
-  run(true, 1.9, 2.1, PX + 0.2, CX, IN, [D(9.85, 12.05), D(13.8, 15.2)]); // also the meeting room's door, at the end of the wing corridor
-  //                 // south office | hall
+  run(true, 1.9, 2.1, PX + 0.2, CX, IN, [[...BAY, UP + 0.5, UP + 2.2], D(10.3, 12.5), D(13.8, 15.2)]); // also the meeting room's door, at the end of the wing corridor
+  { // frame and mullions of the bay window
+    const [b0, b1] = BAY, c = (b0 + b1) / 2;
+    for (const y of [UP + 0.46, UP + 2.14]) m.vbox(c, 2, b1 - b0 + 0.16, 0.27, 0.1, FRAME, y);
+    for (const x of [b0 - 0.03, b0 + (b1 - b0) / 3, b1 - (b1 - b0) / 3, b1 + 0.03]) m.vbox(x, 2, 0.08, 0.26, 1.7, FRAME, UP + 0.48);
+  }
   run(false, 13.55, 13.75, BZ0 + T, 1.9, IN, []);                         // south office | meeting room, right after the tall window of the entrance
   run(false, WING - 0.1, WING + 0.1, 4.1, NWZ, IN, []);                   // toilets | wing corridor
   run(false, 10, 10.2, 4.1, NWZ, IN, []);                                 // toilets, west
@@ -700,13 +723,14 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
 // so that the building can be crossed instead of walked around:
 //   garage (west, behind the roller shutter of the gable) | entrance hall (south, behind the west porch)
 //   and store room (north, with a door on the alley) | offices (east, with the south door at x = -10).
-// The south half of the offices is a hall open up to the roof; a second staircase climbs east in the middle
-// of it, to a doorway of the open-plan office of the upper floor, which has two ways out.
+// The south half of the offices is a hall open up to the roof; a second staircase climbs in the middle
+// of it, to a doorway of the open-plan office of the upper floor, which has two ways out. Next to it, a canteen with its own door on the south side.
 if (GAME) {
   const IN = "#e4e1d6", FRAME = "#454a52", FL = "#9c988c", T = 0.3;
   const W0 = BX0 + T, S0 = BZ0 + T, N0 = BZ1 - T; // inner faces of the outer walls
   const GA = -27, EA = -12, MZ = 8; // garage | hall and store, hall | store, hall and store | offices
-  type Hole = [number, number, number]; // from, to along the wall, top
+  type Hole = [number, number, number, number?]; // from, to along the wall, top, and bottom for a window
+  const W = (c: number): Hole => [c - 1.1, c + 1.1, 2.85, 1.35];
   /** A ground-floor wall along x (`alongX`) or z, `f0..f1` thick, from a0 to a1, with doorways. What shows of it in a room is its `face`. */
   const wall = (alongX: boolean, f0: number, f1: number, a0: number, a1: number, color: string, holes: Hole[]) => {
     const piece = (p0: number, p1: number, y0: number, y1: number) => {
@@ -714,8 +738,8 @@ if (GAME) {
       if (alongX) mass(p0, f0, p1, f1, y0, y1, color); else mass(f0, p0, f1, p1, y0, y1, color);
     };
     let at = a0;
-    for (const [h0, h1, top] of [...holes].sort((p, q) => p[0] - q[0])) {
-      piece(at, h0, 0, CEIL); piece(h0, h1, top, CEIL);
+    for (const [h0, h1, top, low = 0] of [...holes].sort((p, q) => p[0] - q[0])) {
+      piece(at, h0, 0, CEIL); piece(h0, h1, 0, low); piece(h0, h1, top, CEIL);
       at = h1;
       if (color === C.brick) continue; // facade doorways have their frame outside
       const FW = 0.09, th = f1 - f0 + 0.06, mid = (f0 + f1) / 2;
@@ -725,7 +749,8 @@ if (GAME) {
     }
     piece(at, a1, 0, CEIL);
   };
-  const WEST: Hole[] = [[...G_WEST, 2.5]], SOUTH: Hole[] = [[...G_PORCH[0], 2.3], [...G_PORCH[1], 2.3], [...G_SOUTH, 2.3]], NORTH: Hole[] = [[...G_NORTH, 2.2]];
+  const WEST: Hole[] = [[...G_WEST, 2.5]], SOUTH: Hole[] = [[...G_PORCH[0], 2.3], [...G_PORCH[1], 2.3], [...G_SOUTH, 2.3], ...G_WIN_S.map(W)];
+  const NORTH: Hole[] = [...G_NORTH.map(([a, b]): Hole => [a, b, 2.2]), ...G_WIN_N.map(W)];
   const GA_HOLES: Hole[] = [[0, 3, 2.4], [11, 14, 2.4]], MZ_HOLES: Hole[] = [[-25.5, -23.3, 2.4], [-16.5, -14.3, 2.4]];
   const EA_HOLES: Hole[] = [[-1.8, 0.6, 2.4], [4.6, 7.2, 2.4], [12.5, 15, 2.4]]; // none across the end of the MZ partition
   wall(true, BZ0, S0, BX0, UX0, C.brick, SOUTH); wall(true, N0, BZ1, BX0, UX0, C.brick, NORTH); wall(false, BX0, W0, S0, N0, C.brick, WEST);
@@ -743,8 +768,8 @@ if (GAME) {
         if (alongX) m.vbox((p0 + p1) / 2, c, p1 - p0, th, t - b, color, b, tex); else m.vbox(c, (p0 + p1) / 2, th, p1 - p0, t - b, color, b, tex);
       };
       let at = a0;
-      for (const [h0, h1, top] of holes.filter((h) => h[1] > a0 && h[0] < a1).sort((p, q) => p[0] - q[0])) {
-        put(at, h0, y0, y1); put(h0, h1, Math.max(y0, top), y1);
+      for (const [h0, h1, top, low = 0] of holes.filter((h) => h[1] > a0 && h[0] < a1).sort((p, q) => p[0] - q[0])) {
+        put(at, h0, y0, y1); put(h0, h1, y0, Math.min(y1, low)); put(h0, h1, Math.max(y0, top), y1);
         at = h1;
       }
       put(at, a1, y0, y1);
@@ -757,18 +782,39 @@ if (GAME) {
   const blocks = (base: string, line: string): Band[] => [[0, 1.2, base, "block"], [1.2, 1.28, line, undefined, 0.025], [1.28, CEIL, "#f0eee6", "block"]];
   const HALL_W: Band[] = [[0, 0.12, "#2f3a42", undefined, 0.035], [0.12, 1.05, "#4f7480", "plaster"], [1.05, 1.13, "#e9e6dc", undefined, 0.04], [1.13, CEIL, "#f1ede2", "plaster"]];
   const OFFICE_W: Band[] = [[0, 0.12, "#454a52", undefined, 0.035], [0.12, CEIL, "#ece9df", "plaster"]];
-  room(W0, S0, GA - 0.1, N0, blocks("#8798a3", "#d8a93a"), WEST, GA_HOLES, [], []);
+  room(W0, S0, GA - 0.1, N0, blocks("#8798a3", "#d8a93a"), WEST, GA_HOLES, SOUTH, NORTH);
   room(GA + 0.1, S0, EA - 0.1, MZ - 0.1, HALL_W, GA_HOLES, EA_HOLES, SOUTH, MZ_HOLES);
   room(GA + 0.1, MZ + 0.1, EA - 0.1, N0, blocks("#9a9b8d", "#b3563c"), GA_HOLES, EA_HOLES, MZ_HOLES, NORTH);
   const LX = UX0 - T, TALL_W: Band[] = [OFFICE_W[0], [0.12, ROOF, "#ece9df", "plaster"]];
   const [z0, z1] = G_SZ;
   // the wall between the tall hall and the upstairs office, with the doorway at the top of the stairs
-  mass(LX, S0, UX0, z0, 0, ROOF, IN); mass(LX, z1, UX0, G_HZ1, 0, ROOF, IN); mass(LX, z0, UX0, z1, UP + 2.2, ROOF, IN);
-  face(false, G_HX0, 1, S0, G_HZ1, TALL_W, EA_HOLES); face(false, LX, -1, S0, G_HZ1, TALL_W, [[z0, z1, UP + 2.2]]);
-  face(true, S0, 1, G_HX0, LX, TALL_W, SOUTH); face(true, G_HZ1, -1, G_HX0, LX, [[CEIL - 0.06, ROOF, "#ece9df", "plaster"]]);
+  const CANTEEN: Hole = [-1.9, 0.3, 2.4];
+  wall(false, LX, UX0, S0, z0, IN, [CANTEEN]); mass(LX, S0, UX0, z0, CEIL, ROOF, IN); mass(LX, z1, UX0, G_HZ1, 0, ROOF, IN); mass(LX, z0, UX0, z1, UP + 2.2, ROOF, IN);
+  face(false, G_HX0, 1, S0, G_HZ1, TALL_W, EA_HOLES); face(false, LX, -1, S0, G_HZ1, [OFFICE_W[0], [0.12, CEIL, "#ece9df", "plaster"]], [CANTEEN, [z0, z1, UP + 2.2]]);
+  face(false, LX, -1, S0, G_HZ1, [[CEIL, ROOF, "#ece9df", "plaster"]], [[z0, z1, UP + 2.2]]);
+  face(true, S0, 1, G_HX0, LX, OFFICE_W, SOUTH); face(true, S0, 1, G_HX0, LX, [[CEIL, ROOF, "#ece9df", "plaster"]], G_WIN_HIGH.map((c): Hole => [c - 1.1, c + 1.1, 6.85, 5.35])); face(true, G_HZ1, -1, G_HX0, LX, [[CEIL - 0.06, ROOF, "#ece9df", "plaster"]]);
   // the offices proper, under the normal ceiling
   face(false, G_HX0, 1, G_HZ1, N0, OFFICE_W, EA_HOLES); face(false, UX0, -1, G_HZ1, N0, OFFICE_W);
-  face(true, N0, -1, G_HX0, UX0, OFFICE_W); face(true, G_HZ1, 1, LX, UX0, OFFICE_W);
+  face(true, N0, -1, G_HX0, UX0, OFFICE_W, NORTH); face(true, G_HZ1, 1, LX, UX0, OFFICE_W);
+
+  { // the canteen, between the tall hall and the small room: its own door outside, a doorway to the tall hall
+    const X1 = G_CX1, holes: Hole[] = [[...G_CANTEEN, 2.3], W(G_WIN_CANTEEN)];
+    const bands: Band[] = [[0, 0.12, "#454a52", undefined, 0.035], [0.12, 1.2, "#c9a24a", "plaster"], [1.2, GCEIL, "#f1ede2", "plaster"]];
+    for (const [a, b, top, low = 0] of holes) { mass(a, BZ0, b, S0, top, GCEIL); if (low) mass(a, BZ0, b, S0, 0, low); }
+    mass(UX0, BZ0, holes[1][0], S0, 0, GCEIL); mass(holes[1][1], BZ0, G_CANTEEN[0], S0, 0, GCEIL); mass(G_CANTEEN[1], BZ0, X1, S0, 0, GCEIL);
+    room(UX0, S0, X1, UZ0, bands, [CANTEEN], [], holes, []);
+    m.vbox((UX0 + X1) / 2, (S0 + UZ0) / 2, X1 - UX0, UZ0 - S0, 0.05, "#f1efe8", GCEIL - 0.05);
+    m.vbox((UX0 + X1) / 2, (S0 + UZ0) / 2, X1 - UX0, UZ0 - S0, 0.013, "#ddd6c6", 0, "tiles");
+    m.vbox((LX + UX0) / 2, (CANTEEN[0] + CANTEEN[1]) / 2, T, CANTEEN[1] - CANTEEN[0], 0.013, FRAME);
+    for (const x of [-0.8, 2.2]) m.vbox(x, 1.2, 0.3, 1.2, 0.05, "#fffdf2", GCEIL - 0.12);
+    m.box(0.6, UZ0 - 0.35, 5, 0.7, 0.95, "#4f7480", "block"); m.vbox(0.6, UZ0 - 0.36, 5.06, 0.74, 0.05, "#e9e6dc", 0.95); // counter
+    m.vbox(-0.6, UZ0 - 0.3, 0.5, 0.4, 0.35, "#2a2d31", 1); m.vbox(2, UZ0 - 0.3, 0.5, 0.4, 0.45, "#b9bdc0", 1);
+    m.box(3.5, 2.4, 0.8, 1, 1.9, "#c8452f", "block"); m.vbox(3.09, 2.4, 0.02, 0.8, 1.2, "#f4f2ea", 0.5); // drinks machine
+    for (const [x, z] of [[-1.1, 2.3], [1.4, 1.7]]) { // tables and stools
+      m.box(x, z, 1.1, 1.1, 0.75, C.wood, "block");
+      for (const d of [-0.85, 0.85]) m.box(x + d, z, 0.4, 0.4, 0.48, "#3a3d42", "block");
+    }
+  }
   // ceilings, floors
   const ceil = (x0: number, z0: number, x1: number, z1: number) => m.vbox((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, 0.06, "#f1efe8", CEIL - 0.06);
   ceil(W0, S0, G_HX0, N0); ceil(G_HX0, G_HZ1, UX0, N0);
@@ -788,10 +834,33 @@ if (GAME) {
     m.vbox(x, z, 0.04, 0.04, ROOF - 6.2, "#2a2d31", 6.2); m.vbox(x, z, 0.8, 0.8, 0.25, "#454a52", 5.95); m.vbox(x, z, 0.66, 0.66, 0.04, "#fffdf2", 5.91);
   }
 
-  // --- the second staircase: straight, climbing east in the middle of the tall hall, to the doorway upstairs
-  fixed(() => { // in metres, as the first one: `lift` would stretch some steps beyond what a player can climb
-    const r = m.stairs(G_SX0 * K, (z0 + z1) / 2 * K, 1, 0, (z1 - z0) * K, lift(UP), FL, 0);
-    m.rect(G_SX0 * K + r, z0 * K, UX0 * K, z1 * K, lift(UP), FL, "stairs");
+  // --- the second staircase: a flight going south in the middle of the tall hall, a landing one can walk under, and
+  // a flight east to the doorway upstairs. Wooden treads on dark slabs, solid pale guards. In metres, as the first
+  // one: `lift` would stretch some steps beyond what a player can climb.
+  fixed(() => {
+    const TOP = lift(UP), MID = TOP / 2, N = 7, RUN = 0.6, TH = 0.4, GUARD = 0.9;
+    const za = z0 * K, zb = z1 * K, xe = UX0 * K, xt = LX * K - 0.9, x1 = xt - (N - 1) * RUN, xw = x1 - (zb - za); // doorway, top of the flight, landing
+    const slab = (ax: number, az: number, bx: number, bz: number, y: number) => {
+      const low = Math.max(0, y - TH);
+      m.rect(ax, az, bx, bz, y - low, "#4d545c", "stairs", low);
+      m.vbox((ax + bx) / 2, (az + bz) / 2, bx - ax + 0.04, bz - az + 0.04, 0.05, C.wood, y - 0.04);
+    };
+    const guard = (ax: number, az: number, bx: number, bz: number, y: number) => {
+      const low = Math.max(0, y - TH - 0.02), w = bx - ax, d = bz - az;
+      m.rect(ax, az, bx, bz, y + GUARD - low, "#000000", "prop", low);
+      m.vbox((ax + bx) / 2, (az + bz) / 2, w, d, y + GUARD - low, "#e9e6dc", low);
+      m.vbox((ax + bx) / 2, (az + bz) / 2, w + (w < d ? 0.06 : 0), d + (w < d ? 0 : 0.06), 0.06, C.wood, y + GUARD);
+    };
+    const G = 0.06;
+    for (let k = 1; k < N; k++) {
+      const y = MID * k / N, b = zb + (N - k) * RUN, a = b - RUN; // first flight, from the north
+      slab(xw, a, x1, b, y); guard(xw - G, a, xw, b, y); guard(x1, a, x1 + G, b, y);
+      const u = MID + y, c = x1 + (k - 1) * RUN; // second flight, eastwards
+      slab(c, za, c + RUN, zb, u); guard(c, za - G, c + RUN, za, u); guard(c + (k === 1 ? G : 0), zb, c + RUN, zb + G, u);
+    }
+    slab(xw, za, x1, zb, MID); guard(xw - G, za - G, xw, zb, MID); guard(xw, za - G, x1, za, MID);
+    slab(xt, za, xe, zb, TOP); guard(xt, za - G, LX * K, za, TOP); guard(xt, zb, LX * K, zb + G, TOP);
+    for (const z of [za + 0.1, zb - 0.1]) m.rect(xw, z - 0.08, xw + 0.16, z + 0.08, MID - TH, "#454a52", "pillar");
   });
   for (const z of [z0, z1]) m.vbox(LX + T / 2, z + (z === z0 ? 0.04 : -0.04), T + 0.06, 0.09, 2.2, FRAME, UP); // door frame upstairs
   m.vbox(LX + T / 2, (z0 + z1) / 2, T + 0.07, z1 - z0, 0.09, FRAME, UP + 2.2 - 0.09);
@@ -801,9 +870,9 @@ if (GAME) {
   van(m, -31.6, 9.1, Math.PI, C.carWhite);
   m.box(-32.5, -2.25, 6, 0.8, 0.9, C.wood, "block"); m.vbox(-32.5, -2.25, 6.1, 0.9, 0.06, "#6c7075", 0.9);
   m.vbox(-34, -2.3, 0.5, 0.35, 0.3, "#c8452f", 0.96); m.vbox(-31.5, -2.3, 0.9, 0.4, 0.22, "#2f5f9e", 0.96); // tool boxes
-  m.vbox(-32.5, S0 + 0.03, 4, 0.03, 1.1, "#8d9499", 1.5); // tool board
+  m.vbox(GA - 0.15, 7, 0.03, 4, 1.1, "#8d9499", 1.5); // tool board
   m.prop("barrel", -35.9, 16.6); m.prop("barrel", -35, 16.9); m.prop("barrel", -35.8, 15.6);
-  m.prop("pallet", -29.2, 15.6, { r: 0.2, solid: false }); m.prop("cartonStack", -29.2, 15.6, { y: 0.12 });
+  m.prop("pallet", -27.9, 16.8, { solid: false }); m.prop("cartonStack", -27.9, 16.8, { y: 0.12 });
   m.prop("pallet", -28.6, 4.6, { r: 1.5, solid: false }); m.prop("cartons", -28.6, 4.6, { y: 0.12, r: 0.3 });
   for (const z of [1.2, 2]) for (let y = 0; y < 0.8; y += 0.26) m.vbox(-35.9, z, 0.7, 0.7, 0.24, "#2a2d31", y); // tyres
   m.rect(-36.3, 0.8, -35.5, 2.4, 0.78, "#000000", "prop");
@@ -812,21 +881,21 @@ if (GAME) {
   for (const x of [-22.9, -17.9]) mass(x - 0.3, 3.3, x + 0.3, 3.9, 0, CEIL, IN); // at the ends of the desk: in line with no doorway
   m.box(-26.2, -0.9, 0.6, 2, 0.45, C.wood, "block"); m.box(-12.8, 2.6, 0.6, 2, 0.45, C.wood, "block");
   for (const [x, z] of [[-26.3, 7.3], [-12.7, -2.2], [-22.5, -2.2]]) { m.box(x, z, 0.6, 0.6, 0.55, "#b0603a", "block"); m.vbox(x, z, 0.8, 0.8, 0.9, "#4e7a40", 0.55); }
-  // store room: crates in two staggered rows, a rack of cartons on the north wall
+  // store room: crates in two staggered rows, a rack of cartons
   crate(-23.6, 11.4); crate(-23.6, 12.5); crate(-23.6, 11.95, 1, 1.1); crate(-17.8, 13.6); crate(-16.7, 13.6); crate(-17.2, 13.6, 1, 1.1);
   crate(-15, 16.6, 1.3); crate(-12.85, 8.85, 1.3);
-  m.rect(-26.6, N0 - 0.8, -22.2, N0, 2.4, "#000000", "prop");
-  for (const x of [-26.5, -24.4, -22.3]) m.vbox(x, N0 - 0.4, 0.08, 0.8, 2.4, "#2f5f9e");
-  for (const y of [0.12, 0.9, 1.65, 2.34]) m.vbox(-24.4, N0 - 0.4, 4.3, 0.8, 0.06, "#c8752f", y);
-  for (const y of [0.18, 0.96, 1.71]) for (let x = -26.1; x < -22.5; x += 0.75) m.vbox(x, N0 - 0.4, 0.6, 0.62, y > 1 ? 0.36 : 0.5, Math.round(x * 4) % 2 ? "#b08a5a" : "#a07a4c", y);
-  // offices: desks back to back, cabinets, a photocopier; a drinks machine and a bench by the south door
-  for (const [x, z] of [[-7.5, 8.4], [-7.5, 9.25], [-7.5, 14], [-7.5, 14.85]]) {
+  const RX = GA + 0.5; // the rack, against the garage wall
+  m.rect(RX - 0.4, 14.3, RX + 0.4, 17.5, 2.4, "#000000", "prop");
+  for (const z of [14.35, 15.9, 17.45]) m.vbox(RX, z, 0.8, 0.08, 2.4, "#2f5f9e");
+  for (const y of [0.12, 0.9, 1.65, 2.34]) m.vbox(RX, 15.9, 0.8, 3.2, 0.06, "#c8752f", y);
+  for (const y of [0.18, 0.96, 1.71]) for (let z = 14.8; z < 17.3; z += 0.72) m.vbox(RX, z, 0.62, 0.58, y > 1 ? 0.36 : 0.5, Math.round(z * 4) % 2 ? "#b08a5a" : "#a07a4c", y);
+  // offices: desks back to back, cabinets, a photocopier; a bench by the south door
+  for (const [x, z] of [[-8.6, 11.2], [-8.6, 12.05], [-8.6, 15], [-8.6, 15.85]]) {
     m.box(x, z, 1.8, 0.8, 0.75, C.wood, "block");
-    const f = z === 8.4 || z === 14 ? -1 : 1;
+    const f = z === 11.2 || z === 15 ? -1 : 1;
     m.vbox(x, z - f * 0.27, 0.7, 0.04, 0.42, "#2a2d31", 0.92); m.vbox(x, z - f * 0.24, 0.62, 0.02, 0.34, "#7fb6d6", 0.96); m.vbox(x, z - f * 0.25, 0.08, 0.08, 0.2, "#2a2d31", 0.75);
   }
   m.box(-3.1, 11.5, 0.6, 3, 1.3, "#8d9499", "block"); m.box(-11.2, 16.8, 0.9, 0.8, 1.1, "#c9ccd0", "block"); m.vbox(-11.2, 16.8, 0.8, 0.7, 0.1, "#2a2d31", 1.1);
-  m.box(-3.4, -2.1, 1, 0.8, 1.9, "#c8452f", "block"); m.vbox(-3.4, -1.69, 0.8, 0.02, 1.2, "#f4f2ea", 0.5);
   m.box(-6.5, -2.3, 2, 0.5, 0.45, C.wood, "block");
 }
 
@@ -872,7 +941,7 @@ shrub(-23, -6.1, 0.7); shrub(-13.6, -6.6, 0.7); shrub(-12, -7.7, 1.1); shrub(-3.
 m.box(0.2, -7.6, 1.6, 0.16, 1.1, "#8d9499", "block", 0.5);
 m.vbox(-0.4, -7.6, 0.1, 0.1, 0.5, "#4a4e54"); m.vbox(0.8, -7.6, 0.1, 0.1, 0.5, "#4a4e54");
 tree(23, -10.8, 1.1); // the only tree of the lawn, at its east end
-lamp(-7, -8.2, 0); lamp(4.4, -9.4, 0);
+lamp(GAME ? -5 : -7, -8.2, 0); lamp(4.4, -9.4, 0);
 // a dog mess at the edge of the pavement, just past the corner of the hedge (visual only)
 {
   const X = 17.6, Z = rowZ(17.6) + 1.85, BROWN = "#6b4423", DARKER = "#5a381c";
