@@ -17,10 +17,14 @@ import PROPS from "./assets/props.json";
 interface PropGeo { c: string[]; p: number[]; m: number[]; i: number[] }
 type PropPlace = Extract<DecorDef, { t: "prop" }>;
 
-/** Dress a map: every mesh made is pushed to `parts` (merged by the caller). */
-export function dress(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
-  contactShadows(scene, map, parts);
-  dressing(scene, map, parts, add);
+/**
+ * Dress a map: every mesh made is pushed to `parts` (merged by the caller). In steps, like the rest of the
+ * world build: thousands of pieces on the largest map, not to be made in one frame.
+ */
+export function* dress(scene: Scene, map: MapDef, parts: Mesh[], add: Add): Generator<void, void, void> {
+  yield* contactShadows(scene, map, parts);
+  yield* dressing(scene, map, parts, add);
+  yield;
   const baked = bakeProps(scene, PROPS as unknown as Record<string, PropGeo>, map.decor.filter((d): d is PropPlace => d.t === "prop"));
   if (baked) parts.push(baked);
 }
@@ -78,9 +82,11 @@ function flat(scene: Scene, parts: Mesh[], x: number, y: number, z: number, w: n
  * Fake contact shadows: a darker band of floor around the foot of every grounded box, so blocks
  * sit on the ground instead of floating on a flat floor. Flat quads, visual only.
  */
-function contactShadows(scene: Scene, map: MapDef, parts: Mesh[]) {
+function* contactShadows(scene: Scene, map: MapDef, parts: Mesh[]): Generator<void, void, void> {
   const W = 0.32;
+  let n = 0;
   for (const b of map.boxes) {
+    if (++n % 40 === 0) yield;
     if (b.min[1] > 0.01 || b.kind === "floor" || b.kind === "prop" || b.kind === "door") continue;
     const sx = b.max[0] - b.min[0], sz = b.max[2] - b.min[2];
     if (b.max[1] < 0.5 || (sx < 0.3 && sz < 0.3)) continue;
@@ -94,7 +100,7 @@ function contactShadows(scene: Scene, map: MapDef, parts: Mesh[]) {
 }
 
 /** Map decor (floor marks, wall and roof fixtures, small custom props). Kit props are baked apart. */
-function dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
+function* dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add): Generator<void, void, void> {
   const disc = (x: number, y: number, z: number, r: number, hex: string, tess: number, sx = 1, rotY = 0) => {
     const p = CreateDisc("dc", { radius: r, tessellation: tess }, scene);
     p.position.set(x, y, z);
@@ -113,7 +119,9 @@ function dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
   const onWall = (x: number, y: number, z: number, nx: number, nz: number, w: number, h: number, out: number, depth: number, hex: string) =>
     add(x + nx * out, y, z + nz * out, nx ? depth : w, h, nx ? w : depth, hex);
 
+  let n = 0;
   for (const d of map.decor) {
+    if (++n % 40 === 0) yield;
     switch (d.t) {
       case "prop": break;
       case "sign": break; // textured, made by the world

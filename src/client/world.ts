@@ -171,7 +171,7 @@ function* worldSteps(
   hide();
   yield;
 
-  dressing?.dress(scene, map, parts, add);
+  if (dressing) for (const _ of dressing.dress(scene, map, parts, add)) { hide(); yield; }
   hide();
   yield;
 

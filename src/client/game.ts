@@ -27,7 +27,8 @@ import type {
   InputMsg, ShootMsg, MeleeMsg, CookMsg, NadeBonusMsg, ThrowMsg, NadeMsg, BoomMsg, ShotFxMsg, HitConfirmMsg, DamagedMsg, KillMsg, WinMsg, EndStat,
   SpawnMsg, CorrectMsg, PongMsg, DevLogMsg, ProgressMsg, FaaahMsg, SpectateMsg,
 } from "../shared/protocol";
-import { buildWorld, buildWorldSteps, type World } from "./world";
+import { Constants } from "@babylonjs/core/Engines/constants";
+import { buildWorldSteps, type World } from "./world";
 import { getMap, setActiveMap } from "../shared/map";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh";
 import { loadDecor, type Decor } from "./props";
@@ -59,6 +60,11 @@ const KILLCAM_HOLD_MS = 600;
  * last seconds so that the build is over when the match restarts.
  */
 const PREBUILD_MS = 4, PREBUILD_SHARE = 0.25, PREBUILD_LATE_MS = 12, PREBUILD_LATE_AT = 3000;
+/**
+ * Time given each frame to the world of the map in play while it is not there yet (arrival in a room, map
+ * changed from F2): nothing else is worth drawing, but the page must keep answering (menu, sound, network).
+ */
+const BUILD_MS = 14, BUILD_SHARE = 0.6;
 type Pose = Sample & { alive: boolean; moving: boolean; crouch: boolean; weapon: number };
 interface KcFrame { t: number; n: number; ids: string[]; poses: Pose[] }
 const KC_FRAMES = 120; // 4 s at 30 Hz
@@ -74,8 +80,32 @@ export interface Settings {
   crosshair: CrosshairStyle; crosshairColor: string; crosshairSize: number;
   killcam: boolean;
   postfx: boolean;
+  quality: Quality;
   binds: Binds;
 }
+
+/** Graphics quality chosen by the player. "auto": starts high and goes down by itself when the frame rate stays low. */
+export type Quality = "auto" | QualityLevel;
+export type QualityLevel = "low" | "medium" | "high";
+export const QUALITIES: readonly Quality[] = ["auto", "low", "medium", "high"];
+/**
+ * What each level costs. `scale`: most device pixels drawn per CSS pixel; `shadows`: size of the shadow map
+ * (0 = no shadows), redrawn every `every` frames; `postfx`: whether the post-process may run (the player's own
+ * switch still decides) and, without it, whether the canvas is antialiased.
+ */
+const QUALITY: Record<QualityLevel, { scale: number; shadows: number; every: number; postfx: boolean }> = {
+  high: { scale: 1.5, shadows: 2048, every: 1, postfx: true },
+  medium: { scale: 1.25, shadows: 1024, every: 2, postfx: true },
+  low: { scale: 1, shadows: 0, every: 1, postfx: false },
+};
+/**
+ * "auto": the level reached, kept for the page (the next match does not start high again to stutter again).
+ * It only goes down: going back up would mean shaders compiled and a visible change in the middle of a fight.
+ */
+let autoLevel: QualityLevel = "high";
+/** Auto: under AUTO_FPS over two windows of AUTO_WINDOW_MS in a row, one level down; nothing judged for AUTO_HOLD_MS after a change. */
+const AUTO_FPS = 50, AUTO_WINDOW_MS = 3000, AUTO_HOLD_MS = 8000;
+const levelOf = (q: Quality): QualityLevel => (q === "auto" ? autoLevel : q);
 
 interface PlayerView {
   name: string; color: number; outfit: number; x: number; y: number; z: number; yaw: number; pitch: number; moving: boolean; crouch: boolean; nadeAt: number;
@@ -232,8 +262,11 @@ export class Game {
     // With the post-process on, the scene is drawn off-screen with its own MSAA (postfx.ts): a multisampled
     // canvas on top of it would only cost memory and a resolve. Chosen once, at the creation of the context:
     // the post-process switched off during a match leaves the picture without antialiasing until the next one.
-    this.engine = new Engine(canvas, !settings.postfx, { stencil: false, powerPreference: "high-performance", audioEngine: false }, false);
-    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, 1.5));
+    // No antialiasing at all at the low quality: four samples a pixel is what a weak GPU cannot afford.
+    this.qLevel = levelOf(settings.quality);
+    const q = QUALITY[this.qLevel];
+    this.engine = new Engine(canvas, q.postfx && !settings.postfx, { stencil: false, powerPreference: "high-performance", audioEngine: false }, false);
+    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, q.scale));
     const scene = (this.scene = new Scene(this.engine));
     scene.skipPointerMovePicking = true;
     // Babylon prevents the default of every pointerdown on the canvas; Firefox then drops the mousedown /
@@ -293,13 +326,15 @@ export class Game {
     this.weatherForced = new URLSearchParams(location.search).get("weather");
     this.syncSky();
 
-    this.setPostFx(settings.postfx);
+    this.setQuality(this.qLevel, true);
     this.bindInput();
     this.hud.setCrosshair(settings.crosshair, settings.crosshairColor, settings.crosshairSize);
     this.bindNetwork();
 
     this.engine.runRenderLoop(() => {
-      const dt = Math.min(0.05, this.engine.getDeltaTime() / 1000);
+      const ms = this.engine.getDeltaTime();
+      const dt = Math.min(0.05, ms / 1000);
+      this.autoQuality(ms);
       this.update(dt);
       scene.render();
     });
@@ -318,7 +353,71 @@ export class Game {
     this.refreshHeld();
     this.hud.setCrosshair(s.crosshair, s.crosshairColor, s.crosshairSize);
     this.sfx.volume = s.volume;
-    this.setPostFx(s.postfx);
+    this.setQuality(levelOf(s.quality));
+  }
+
+  // ------------------------------------------------------------- graphics quality
+
+  private qLevel: QualityLevel = "high";
+  private autoMs = 0;
+  private autoFrames = 0;
+  private autoBad = 0;
+  private autoHoldUntil = 0;
+
+  /** The level in use (what "auto" has come down to). */
+  get quality(): QualityLevel { return this.qLevel; }
+
+  /** Puts a quality level in place, also during a match: render scale, shadows, post-process. */
+  private setQuality(level: QualityLevel, first = false) {
+    const changed = first || level !== this.qLevel;
+    this.qLevel = level;
+    const q = QUALITY[level];
+    this.setPostFx(q.postfx && this.settings.postfx);
+    if (!changed) return;
+    this.autoHoldUntil = performance.now() + AUTO_HOLD_MS;
+    this.autoMs = this.autoFrames = this.autoBad = 0;
+    this.engine.setHardwareScalingLevel(1 / Math.min(window.devicePixelRatio || 1, q.scale));
+    const on = q.shadows > 0;
+    if (on) {
+      if (this.shadows.mapSize !== q.shadows) this.shadows.mapSize = q.shadows; // makes a new shadow map
+      const map = this.shadows.getShadowMap();
+      if (map) map.refreshRate = q.every;
+    }
+    if (this.sun.shadowEnabled !== on) {
+      this.sun.shadowEnabled = on;
+      // The materials of the world are frozen: they would go on reading the shadow map. Have them look at
+      // their lights again, once.
+      for (const m of this.scene.materials) {
+        const frozen = m.isFrozen;
+        if (frozen) m.unfreeze();
+        m.markAsDirty(Constants.MATERIAL_LightDirtyFlag);
+        if (frozen) m.freeze();
+      }
+    }
+  }
+
+  /**
+   * "auto": measures the frame rate over windows of a few seconds and steps the quality down when two in a
+   * row are too slow. Only while the game is really running: world there, page visible, no build under way.
+   */
+  private autoQuality(ms: number) {
+    if (this.settings.quality !== "auto" || this.qLevel === "low") return;
+    const now = performance.now();
+    if (!this.world || this.building || now < this.autoHoldUntil || ms > 250 || document.hidden) {
+      this.autoMs = this.autoFrames = 0;
+      if (ms > 250 || document.hidden) this.autoHoldUntil = Math.max(this.autoHoldUntil, now + 1000); // back from a pause: let it settle
+      return;
+    }
+    this.autoMs += ms;
+    this.autoFrames++;
+    if (this.autoMs < AUTO_WINDOW_MS) return;
+    const fps = (this.autoFrames * 1000) / this.autoMs;
+    this.autoMs = this.autoFrames = 0;
+    if (fps >= AUTO_FPS) { this.autoBad = 0; return; }
+    if (++this.autoBad < 2) return;
+    autoLevel = this.qLevel === "high" ? "medium" : "low";
+    this.setQuality(autoLevel);
+    this.hud.toast("Qualité graphique réduite", autoLevel === "medium" ? "Niveau moyen, pour garder un jeu fluide" : "Niveau bas, pour garder un jeu fluide");
   }
 
   // ------------------------------------------------------------- weather and time of day
@@ -379,7 +478,10 @@ export class Game {
     const state = this.state;
     if (!state?.settings || this.scene.isDisposed) return;
     const id = state.mapId || this.cfg.map, seq = state.mapSeq ?? 0;
-    if (id === this.mapId && seq === this.mapSeq) { this.prebuild(state); return; }
+    if (id === this.mapId && seq === this.mapSeq) {
+      if (this.building) this.build(); else this.prebuild(state);
+      return;
+    }
     this.mapId = id;
     this.mapSeq = seq;
     const map = getMap(id);
@@ -402,6 +504,7 @@ export class Game {
       if (a.id === this.mapId && a.seq === this.mapSeq) ready = a.world ?? this.finish(a.steps);
       else this.dropAhead(a);
     }
+    if (this.building) { this.finish(this.building).dispose(); this.building = null; } // the map changed again before the end
     if (this.world) {
       this.shadows.removeShadowCaster(this.world.arena, false);
       for (const m of this.world.walls) this.shadows.removeShadowCaster(m, false);
@@ -416,15 +519,47 @@ export class Game {
     if (ready) {
       ready.setAmbiance(this.ambiance); // does nothing unless the time setting changed during the end screen
       ready.setEnabled(true);
-      this.world = ready;
+      this.showWorld(ready);
     } else {
-      // thousands of boxes are made and merged: no bookkeeping of the active meshes for each one
-      this.scene.blockfreeActiveMeshesAndRenderingGroups = true;
-      this.world = buildWorld(this.scene, this.ambiance, map, this.decor);
-      this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
+      // Built hidden over the next frames (`build`): one go froze the page for the whole build, several
+      // seconds on a slow machine with the largest map.
+      this.building = buildWorldSteps(this.scene, this.ambiance, map, this.decor, true);
     }
-    this.shadows.addShadowCaster(this.world.arena, false);
-    for (const m of this.world.walls) this.shadows.addShadowCaster(m, false);
+  }
+
+  /** World of the map in play, being built (see `build`). */
+  private building: Generator<void, World, void> | null = null;
+  private worldWaiters: (() => void)[] = [];
+
+  /** Calls back once the world of the map in play is on screen (at once if it already is). */
+  whenWorldReady(cb: () => void) {
+    if (this.world) cb(); else this.worldWaiters.push(cb);
+  }
+
+  /** A slice of the build of the world in play, each frame until it is complete. */
+  private build() {
+    const steps = this.building!;
+    const until = performance.now() + Math.max(BUILD_MS, Math.min(400, this.engine.getDeltaTime()) * BUILD_SHARE);
+    // thousands of boxes are made and merged: no bookkeeping of the active meshes for each one
+    this.scene.blockfreeActiveMeshesAndRenderingGroups = true;
+    let done: World | null = null;
+    do {
+      const r = steps.next();
+      if (r.done) { done = r.value; break; }
+    } while (performance.now() < until);
+    this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
+    if (!done) return;
+    this.building = null;
+    done.setAmbiance(this.ambiance); // does nothing unless the time of day changed during the build
+    done.setEnabled(true);
+    this.showWorld(done);
+  }
+
+  private showWorld(world: World) {
+    this.world = world;
+    this.shadows.addShadowCaster(world.arena, false);
+    for (const m of world.walls) this.shadows.addShadowCaster(m, false);
+    for (const cb of this.worldWaiters.splice(0)) cb();
   }
 
   /**
