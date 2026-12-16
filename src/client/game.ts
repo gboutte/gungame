@@ -120,6 +120,7 @@ interface StateView {
   weather?: string; amb?: string; nextAmb?: string; // weather and time of day in play, time of day of the next match
   settings: string; ladder: ArrayLike<number> & Iterable<number>; endsAt: number;
   visit?: boolean; // visit room: nobody is armed
+  t?: number; // room time of this state (missing on a server older than this client)
   dev: { closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean };
   move?: MoveParams;
   players: { get(id: string): PlayerView | undefined; forEach(cb: (p: PlayerView, id: string) => void): void };
@@ -704,7 +705,7 @@ export class Game {
       const a = this.avatars.get(this.specFollow);
       if (!p || p.spectator || !a) this.specFollow = null;
       else {
-        const s = this.sample(a.samples, performance.now() - INTERP_DELAY_MS) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
+        const s = this.sample(a.samples, this.roomNow() - INTERP_DELAY_MS) ?? { t: 0, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
         this.shoulderCam(s.x, s.y + EYE_HEIGHT - (p.crouch ? CROUCH_DROP : 0), s.z, s.yaw, s.pitch, 2.4);
         sp.x = this.camera.position.x; sp.y = this.camera.position.y; sp.z = this.camera.position.z;
         this.yaw = s.yaw; this.pitch = s.pitch;
@@ -1017,6 +1018,44 @@ export class Game {
   private get me(): PlayerView | undefined { return this.state?.players?.get(this.room.sessionId); }
   private serverNow() { return Date.now() + this.timeOffset; }
 
+  // Room time (`state.t`, ms on the server) against our own clock. Each patch gives `arrival - t`: the
+  // delay of that patch plus the constant gap between the two clocks. The smallest of the last two seconds
+  // is the patch that came the most directly; `roomLag` follows it slowly, so that the room time shown
+  // never jumps. Without `state.t` (older server) the timeline is our own clock, as before.
+  private roomLag = 0;
+  private roomTimed = false;
+  private leads = new Float64Array(64);
+  private leadN = 0;
+
+  /** Time of a state on the timeline of the samples; `local`: performance.now() at its arrival. */
+  private onStateTime(t: number | undefined, local: number): number {
+    if (typeof t !== "number" || t <= 0) { this.roomTimed = false; this.roomLag = 0; return local; }
+    const lead = local - t;
+    const L = this.leads;
+    if (!this.roomTimed || Math.abs(lead - this.roomLag) > 2000) { // first state, or the tab slept
+      this.roomTimed = true;
+      this.roomLag = lead;
+      this.leadN = 0;
+    }
+    L[this.leadN++ % L.length] = lead;
+    let min = lead;
+    for (let i = Math.min(this.leadN, L.length) - 1; i >= 0; i--) if (L[i] < min) min = L[i];
+    const d = min - this.roomLag;
+    this.roomLag += d < -3 ? -3 : d > 1 ? 1 : d;
+    return t;
+  }
+
+  /** Room time now (performance.now() based), the timeline of the samples of the other players. */
+  private roomNow(local = performance.now()) { return local - this.roomLag; }
+
+  /**
+   * Time sent with a shot: the room time the other players were drawn at on the frame the trigger was
+   * pulled on. The server rewinds to it.
+   */
+  private shotTime() {
+    return this.roomTimed ? this.fr.renderT : this.serverNow() - INTERP_DELAY_MS - this.rtt / 2;
+  }
+
   /** A player changed outfit or colour (pause menu): their character is rebuilt, where it stands. */
   private redress(old: Avatar, p: PlayerView, id: string): Avatar {
     const a = new Avatar(this.scene, id, p.name, p.color, p.outfit, this.weaponMat, this.shadows);
@@ -1048,7 +1087,9 @@ export class Game {
     });
 
     room.onStateChange((state: any) => {
-      const t = performance.now();
+      // The positions are dated by the server (`state.t`), not by their arrival: a patch that is late, or
+      // two that come together, would otherwise shift or freeze the players on screen.
+      const t = this.onStateTime((state as StateView).t, performance.now());
       let othersMoving = false;
       (state as StateView).players.forEach((p, id) => {
         if (id !== room.sessionId && p.alive && p.moving) othersMoving = true;
@@ -1233,7 +1274,7 @@ export class Game {
 
     this.room.send("shoot", {
       life: this.life, level: this.level, o: [eye.x, eye.y, eye.z], d: dirs,
-      t: this.serverNow() - INTERP_DELAY_MS - this.rtt / 2,
+      t: this.shotTime(),
     } satisfies ShootMsg);
 
     // Local, cosmetic prediction of the impacts.
@@ -1380,7 +1421,7 @@ export class Game {
     const eye = new Vector3(this.body.x, this.body.y + this.eyeHeight(), this.body.z);
     this.room.send("melee", {
       life: this.life, o: [eye.x, eye.y, eye.z], d: [d.x, d.y, d.z],
-      t: this.serverNow() - INTERP_DELAY_MS - this.rtt / 2,
+      t: this.shotTime(),
     } satisfies MeleeMsg);
     this.vm.quickStrike();
     this.sfx.shot(knife);
@@ -1579,7 +1620,7 @@ export class Game {
       }, this.moveParams, dt);
       if (playerCollisionOn(this.moveParams) && !me.protected) {
         this.pcCount = 0;
-        this.pcNow = now;
+        this.pcNow = this.roomNow(now);
         state.players.forEach(this.eachSolid);
         collidePlayers(this.body, px, pz, this.pcSolids, this.pcCount, this.moveParams, dt);
       }
@@ -1670,7 +1711,7 @@ export class Game {
     if (this.pingTimer > (this.debug.visible ? 0.5 : 2)) { this.pingTimer = 0; this.sendPing(); }
 
     // --- remote players
-    const renderT = now - INTERP_DELAY_MS;
+    const renderT = this.roomNow(now) - INTERP_DELAY_MS;
     this.fr.dt = dt; this.fr.renderT = renderT; this.fr.alive = alive;
     this.kcRec = this.killcam ? null : this.beginFrame(now);
     state.players.forEach(this.eachRemote);

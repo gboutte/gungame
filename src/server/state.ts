@@ -68,6 +68,13 @@ export class MoveSettings extends Schema {
 }
 
 export class GameState extends Schema {
+  /**
+   * Time of this state, in ms since the room was created, stamped when it is sent. The clients place the
+   * other players on this timeline, and send it back with their shots: the server rewinds to exactly what
+   * the shooter was shown. Changes with every patch (4 bytes): the one deliberate exception to "no field
+   * that changes every tick".
+   */
+  @type("uint32") t = 0;
   @type("string") phase: "playing" | "ended" = "playing";
   @type("string") winner = "";
   @type("float64") restartAt = 0;
