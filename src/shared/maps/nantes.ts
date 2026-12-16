@@ -651,22 +651,18 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   m.box(8.3, 3.4, 0.6, 1, 0.4, C.wood, "block", UP);
   m.box(6.75, 8.16, 0.4, 0.4, 1.1, "#c9ccd0", "block", UP); m.vbox(6.75, 8.16, 0.3, 0.3, 0.4, "#7fb6d6", UP + 1.1);
   m.box(9.68, 4.75, 0.6, 1.2, 0.9, "#8d9499", "block", UP); m.vbox(9.68, 4.55, 0.3, 0.3, 0.35, "#2a2d31", UP + 0.9);
-  /** A shut double door on a wall face at `f`, the room being on its `side`: frame, two leaves, vent grilles, handle, warning sign. */
+  /** A shut plain white door on a wall face at `f`, the room being on its `side`: frame, leaf, handle. */
   const cupboardDoor = (alongX: boolean, f: number, side: 1 | -1, c: number, w: number) => {
     const put = (du: number, pw: number, h: number, y: number, depth: number, color: string) => {
       const o = f + side * depth / 2;
       if (alongX) m.vbox(c + du, o, pw, depth, h, color, UP + y); else m.vbox(o, c + du, depth, pw, h, color, UP + y);
     };
     put(0, w + 0.18, 2.2, 0, 0.03, FRAME);
-    for (const k of [-1, 1]) {
-      put(k * w / 4, w / 2 - 0.02, 2.1, 0.01, 0.05, "#a9b4bb");
-      for (let i = 0; i < 4; i++) put(k * w / 4, w / 2 - 0.25, 0.03, 0.2 + i * 0.07, 0.06, "#6c7780");
-    }
-    put(0.08, 0.04, 0.22, 0.95, 0.09, "#2a2d31");
-    put(-w / 4, 0.2, 0.2, 1.5, 0.06, "#e3b52c");
+    put(0, w, 2.1, 0.01, 0.05, "#f7f6f2");
+    put(w / 2 - 0.12, 0.04, 0.16, 0.95, 0.09, "#2a2d31");
   };
-  cupboardDoor(true, UZ1 - 0.1, -1, 8.2, 1.3);                        // in the wall on the left as one comes in
-  mass(9.3, 5.5, 10, UZ1 - 0.1, UP, UTOP, IN); cupboardDoor(false, 9.3, -1, 6.95, 1.5); // facing the doorway, built out from the toilets' wall
+  cupboardDoor(true, UZ1 - 0.1, -1, 8.2, 0.9);                        // in the wall on the left as one comes in
+  mass(9.3, 5.5, 10, UZ1 - 0.1, UP, UTOP, IN); cupboardDoor(false, 9.3, -1, 6.95, 0.9); // facing the doorway, built out from the toilets' wall
   // toilets: a washbasin, and a pan in each cubicle
   m.box(10.6, 4.75, 0.6, 0.45, 0.85, "#f4f2ea", "block", UP); m.vbox(10.23, 4.75, 0.03, 0.5, 0.6, "#bcd6e6", UP + 1.2);
   for (const x of [10.88, 12.38]) { m.box(x, 7.45, 0.45, 0.6, 0.42, "#f4f2ea", "block", UP); m.vbox(x, 7.78, 0.45, 0.2, 0.4, "#f4f2ea", UP + 0.42); }
