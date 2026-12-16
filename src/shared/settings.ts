@@ -6,6 +6,11 @@ import { TIME_IDS, TIME_NAMES, TIME_RANDOM, WEATHER_IDS, WEATHER_NAMES, WEATHER_
 
 export type LadderMode = "normal" | "short" | "random" | "reverse" | "only";
 
+/** Settings of the visit room: no clock, no protection halo, a clear day. */
+export const VISIT_SETTINGS = {
+  weather: "clear", time: "day", timeLimitMin: 0, spawnProtectionSec: 0, leaderHunt: false, faaah: false, regen: false,
+} satisfies Partial<GameSettings>;
+
 /** "Une seule arme" mode (ladder "only"): first to this many kills wins. */
 export const KILL_TARGETS = [10, 15, 20, 25, 30, 50] as const;
 export const KILLS_PER_WEAPON_MIN = 1;

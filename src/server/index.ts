@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { defineServer, defineRoom, matchMaker } from "colyseus";
 import { GunGameRoom } from "./GunGameRoom";
-import { ROOM_NAME } from "../shared/constants";
+import { ROOM_NAME, VISIT_ROOM } from "../shared/constants";
 import { FEATURES } from "./features";
 
 const port = Number(process.env.PORT) || 2567;
@@ -15,6 +15,7 @@ const clientDir = path.resolve(here, "../client");
 const server = defineServer({
   rooms: {
     [ROOM_NAME]: defineRoom(GunGameRoom),
+    [VISIT_ROOM]: defineRoom(GunGameRoom), // `/?visite`: one shared room, out of the room list (the list asks for ROOM_NAME)
   },
   express: (app) => {
     app.get("/api/rooms", async (_req, res) => {

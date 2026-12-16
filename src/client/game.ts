@@ -88,6 +88,7 @@ interface StateView {
   nextMapId?: string; // end screen of a "random map" room: the map of the next match
   weather?: string; amb?: string; nextAmb?: string; // weather and time of day in play, time of day of the next match
   settings: string; ladder: ArrayLike<number> & Iterable<number>; endsAt: number;
+  visit?: boolean; // visit room: nobody is armed
   dev: { closeSpawn: boolean; infiniteAmmo: boolean; fastRespawn: boolean };
   move?: MoveParams;
   players: { get(id: string): PlayerView | undefined; forEach(cb: (p: PlayerView, id: string) => void): void };
@@ -761,7 +762,7 @@ export class Game {
       if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F\d+$/.test(e.code)) e.preventDefault();
       this.keys.add(e.code);
       this.refreshHeld();
-      if (this.isBind("reload", e.code)) this.startReload();
+      if (this.isBind("reload", e.code) && !this.state?.visit) this.startReload();
     });
     this.on(document, "keyup", (e) => {
       if (e.code === "Tab") { e.preventDefault(); this.showScores = false; }
@@ -1345,6 +1346,10 @@ export class Game {
     const alive = this.isAlive();
     const playing = state.phase === "playing";
     const control = alive && playing && this.locked;
+    const visit = !!state.visit; // a walk: no weapon in the hands, on the others or on the HUD
+    const armed = control && !visit;
+    Avatar.unarmed = visit;
+    this.hud.setVisit(visit);
 
     // --- movement
     const mv = state.move;
@@ -1372,7 +1377,7 @@ export class Game {
         crouch: control && this.crouchHeld(),
         crouchPressed: control && this.crouchPressed,
         jumpPressed: control && this.jumpPressed,
-        aiming: control && this.aimDown && !w.melee,
+        aiming: armed && this.aimDown && !w.melee,
       }, this.moveParams, dt);
       if (playerCollisionOn(this.moveParams) && !me.protected) {
         this.pcCount = 0;
@@ -1404,7 +1409,7 @@ export class Game {
     }
 
     // --- camera
-    const aiming = control && this.aimDown && !w.melee && !this.reloadUntil;
+    const aiming = armed && this.aimDown && !w.melee && !this.reloadUntil;
     const baseFov = (this.settings.fov * Math.PI) / 180;
     const zoom = BASE_AIM_FOV / w.aimFov;
     const aimFov = 2 * Math.atan(Math.tan(baseFov / 2) / zoom);
@@ -1438,9 +1443,9 @@ export class Game {
     }
 
     // --- shooting
-    this.handleQuickMelee(now, control);
-    this.handleGrenade(now, control, me.nadeAt);
-    this.handleShooting(now, control && now >= this.meleeUntil && !this.nadeHeld);
+    this.handleQuickMelee(now, armed);
+    this.handleGrenade(now, armed, me.nadeAt);
+    this.handleShooting(now, armed && now >= this.meleeUntil && !this.nadeHeld);
 
     // --- network: send our position
     if (alive && now - this.lastInputAt >= INPUT_RATE_MS) {
@@ -1473,7 +1478,7 @@ export class Game {
     this.fx.update(dt);
     this.nades.update(dt);
     const scoped = aiming && w.id === "sniper" && this.vm.aim > 0.9;
-    this.vm.update(dt, Math.hypot(this.body.vx, this.body.vz) > 1, this.body.onGround, aiming, scoped || !alive || this.podium.active);
+    this.vm.update(dt, Math.hypot(this.body.vx, this.body.vz) > 1, this.body.onGround, aiming, scoped || !alive || this.podium.active || visit);
 
     // --- HUD
     this.hud.setHp(alive ? me.hp : 0, cfg.maxHp);

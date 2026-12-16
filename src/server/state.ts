@@ -86,4 +86,5 @@ export class GameState extends Schema {
   @type("string") amb = ""; // time of day in play: day | dusk | night (settings.time, or drawn)
   @type("string") nextAmb = ""; // with `nextMapId`: the time of day of the next match, for the world built ahead
   @type("string") nextMapId = ""; // "random" map, end screen only: the map of the next match, so that the clients build it ahead
+  @type("boolean") visit = false; // visit room: nobody is armed, no match, everyone appears at the map's entrance
 }

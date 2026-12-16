@@ -862,6 +862,8 @@ export const NANTES: MapDef = {
   ] as SpawnPoint[]).map(toMetres),
   halfX: HX * K,
   halfZ: HZ * K,
+  // on the pavement in front of the left-hand doors of the east entrance: the stairs to the upper floor
+  entrance: toMetres(spawn((HALL_DOOR[0] + HALL_DOOR[1]) / 2, 0, BZ0 - 2.6, 0)),
   floor: {
     tile: 2 * K, // in plan units, tile centres on even coordinates: zones below change on odd ones
     grout: "#4d4f53",

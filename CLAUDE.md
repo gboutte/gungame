@@ -14,6 +14,21 @@ Plusieurs agents travaillent en parallèle, chacun sur sa branche et dans son wo
   mannequins (F2) et F1 ouvert.
 - Textes visibles par les joueurs en français ; code, commentaires et messages de commit en anglais.
 
+## Marché Commun : deux versions
+
+La carte Marché Commun (`nantes`) existe en deux versions, à ne jamais confondre :
+
+- **Version visite** : la reproduction fidèle du lieu, avec uniquement Pétanque Shop au rez-de-chaussée et
+  Fiche-Paie.net à l'étage. C'est la carte actuelle (`src/shared/maps/nantes.ts`). Elle se visite par
+  `/?visite` : une seule visite commune, sans arme, sans limite de joueurs, apparition devant la porte de
+  l'escalier (voir `docs/architecture.md`, « Visite »).
+- **Version jeu** : une variante pensée pour la jouabilité. Elle n'existe pas encore ; tant qu'elle n'existe
+  pas, les parties normales jouent la version visite. Quand elle existera, elle la remplacera dans les parties.
+
+Toute demande de modification de cette carte doit dire à quelle version elle s'applique : « version jeu »,
+« version visite » ou les deux. **Si Greg ne le précise pas, pose la question avec un formulaire interactif
+(AskUserQuestion : version visite / version jeu / les deux) avant toute modification**, même minime.
+
 ## Où lire quoi
 
 - `docs/architecture.md` : avant d'ajouter une mécanique, un message réseau, un champ d'état, un paramètre

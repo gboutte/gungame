@@ -65,6 +65,8 @@ export interface MapDef {
   /** Playable area: |x| < halfX, |z| < halfZ (server sanity checks). */
   halfX: number;
   halfZ: number;
+  /** Where visitors appear (visit room, see VISIT_ROOM): in front of the entrance, facing it. */
+  entrance?: SpawnPoint;
   floor: {
     tile: number;
     grout: string;
