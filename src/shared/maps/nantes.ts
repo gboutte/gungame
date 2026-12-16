@@ -277,7 +277,7 @@ const door = (face: "s" | "n" | "w" | "e", u: number, w = 1.8, h = 2.3, color = 
 const SOUTH_DOORS = [-10, 2], SOUTH_PORCHES = [-18, 10], NORTH_DOORS = [-20, 4, 20];
 for (let x = -34; x <= 20; x += 4) {
   const west = GAME && x < 4; // the ground floor of the game version: its windows are listed apart
-  winUp("n", x, x === 18 || (GAME && G_UP_N.includes(x)));
+  if (x !== 14) winUp("n", x, x === 18 || (GAME && G_UP_N.includes(x))); // 14: an open one at 14.95 instead, see "east gable"
   if (!NORTH_DOORS.includes(x) && x % 8 !== 2 && (!west || x === -2)) { if (x > SX) winLow("n", x); else win("n", x, 2.1); }
   if (SOUTH_PORCHES.some((c) => Math.abs(x - c) <= 4)) continue;
   winUp("s", x, x === 2 || x === 18 || (GAME && (G_WIN_HIGH.includes(x) || G_UP_S.includes(x))));
@@ -407,7 +407,8 @@ for (const side of [-1, 1]) {
   m.vbox(BX0 - 0.12, 15.6, 0.05, 1, 0.9, "#8d9499", 7.9); // "26 bis" plate
 }
 // east gable
-for (const z of [7.25, 11, 15.5]) winUp("e", z, true); // none in the meeting room; 7.25: in the middle of the break room
+for (const z of [7.25, 11]) winUp("e", z, true); // none in the meeting room; 7.25: in the middle of the break room
+for (const x of [14.95, 21.05]) winUp("n", x, true); // the other two north windows of the open space (with 18), off the 4 m grid: clear of its corners
 for (const z of [1, 11, 15.5]) winLow("e", z);
 // the east door (end of the shop's corridor) is open: frame and one leaf swung out
 m.vbox(BX1 + 0.03, 6, 0.06, 2, 0.12, C.frame, 2.2);
@@ -415,7 +416,7 @@ for (const z of EAST_DOOR) m.vbox(BX1 + 0.03, z, 0.06, 0.1, 2.3, C.frame);
 m.vbox(BX1 + 0.85, EAST_DOOR[1] + 0.05, 1.6, 0.05, 2.15, "#55606b", 0.03);
 // downpipes, roof skylights and units (out of reach)
 const PIPES: Record<number, number> = GAME ? { [-28]: -27.7, [-12]: -12.5, 6: 4.9 } : { 6: 4.9 }; // in the game version, clear of the open door and window
-for (const x of [-28, -12, 6, 18]) { m.vbox(PIPES[x] ?? x + 2, BZ0 - 0.07, 0.12, 0.12, 7.5, "#8d9499"); m.vbox(x === 18 ? (GAME ? 16 : 15.4) : x, BZ1 + 0.07, 0.12, 0.12, 7.5, "#8d9499"); }
+for (const x of [-28, -12, 6, 18]) { m.vbox(PIPES[x] ?? x + 2, BZ0 - 0.07, 0.12, 0.12, 7.5, "#8d9499"); m.vbox(x === 18 ? 12 : x, BZ1 + 0.07, 0.12, 0.12, 7.5, "#8d9499"); }
 for (const [x, z] of [[-24, 4], [-19, 9], [-13, 5], [-7, 10], [-1, 4], [5, 9], [11, 5]]) m.vbox(x, z, 1.2, 1.2, 0.35, C.skylight, BH);
 m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roofUnit, BH); m.vbox(18, 4, 1.3, 1.3, 0.8, C.roofUnit, BH);
 
@@ -636,8 +637,8 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   const BAY: [number, number] = [6.8, 9.8]; // wide bay window between the hall and the south office, without panes
   // outer walls, windows open
   run(true, BZ0, BZ0 + T, UX0, BX1, C.brick, [W(2), [6.45, 9.55, 5.05, 7.25], [10.45, 13.55, 5.05, 7.25], W(18)], BZ0 + T + 0.01);
-  run(false, X1, BX1, BZ0 + T, BZ1 - T, C.brick, [W(7.25), W(11), W(15.5)], X1 - 0.01);
-  run(true, BZ1 - T, BZ1, WING, BX1, C.brick, [W(18)], BZ1 - T - 0.01);
+  run(false, X1, BX1, BZ0 + T, BZ1 - T, C.brick, [W(7.25), W(11)], X1 - 0.01);
+  run(true, BZ1 - T, BZ1, WING, BX1, C.brick, [W(14.95), W(18), W(21.05)], BZ1 - T - 0.01);
   m.vbox(UX0 + 0.01, (BZ0 + UZ0) / 2, 0.02, UZ0 - BZ0, UTOP - UP, IN, UP);
   m.vbox((SX + WING) / 2, NWZ - 0.01, WING - SX, 0.02, UTOP - UP, IN, UP); m.vbox(WING + 0.01, (NWZ + BZ1) / 2, 0.02, BZ1 - NWZ, UTOP - UP, IN, UP);
   run(true, UZ0 - 0.2, UZ0, UX0, PX, IN, [D(-1.2, 2.3)]);                 // open-plan office | corridor
@@ -742,11 +743,11 @@ m.vbox(-16, 11, 2, 1.5, 1, C.roofUnit, BH); m.vbox(8, 11.5, 2.4, 1.5, 1.1, C.roo
   m.vbox(19.1, 8.8, 0.3, 0.3, 0.35, "#2a2d31", UP + 0.9); // coffee machine
   // north open-plan office: six desks face to face, more desks along the east wall of its south part
   for (const x of GAME ? [18.2, 20, 21.8] : [17.6, 19.7, 21.8]) { desk(x, 14.85, -1); desk(x, 15.7, 1); }
-  for (const x of GAME ? [19.15, 20.95] : [19.4, 21.6]) desk(x, GAME ? 9.7 : 9.85, 1); // along the south wall: the east wall has two windows
+  for (const x of GAME ? [19.15, 20.95] : [19.4, 21.6]) desk(x, GAME ? 9.7 : 9.85, 1); // along the south wall: the east wall has a window
   // small sofa against the west wall (the closed part), by the door
   m.box(WING + 0.45, 15, 0.9, 1.6, 0.45, "#b5533c", "block", UP); m.vbox(WING + 0.1, 15, 0.2, 1.6, 0.5, "#96422f", UP + 0.45);
   for (const dz of [-0.72, 0.72]) m.vbox(WING + 0.45, 15 + dz, 0.9, 0.16, 0.2, "#96422f", UP + 0.45);
-  plant(13.6, 17.2); if (GAME) m.box(15.2, 17.4, 1.2, 0.6, CABINET_H, "#8d9499", "block", UP); else m.box(22.3, 13.2, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
+  plant(13.45, 16.3); if (GAME) m.box(CX + 0.4, 11.2, 0.6, 1.2, CABINET_H, "#8d9499", "block", UP); else m.box(22.3, 13.2, 0.6, 0.9, 1.3, "#8d9499", "block", UP);
   lights([[14.4, 3.5], [14.4, 9.5], [18.2, -0.7], [19.5, 4.15], [19.5, 7.2], [15, 15.3], [18, 15.3], [21, 15.3], [19.5, 10.8]]);
 }
 
