@@ -76,7 +76,7 @@ link("Podium", "podium");
 const fps = params.get("fps");
 if (params.has("scene")) {
   // A map as a player sees it, with or without the post-process (&nofx).
-  //   &map=<id> (arena, docks, desert, nantes), &spawn=N, &yaw=<rad>, &amb=day|dusk|night
+  //   &map=<id> (arena, docks, desert, nantes, nantes-visit), &spawn=N, &yaw=<rad>, &amb=day|dusk|night
   //   &view=top : orthographic top-down of the whole map, spawns marked (red = spawn, blue = close spawn)
   //   &view=iso : high oblique view from the south-west corner
   //   &at=x,y,z,yaw,pitch : free camera position (eye height included)

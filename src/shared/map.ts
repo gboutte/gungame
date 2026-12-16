@@ -4,7 +4,7 @@
 import { ARENA } from "./maps/arena";
 import { DOCKS } from "./maps/docks";
 import { DESERT } from "./maps/desert";
-import { NANTES } from "./maps/nantes";
+import { NANTES, NANTES_VISIT } from "./maps/nantes";
 import type { MapBox, MapDef, SpawnPoint } from "./maps/builder";
 
 export type { BoxKind, MapBox, MapDef, SpawnPoint, LampDef, SceneryKind, DecorDef, PropName } from "./maps/builder";
@@ -16,11 +16,13 @@ export const DEFAULT_MAP_ID = ARENA.id;
 /** Value of the `map` setting that draws another map for each match (the one in play is `GameState.mapId`). */
 export const MAP_RANDOM = "random";
 /** Map of the visit room (`/?visite`). */
-export const VISIT_MAP_ID = NANTES.id;
+export const VISIT_MAP_ID = NANTES_VISIT.id;
+/** Maps that exist without being offered for a match. */
+const HIDDEN_MAPS: readonly MapDef[] = [NANTES_VISIT];
 
 /** Unknown or missing id (old saved settings) → the original arena. */
 export function getMap(id: string | undefined): MapDef {
-  return MAP_LIST.find((m) => m.id === id) ?? ARENA;
+  return MAP_LIST.find((m) => m.id === id) ?? HIDDEN_MAPS.find((m) => m.id === id) ?? ARENA;
 }
 
 /** A map id drawn at random, never `not` (the map just played). */

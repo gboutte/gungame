@@ -88,7 +88,7 @@ partagé). Voir `docs/perf-guidelines.md`.
 `GunGameRoom`. Le client y entre par `joinOrCreate`, donc tout le monde se retrouve dans la même, sans limite
 de joueurs ; elle n'apparaît pas dans la liste des parties. Le serveur la reconnaît à `this.roomName`, jamais
 à une option du client, et pose `state.visit`. En visite : carte `VISIT_MAP_ID` et réglages `VISIT_SETTINGS`
-(jour, temps clair, pas de chrono), apparition à `MapDef.entrance` (`pickSpawn`), messages d'armes et F2
+(jour, temps clair, pas de chrono ; cette carte est hors de `MAP_LIST`, `getMap` la trouve dans `HIDDEN_MAPS`), apparition à `MapDef.entrance` (`pickSpawn`), messages d'armes et F2
 ignorés, pas de propriétaire. Le client lit `state.visit` : pas d'arme en main ni sur les autres
 (`Avatar.unarmed`), pas de tir, ATH réduit (`#hud.visit`). Une carte visitable doit définir `entrance`.
 

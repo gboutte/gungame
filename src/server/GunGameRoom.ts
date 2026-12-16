@@ -142,7 +142,7 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     if (!isPublic) this.setPrivate(true);
     const asked = options?.settings as Partial<GameSettings> | undefined;
     // faaah is on by default where the flag is (a client that sent no choice gets it)
-    if (visit) this.applySettings(sanitizeSettings({ ...VISIT_SETTINGS, map: VISIT_MAP_ID }));
+    if (visit) this.applySettings({ ...sanitizeSettings(VISIT_SETTINGS), map: VISIT_MAP_ID }); // its map is not one a match can ask for
     else this.applySettings(sanitizeSettings(FEATURES.faaah && asked?.faaah === undefined ? { ...asked, faaah: true } : asked));
     this.startClock();
     /** Weapons and the dev menu do not exist in the visit. */
