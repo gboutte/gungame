@@ -32,6 +32,7 @@ import type { ShadowGenerator } from "@babylonjs/core/Lights/Shadows/shadowGener
 import type { Observer } from "@babylonjs/core/Misc/observable";
 import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
 import { buildWeaponMesh, muzzlePos } from "./models";
+import { weldCharacter } from "./avatarMerge";
 import { WEAPONS } from "../shared/weapons";
 import { DEFAULT_MOVE } from "../shared/movement";
 import { PLAYER_COLORS, HEAD_TOP, CROUCH_DROP } from "../shared/constants";
@@ -78,6 +79,8 @@ function loadKits(scene: Scene): Promise<Kit>[] {
     .then((c) => {
       // matte look, consistent with the rest of the game
       for (const m of c.materials) if (isPbr(m)) { m.metallic = 0; m.roughness = 0.9; }
+      // one piece per colour in the kit: welded into two meshes (2 draw calls a player instead of up to 10)
+      if (!k.retarget) weldCharacter(c, k.main);
       // Scale to the hitbox height, feet on the ground. Measured once, at the origin in the bind pose.
       const root = c.meshes[0];
       root.computeWorldMatrix(true);
@@ -97,10 +100,44 @@ export function characterKits(scene: Scene): Promise<(Kit & { main: string })[]>
   return Promise.all(loadKits(scene)).then((ks) => ks.map((k, i) => ({ ...k, main: KINDS[i].main })));
 }
 
-/** Starts loading the character models (once per scene). Resolves with the soldier's container. */
-export function preloadCharacters(scene: Scene): Promise<AssetContainer> {
+/**
+ * Starts loading the character models (once per scene). Resolves with the soldier's container.
+ * `shadows`: the game's shadow generator; with it, the shaders of every model are compiled as soon as it is
+ * loaded (see `warm`), not when the first opponent comes into view.
+ */
+export function preloadCharacters(scene: Scene, shadows?: ShadowGenerator): Promise<AssetContainer> {
   getShared(scene);
-  return loadKits(scene)[0].then((k) => k.c);
+  const ks = loadKits(scene);
+  if (shadows) for (const k of ks) void k.then((kit) => warm(scene, kit, shadows)).catch(() => undefined);
+  return ks[0].then((k) => k.c);
+}
+
+/**
+ * Compiles what a character needs to be drawn (its skinned material, and the skinned depth shader of the
+ * shadows) on a copy that is never shown. The tinted copies of the materials made for each player share
+ * these programs: the first enemy on screen no longer costs a compilation in the middle of the match (a
+ * hitch, or a player invisible for a few frames).
+ * The copy stays in the scene, disabled: the engine frees a program with the last mesh that used it.
+ */
+async function warm(scene: Scene, k: Kit, shadows: ShadowGenerator) {
+  if (scene.isDisposed) return;
+  const inst = k.c.instantiateModelsToScene((n) => `warm_${n}`, false, { doNotInstantiate: true });
+  for (const g of inst.animationGroups) g.dispose();
+  const meshes: AbstractMesh[] = [];
+  for (const n of inst.rootNodes) for (const m of n.getChildMeshes(false)) if (m.material && m.getTotalVertices() > 0) meshes.push(m);
+  for (const m of meshes) { m.isVisible = false; m.isPickable = false; shadows.addShadowCaster(m, false); }
+  try {
+    await Promise.all(meshes.map((m) => m.material!.forceCompilationAsync(m)));
+    // Not `shadows.forceCompilationAsync`: it walks every caster of the game and fails on those without
+    // sub-meshes. `isReady` starts the compilation of the depth shader for one sub-mesh; asked until it is.
+    const subs = meshes.flatMap((m) => m.subMeshes ?? []);
+    for (let i = 0; i < 600 && !scene.isDisposed && !subs.every((sm) => shadows.isReady(sm, false, false)); i++) {
+      await new Promise((r) => setTimeout(r, 16));
+    }
+  } catch { /* compiled at first use, as before */ }
+  if (scene.isDisposed) return;
+  for (const m of meshes) shadows.removeShadowCaster(m, false);
+  for (const n of inst.rootNodes) n.setEnabled(false);
 }
 
 // Held gun: follows the right hand's position but points where the player aims (yaw + pitch),

@@ -113,6 +113,13 @@ HUD de `Game.update()`, largeur du canvas lue au `resize`, `/assets` servi en `i
 
 Vérifié en production : Cloudflare compresse en brotli (bundle principal ~484 Ko sur le réseau).
 
+Personnages (branche `perf-avatars`) : les modèles du kit arrivent découpés en un morceau par couleur
+(jusqu'à 10). `weldCharacter` (`avatarMerge.ts`) les soude au chargement en deux maillages skinnés : la
+partie teintée à la couleur du joueur, et le reste avec ses couleurs dans les sommets. Un personnage coûte
+2 draw calls (plus 2 dans la passe d'ombre) quel que soit le modèle. `preloadCharacters(scene, shadows)`
+compile aussi leurs shaders (matériau skinné et profondeur d'ombre) sur une copie cachée dès le chargement :
+elle reste dans la scène, désactivée, car le moteur libère un programme avec le dernier maillage qui l'utilise.
+
 Reste à décider avec Greg : passage des personnages en `StandardMaterial`.
 
 **Collisions** : `shared/boxGrid.ts` range les boîtes d'une carte dans une grille au sol ; `collidesAt`,
