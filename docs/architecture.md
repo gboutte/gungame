@@ -17,6 +17,13 @@ ensemble. Pour le détail, lire les fichiers cités.
 |---|---|---|
 | Déplacement | simule (`stepMove`) et envoie sa position à 30 Hz | vérifie vitesse, montée, murs ; sinon renvoie `correct` |
 | Tir | envoie origine, directions et l'instant vu | refait les rayons sur les positions passées (compensation de lag), applique les dégâts |
+
+**Temps de salle** : `state.t` (ms depuis la création de la salle) est posé juste avant chaque envoi d'état
+(`onBeforePatch`), au moment où le serveur range les positions dans son historique. Le client date les
+positions des autres avec ce temps, pas avec leur heure d'arrivée (`Game.onStateTime`, `roomNow`), les
+dessine `INTERP_DELAY_MS` en arrière, et envoie avec chaque tir le temps de salle qu'il affichait. Le serveur
+interpole entre les deux états qui l'encadrent (`snapshotAt`), avec la même règle que le client : il
+retrouve exactement ce que le tireur voyait, quel que soit le jitter.
 | Effets du tir | affiche tout de suite ses propres impacts, à titre cosmétique | diffuse `shot` aux autres |
 | Munitions, cadence | compte pour l'affichage | recompte et refuse ce qui dépasse |
 | Vie, kills, arme, fin de partie | lit l'état | seul à écrire |
