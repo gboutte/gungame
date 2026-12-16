@@ -643,6 +643,8 @@ export class Avatar {
     }
   }
 
+  /** Time left before the next footstep sound (kept by Game). */
+  stepT = 0;
   /** Horizontal speed (m/s), smoothed, from the interpolated positions. */
   get speed(): number { return this.spd; }
   /** Running clearly faster than the walk speed (sprint is not synced: derived from the speed). */

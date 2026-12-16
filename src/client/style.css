@@ -301,6 +301,30 @@ input[type="text"], input:not([type]), .field input, .invite-row input {
 #ladder .step.last { color: var(--accent2); }
 #ladder .step.lead { margin-left: 14px; } /* "Une seule arme": clear of the scaled current step */
 
+/* compass (compass.ts): 180 degrees on 360 px, so 2 px per degree; marks and band are placed from its centre */
+#compass { position: absolute; left: 50%; top: 54px; width: 360px; height: 24px; margin-left: -180px; }
+#compass .strip {
+  position: absolute; inset: 0; overflow: hidden; border-radius: 7px; background: rgba(0, 0, 0, 0.32);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 14%, #000 86%, transparent);
+}
+#compass .tape {
+  position: absolute; left: 50%; top: 0; width: 1440px; height: 100%; will-change: transform;
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 30px) 0 100% / 100% 5px no-repeat;
+}
+#compass .tape span { position: absolute; top: 2px; width: 30px; margin-left: -15px; text-align: center; font-size: 13px; line-height: 16px; }
+#compass .tape span.minor { font-size: 10px; color: var(--muted); }
+#compass::after { content: ""; position: absolute; left: 50%; top: -3px; width: 2px; height: 30px; margin-left: -1px; background: rgba(255, 255, 255, 0.75); }
+#compass .mark { position: absolute; left: 50%; top: -2px; width: 8px; height: 28px; margin-left: -4px; border-radius: 3px; background: var(--c); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.65); }
+#compass .mark::after { content: attr(data-level); position: absolute; left: -10px; width: 28px; top: 30px; text-align: center; font: 14px/14px system-ui, sans-serif; color: #fff; }
+#compass .hint {
+  position: absolute; left: 50%; top: 0; width: 70px; height: 24px; margin-left: -35px; text-align: center; font-size: 12px; line-height: 70px;
+  color: var(--accent); background: radial-gradient(closest-side, rgba(255, 181, 71, 0.6), transparent);
+}
+#compass .hint.hidden { display: none; }
+#hud.visit #compass { display: none; }
+@media (max-width: 720px) { #compass { transform: scale(0.75); transform-origin: 50% 0; } }
+
 #hpBox { position: absolute; left: 24px; bottom: 24px; display: flex; align-items: center; gap: 10px; }
 .hp-label { font-size: 14px; color: var(--muted); }
 .hp-bar { width: 200px; height: 12px; background: rgba(0, 0, 0, 0.45); border-radius: 6px; overflow: hidden; }

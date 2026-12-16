@@ -38,6 +38,7 @@ import { prewarmWeapons } from "./models";
 import { Fx } from "./fx";
 import { Podium } from "./podium";
 import { ViewModel } from "./viewmodel";
+import { Compass, QUIET_MS } from "./compass";
 import { Hud, type ScoreRow } from "./hud";
 import type { Sfx } from "./audio";
 import { DebugOverlay } from "./debug";
@@ -98,6 +99,12 @@ const BASE_AIM_FOV = 75 * Math.PI / 180;
 
 const NO_ROWS: ScoreRow[] = [];
 
+// Other players' footsteps: heard up to STEP_RANGE m, half as loud and muffled behind a wall.
+const STEP_RANGE = 18;
+const STEP_GAIN = 0.35;
+const STEP_WALL_LOWPASS = 500;
+const HINT_EVERY_MS = 250; // how often the nearest enemy is looked for
+
 export class Game {
   private engine: Engine;
   private scene: Scene;
@@ -119,6 +126,8 @@ export class Game {
   private podium: Podium; // end-of-match celebration, built once and hidden until a match ends
   private vm: ViewModel;
   private hud = new Hud();
+  private compass = new Compass();
+  private lastFightAt = 0; // we shot, hit someone, got hit or spawned (performance.now)
   private avatars = new Map<string, Avatar>();
   private ladderCache: number[] = [];
   private devKey = -1;
@@ -610,7 +619,42 @@ export class Game {
     a.setLeader(this.state.leaderId === id);
     a.setHealth(p.hp / this.cfg.maxHp);
     a.update(this.fr.dt, smp, p.moving, p.alive, p.protected, p.crouch);
+    if (p.alive && !p.crouch && a.speed > 2 && this.fr.alive) this.remoteStep(a, smp);
   };
+
+  /** Footsteps of someone running nearby; silent when they crouch, slide or are in the air. */
+  private remoteStep(a: Avatar, s: Sample) {
+    a.stepT -= this.fr.dt * Math.max(0.6, a.speed / this.moveParams.walkSpeed);
+    if (a.stepT > 0) return;
+    a.stepT = 0.36;
+    const c = this.camera.position;
+    const dx = s.x - c.x, dy = s.y + 0.3 - c.y, dz = s.z - c.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist >= STEP_RANGE || dist < 0.01) return;
+    if (!raycastMap(s.x, s.y + 0.2, s.z, 0, -1, 0, 0.5)) return; // in the air
+    const wall = raycastMap(c.x, c.y, c.z, dx / dist, dy / dist, dz / dist, dist);
+    const near = 1 - dist / STEP_RANGE;
+    const pan = Math.sin(Math.atan2(dx, dz) - this.yaw) * 0.8 * Math.min(1, Math.hypot(dx, dz) / 2);
+    this.sfx.remoteStep(STEP_GAIN * near * (wall ? 0.5 : 1), pan, wall ? STEP_WALL_LOWPASS : 0);
+  }
+
+  private nearest = { at: 0, d: 0, found: false, x: 0, z: 0 };
+  private nearestPick = (p: PlayerView, id: string) => {
+    if (id === this.room.sessionId || !p.alive || p.spectator || p.away) return;
+    const n = this.nearest;
+    const d = Math.hypot(p.x - this.body.x, p.y - this.body.y, p.z - this.body.z);
+    if (!n.found || d < n.d) { n.found = true; n.d = d; n.x = p.x; n.z = p.z; }
+  };
+
+  private updateCompass(now: number, on: boolean) {
+    const quiet = on && now - this.lastFightAt > QUIET_MS;
+    const n = this.nearest;
+    if (quiet && now - n.at >= HINT_EVERY_MS) {
+      n.at = now; n.found = false;
+      this.state.players.forEach(this.nearestPick);
+    }
+    this.compass.update(on, now, this.body.x, this.body.y + this.eyeHeight(), this.body.z, this.yaw, quiet && n.found, n.x, n.z);
+  }
 
   private beginFrame(now: number): KcFrame | null {
     if (this.kcHead >= 0 && now - this.kcFrames[this.kcHead].t < 30) return null;
@@ -889,6 +933,7 @@ export class Game {
       this.timeOffset = this.pingTimer === -1 ? offset : this.timeOffset * 0.8 + offset * 0.2;
     });
     room.onMessage("hit", (m: HitConfirmMsg) => {
+      this.lastFightAt = performance.now();
       this.hud.hitmarker(m.kill);
       this.sfx.hit(m.head, m.kill);
       if (m.backstab && m.kill) {
@@ -898,6 +943,7 @@ export class Game {
     });
     room.onMessage("damaged", (m: DamagedMsg) => {
       const ang = Math.atan2(m.fromX - this.body.x, m.fromZ - this.body.z) - this.yaw;
+      this.lastFightAt = performance.now();
       this.hud.damage(ang, m.dmg);
       this.sfx.hurt();
       this.recoilAccum += 0.02;
@@ -987,6 +1033,8 @@ export class Game {
     if (life < this.life) return;
     if (life > this.life) { this.hud.spawnIn(); this.fx.spawnIn(x, y, z); } // DA: spawn-in effect
     this.life = life;
+    this.lastFightAt = performance.now();
+    this.compass.clear();
     resetMoveState(this.body, x, y, z);
     this.pcTrail.clear();
     this.eyeDrop = 0;
@@ -1059,6 +1107,7 @@ export class Game {
     }
 
     if (!w.melee) {
+      this.lastFightAt = performance.now();
       this.fx.muzzleFlash(muzzle, 0.12, 1, fwd);
       if (!w.id.includes("revolver") && w.id !== "shotgun") this.fx.casing(muzzle.subtract(fwd.scale(0.3)).addInPlace(right.scale(0.03)).addInPlaceFromFloats(0, -0.02, 0), right);
     }
@@ -1269,6 +1318,7 @@ export class Game {
   private remoteShot(m: ShotFxMsg) {
     const w = WEAPONS[m.w];
     if (!w) return;
+    if (!w.melee) this.compass.shot(m.id, this.state.players.get(m.id)?.color ?? 0, m.o[0], m.o[1], m.o[2], performance.now());
     const a = this.avatars.get(m.id);
     let from = new Vector3(m.o[0], m.o[1], m.o[2]);
     if (a && a.root.isEnabled()) {
@@ -1497,6 +1547,7 @@ export class Game {
       this.hud.setCookGauge(null);
       this.hud.setGrenade(grenadesEnabled(this.cfg) ? Math.ceil(this.grenadeReadyIn(now, me.nadeAt) / 1000) : -1);
     }
+    this.updateCompass(now, alive && playing && !visit && cfg.compass);
     this.hud.setScope(scoped);
     this.hud.setAds(this.vm.aim > 0.5);
     this.hud.setProtected(alive && me.protected);

@@ -32,6 +32,7 @@ const FIELDS: (Field | string)[] = [
   { key: "respawnSec", label: "Réapparition", kind: "select", options: [[0, "Instantanée"], [3, "3 s"], [5, "5 s"]] },
   { key: "spawnProtectionSec", label: "Protection d'apparition", kind: "select", options: [[0, "Aucune"], [1.5, "1,5 s"], [3, "3 s"]] },
   { key: "maxPlayers", label: "Joueurs max", kind: "select", options: Array.from({ length: MAX_PLAYERS - 1 }, (_, i) => [i + 2, String(i + 2)] as [number, string]) },
+  { key: "compass", label: "Boussole", hint: "Montre d'où viennent les tirs, et vers où est l'ennemi le plus proche après 12 s sans combat", kind: "bool" },
   "Modificateurs",
   { key: "headshotOnly", label: "Headshots uniquement", kind: "bool" },
   { key: "instagib", label: "One-shot", hint: "Toute touche tue", kind: "bool" },

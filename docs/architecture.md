@@ -108,6 +108,11 @@ dans `lab.html?scene`). Tests : `scripts/test-weather.ts`, `scripts/test-weather
 **Élément de HUD** : nœud dans `index.html`, style dans `style.css`, méthode dans `Hud` qui passe par
 `changed()` pour n'écrire dans le DOM que si la valeur a changé. Tout texte venant d'un joueur passe par `esc()`.
 
+**Trouver les autres** : tout est côté client, sans message réseau. `client/compass.ts` (boussole, réglage de
+partie `compass`) reçoit les tirs adverses par `remoteShot` et l'ennemi le plus proche après `QUIET_MS` sans
+combat (`Game.lastFightAt`). Les pas adverses (`Game.remoteStep`) sont actifs dans toutes les parties. Une
+nouvelle façon d'attaquer remet `lastFightAt` à jour.
+
 ## Invariants qui cassent en silence
 
 - **La carte** (`shared/map.ts`) sert à la fois au rendu, aux collisions et aux rayons du serveur. Changer

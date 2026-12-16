@@ -42,6 +42,8 @@ export interface GameSettings {
   lowGravity: boolean;
   fast: boolean;
   leaderHunt: boolean;
+  /** Compass on the HUD: where gunshots come from, and the nearest enemy after a quiet while (client/compass.ts). */
+  compass: boolean;
   faaah: boolean;
   /** "only" ladder: weapon id (see WEAPONS) played by everyone, or ONLY_RANDOM. */
   onlyWeapon: string;
@@ -67,6 +69,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   lowGravity: false,
   fast: false,
   leaderHunt: false,
+  compass: true,
   faaah: false, // behind the FEATURE_FAAAH flag; where the flag is on, new rooms and new browsers get it on
   onlyWeapon: "sniper",
   killTarget: 20,
@@ -112,6 +115,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     lowGravity: bool("lowGravity"),
     fast: bool("fast"),
     leaderHunt: bool("leaderHunt"),
+    compass: bool("compass"),
     faaah: bool("faaah"),
     onlyWeapon: pick(r.onlyWeapon, [...WEAPONS.map((w) => w.id), ONLY_RANDOM], d.onlyWeapon),
     killTarget: pick(r.killTarget, KILL_TARGETS, d.killTarget),
@@ -173,6 +177,7 @@ export function settingsSummary(s: GameSettings, drawn?: number, withMap = true,
   if (s.headshotOnly) parts.push("Headshots uniquement");
   if (s.lowGravity) parts.push("Gravité lunaire");
   if (s.fast) parts.push("Vitesse x1.5");
+  if (!s.compass) parts.push("Sans boussole");
   if (s.faaah) parts.push("Mode faaah");
   return parts.join(" · ");
 }

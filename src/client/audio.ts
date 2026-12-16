@@ -379,6 +379,13 @@ export class Sfx {
     this.noiseBurst(dest, this.ctx!.currentTime, 0.05, 400 + Math.random() * 200);
   }
 
+  /** Someone else's footstep. `lowpass` muffles it (behind a wall), 0 = clear. */
+  remoteStep(gain: number, pan: number, lowpass = 0) {
+    const dest = this.out(gain, pan, lowpass);
+    if (!dest) return;
+    this.noiseBurst(dest, this.ctx!.currentTime, 0.07, 520 + Math.random() * 160);
+  }
+
   win() {
     const dest = this.out(0.4, 0);
     if (!dest) return;
