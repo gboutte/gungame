@@ -66,8 +66,8 @@ Avant chaque commit qui touche au rendu, à la boucle de jeu ou au réseau : ouv
   (avec / sans) et lier son activation au niveau de qualité (voir Réglages). Piste moins chère à évaluer :
   contraste et courbes appliqués dans les matériaux (`scene.imageProcessingConfiguration`, sans passe
   supplémentaire) et vignette en CSS. Limite connue : le ciel (`clearColor`) n'est pas traité.
-- **Ombres** : carte 2048 en PCF, re-rendue à chaque frame avec toute l'arène statique dedans. Prévoir
-  trois niveaux (sans, 1024, 2048) pilotés par le réglage de qualité.
+- **Ombres** : carte en PCF avec toute l'arène statique dedans, pilotée par le réglage de qualité
+  (`QUALITY` dans `game.ts`) : 2048 à chaque frame en Élevé, 1024 une frame sur deux en Moyen, aucune en Bas.
 - **Modèles d'armes** (`models.ts`) : `buildWeaponMesh` reconstruit la géométrie depuis le JSON à chaque
   changement d'arme, pour la vue subjective et pour chaque avatar. Dans un gun game cela tombe sur chaque
   kill, donc au pire moment. Construire les 10 géométries une fois, puis cloner ou instancier.
@@ -85,9 +85,12 @@ Avant chaque commit qui touche au rendu, à la boucle de jeu ou au réseau : ouv
 
 ## Agent réglages
 
-- **Ajouter un réglage « Qualité graphique »** (Bas / Moyen / Élevé), c'est le manque principal :
-  ombres (sans / 1024 / 2048), post-process, échelle de rendu (`setHardwareScalingLevel`), plafonds de
-  particules. Par défaut « Moyen ». Option « Afficher les FPS ».
+- **Réglage « Qualité graphique »** (Auto / Bas / Moyen / Élevé, `Settings.quality`, table `QUALITY` de
+  `game.ts`) : ombres (sans / 1024 une frame sur deux / 2048), post-process et antialiasing (aucun en Bas),
+  échelle de rendu (1 / 1,25 / 1,5 pixel écran par pixel CSS au plus). « Auto », le défaut, part d'Élevé et
+  descend d'un cran après deux fenêtres de 3 s sous 50 fps ; il ne remonte pas (le niveau atteint est gardé
+  pour la page). Tout nouvel effet coûteux se branche sur cette table. Restent à faire : plafonds de
+  particules, option « Afficher les FPS ».
 - Un réglage s'applique à chaud, sans recréer le moteur ni la scène, et sans recharger la page.
 - `localStorage` : écriture au changement seulement (curseurs : à la fin du geste), jamais de lecture dans
   la boucle de jeu.
@@ -110,5 +113,9 @@ HUD de `Game.update()`, largeur du canvas lue au `resize`, `/assets` servi en `i
 
 Vérifié en production : Cloudflare compresse en brotli (bundle principal ~484 Ko sur le réseau).
 
-Restent à décider avec Greg : réglage de qualité (ombres, post-process, échelle de rendu) et passage des
-personnages en `StandardMaterial`.
+Reste à décider avec Greg : passage des personnages en `StandardMaterial`.
+
+**Collisions** : `shared/boxGrid.ts` range les boîtes d'une carte dans une grille au sol ; `collidesAt`,
+`stepBody`, `raycastMap` et la grenade ne testent que les boîtes des cases voisines, dans l'ordre du tableau
+(le résultat est identique au bit près au parcours complet, client et serveur). Toute nouvelle requête sur
+les boîtes passe par cette grille, pas par une boucle sur `map.boxes`.

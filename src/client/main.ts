@@ -2,7 +2,7 @@ import { Client, type Room } from "@colyseus/sdk";
 import { ROOM_NAME, VISIT_ROOM, PLAYER_COLORS, OUTFIT_COUNT, RECONNECT_GRACE_S } from "../shared/constants";
 import { weaponAssetsReady } from "./models";
 import type { JoinOptions, LookMsg } from "../shared/protocol";
-import { Game, type Settings } from "./game";
+import { Game, QUALITIES, type Settings } from "./game";
 import { ACTIONS, DEFAULT_BINDS, sanitizeBinds, keyLabel, type Action } from "./binds";
 import { Sfx } from "./audio";
 import { renderSettingsForm, readSettingsForm, setFeatures } from "./settingsForm";
@@ -35,7 +35,7 @@ const inviteBox = $("inviteBox");
 const SETTINGS_KEY = "gungame.settings";
 const DEFAULT_PREFS: Settings = {
   sens: 1, volume: 0.6, music: 0.3, fov: 95, aimSens: 1,
-  crosshair: "auto", crosshairColor: "#ffffff", crosshairSize: 1, killcam: true, postfx: true, binds: { ...DEFAULT_BINDS },
+  crosshair: "auto", crosshairColor: "#ffffff", crosshairSize: 1, killcam: true, postfx: true, quality: "auto", binds: { ...DEFAULT_BINDS },
 };
 const settings: Settings = (() => {
   let raw: Record<string, unknown> = {};
@@ -45,6 +45,7 @@ const settings: Settings = (() => {
   if (!["auto", "cross", "crossdot", "dot", "circle"].includes(s.crosshair)) s.crosshair = "auto";
   if (!/^#[0-9a-f]{6}$/i.test(s.crosshairColor)) s.crosshairColor = "#ffffff";
   if (!(s.music >= 0 && s.music <= 1)) s.music = DEFAULT_PREFS.music;
+  if (!QUALITIES.includes(s.quality)) s.quality = DEFAULT_PREFS.quality;
   return s;
 })();
 sfx.volume = settings.volume;
@@ -115,6 +116,14 @@ $("musicSlider").addEventListener("input", refreshMusicButtons);
 refreshMusicButtons();
 bindSlider("fovSlider", "fovVal", "fov", (v) => `${v}°`);
 bindSlider("chSizeSlider", "chSizeVal", "crosshairSize", (v) => `x${v.toFixed(1)}`);
+
+// graphics quality
+const drawQuality = () => document.querySelectorAll<HTMLButtonElement>("[data-q]").forEach((b) => b.classList.toggle("on", b.dataset.q === settings.quality));
+document.querySelectorAll<HTMLButtonElement>("[data-q]").forEach((b) => b.addEventListener("click", () => {
+  settings.quality = b.dataset.q as Settings["quality"];
+  saveSettings(); drawQuality();
+}));
+drawQuality();
 
 // crosshair style & colour
 const CH_COLORS = ["#ffffff", "#52ff7a", "#ffe14d", "#ff4fd8", "#4fe3ff", "#ff5a5f"];
@@ -693,7 +702,10 @@ async function join(fn: () => Promise<Room>, btn?: HTMLElement, resume = false) 
   game = new Game(canvas, room, settings, sfx, (paused) => setPaused(paused));
   startMusic(); // joined by pressing Enter after a reload: the listeners above may not have run yet
   if (new URLSearchParams(location.search).has("debug") || import.meta.env.DEV) (window as any).__game = game;
-  setPaused(true, "Prêt ?");
+  // the world is built over the next frames: say so until it is there
+  setPaused(true, "Chargement de la carte…");
+  const g = game;
+  g.whenWorldReady(() => { if (game === g && $("pauseTitle").textContent === "Chargement de la carte…") $("pauseTitle").textContent = "Prêt ?"; });
 
   const r = room;
   saveSeat(r);

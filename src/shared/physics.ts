@@ -4,6 +4,7 @@ import {
   BODY_HALF_WIDTH, BODY_TOP, HEAD_HALF_WIDTH, HEAD_TOP,
 } from "./constants";
 import { MAP_BOXES, type MapBox } from "./map";
+import { gridOf, boxesInRect, cellOf } from "./boxGrid";
 
 export interface Body {
   x: number; y: number; z: number;
@@ -25,7 +26,17 @@ function overlaps(b: MapBox, x: number, y: number, z: number, h = PLAYER_HEIGHT)
 export function collidesAt(
   x: number, y: number, z: number, boxes: readonly MapBox[] = MAP_BOXES, h = PLAYER_HEIGHT,
 ): boolean {
-  for (const b of boxes) if (overlaps(b, x, y, z, h)) return true;
+  // any box will do: straight through the cells under the body, no order, no shared list (this is called from
+  // inside the loops below)
+  const g = gridOf(boxes);
+  const ax = cellOf(x - PLAYER_RADIUS, g.x0, g.inv, g.nx), bx = cellOf(x + PLAYER_RADIUS, g.x0, g.inv, g.nx);
+  const az = cellOf(z - PLAYER_RADIUS, g.z0, g.inv, g.nz), bz = cellOf(z + PLAYER_RADIUS, g.z0, g.inv, g.nz);
+  for (let iz = az; iz <= bz; iz++) {
+    for (let ix = ax; ix <= bx; ix++) {
+      const c = g.cells[ix + iz * g.nx];
+      for (let k = 0; k < c.length; k++) if (overlaps(boxes[c[k]], x, y, z, h)) return true;
+    }
+  }
   return false;
 }
 
@@ -39,7 +50,11 @@ export function stepBody(body: Body, dt: number, boxes: readonly MapBox[], gravi
   const wasOnGround = body.onGround;
   body.onGround = false;
   body.y += body.vy * dt;
-  for (const b of boxes) {
+  // only the boxes over the cells under the body, in the order of the array (the body does not leave them here)
+  const g = gridOf(boxes);
+  const n = boxesInRect(g, body.x - PLAYER_RADIUS, body.z - PLAYER_RADIUS, body.x + PLAYER_RADIUS, body.z + PLAYER_RADIUS);
+  for (let k = 0; k < n; k++) {
+    const b = boxes[g.list[k]];
     if (!overlaps(b, body.x, body.y, body.z, h)) continue;
     if (body.vy <= 0) {
       body.y = b.max[1];
@@ -59,21 +74,39 @@ export function stepBody(body: Body, dt: number, boxes: readonly MapBox[], gravi
 function moveAxis(body: Body, axis: 0 | 2, delta: number, canStep: boolean, boxes: readonly MapBox[], h: number) {
   if (delta === 0) return;
   if (axis === 0) body.x += delta; else body.z += delta;
-  for (const b of boxes) {
-    if (!overlaps(b, body.x, body.y, body.z, h)) continue;
-    const rise = b.max[1] - body.y;
-    if (canStep && rise > 0 && rise <= STEP_HEIGHT && !collidesAt(body.x, b.max[1] + EPS, body.z, boxes, h)) {
-      body.y = b.max[1] + EPS;
-      continue;
-    }
-    if (axis === 0) {
-      body.x = delta > 0 ? b.min[0] - PLAYER_RADIUS - EPS : b.max[0] + PLAYER_RADIUS + EPS;
-      body.vx = 0;
-    } else {
-      body.z = delta > 0 ? b.min[2] - PLAYER_RADIUS - EPS : b.max[2] + PLAYER_RADIUS + EPS;
-      body.vz = 0;
+  // The boxes around the body, in the order of the array. A wall pushes the body back, normally within the
+  // rectangle asked for; a body that started inside a box can be thrown further: the rest of the boxes are
+  // then gone through one by one, as without the grid, so that the result is the same in every case.
+  const g = gridOf(boxes);
+  const minX = body.x - PLAYER_RADIUS - (axis === 0 ? Math.abs(delta) : 0), maxX = body.x + PLAYER_RADIUS + (axis === 0 ? Math.abs(delta) : 0);
+  const minZ = body.z - PLAYER_RADIUS - (axis === 2 ? Math.abs(delta) : 0), maxZ = body.z + PLAYER_RADIUS + (axis === 2 ? Math.abs(delta) : 0);
+  const n = boxesInRect(g, minX, minZ, maxX, maxZ);
+  for (let k = 0; k < n; k++) {
+    const i = g.list[k];
+    if (!pushOut(body, boxes[i], axis, delta, canStep, boxes, h)) continue;
+    if (body.x - PLAYER_RADIUS < minX || body.x + PLAYER_RADIUS > maxX || body.z - PLAYER_RADIUS < minZ || body.z + PLAYER_RADIUS > maxZ) {
+      for (let j = i + 1; j < boxes.length; j++) pushOut(body, boxes[j], axis, delta, canStep, boxes, h);
+      return;
     }
   }
+}
+
+/** One box against the body after a move along an axis: steps onto it, or stops against it. True if the body was pushed back. */
+function pushOut(body: Body, b: MapBox, axis: 0 | 2, delta: number, canStep: boolean, boxes: readonly MapBox[], h: number): boolean {
+  if (!overlaps(b, body.x, body.y, body.z, h)) return false;
+  const rise = b.max[1] - body.y;
+  if (canStep && rise > 0 && rise <= STEP_HEIGHT && !collidesAt(body.x, b.max[1] + EPS, body.z, boxes, h)) {
+    body.y = b.max[1] + EPS;
+    return false;
+  }
+  if (axis === 0) {
+    body.x = delta > 0 ? b.min[0] - PLAYER_RADIUS - EPS : b.max[0] + PLAYER_RADIUS + EPS;
+    body.vx = 0;
+  } else {
+    body.z = delta > 0 ? b.min[2] - PLAYER_RADIUS - EPS : b.max[2] + PLAYER_RADIUS + EPS;
+    body.vz = 0;
+  }
+  return true;
 }
 
 /** Moves a body horizontally, stopping at walls (no step-up), without touching its velocity: a push from another player. */
@@ -136,12 +169,45 @@ export function raycastMap(
   boxes: readonly MapBox[] = MAP_BOXES,
 ): MapHit | null {
   let best = maxDist;
-  let hitBox: MapBox | null = null;
-  for (const b of boxes) {
-    const t = rayBox(ox, oy, oz, dx, dy, dz, b.min[0], b.min[1], b.min[2], b.max[0], b.max[1], b.max[2], best);
-    if (t >= 0 && t < best) { best = t; hitBox = b; }
+  let hit = -1;
+  const g = gridOf(boxes);
+  const fx = (ox - g.x0) * g.inv, fz = (oz - g.z0) * g.inv;
+  if (fx < 0 || fz < 0 || fx >= g.nx || fz >= g.nz) {
+    // from outside the grid (never in play): every box
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      const t = rayBox(ox, oy, oz, dx, dy, dz, b.min[0], b.min[1], b.min[2], b.max[0], b.max[1], b.max[2], best);
+      if (t >= 0 && t < best) { best = t; hit = i; }
+    }
+  } else {
+    // Cell after cell along the ray on the ground plane, nearest first: once the nearest hit is closer than
+    // the next cell, nothing further can beat it. At equal distance the first box of the array wins, as when
+    // they were all tested in order.
+    let ix = Math.floor(fx), iz = Math.floor(fz);
+    const sx = dx > 0 ? 1 : -1, sz = dz > 0 ? 1 : -1;
+    const cell = 1 / g.inv;
+    const tdx = Math.abs(dx) < 1e-12 ? Infinity : cell / Math.abs(dx), tdz = Math.abs(dz) < 1e-12 ? Infinity : cell / Math.abs(dz);
+    let tx = tdx === Infinity ? Infinity : ((dx > 0 ? ix + 1 - fx : fx - ix) * cell) / Math.abs(dx);
+    let tz = tdz === Infinity ? Infinity : ((dz > 0 ? iz + 1 - fz : fz - iz) * cell) / Math.abs(dz);
+    const mark = g.mark, tick = ++g.tick;
+    let enter = 0;
+    while (enter <= best) {
+      const c = g.cells[ix + iz * g.nx];
+      for (let k = 0; k < c.length; k++) {
+        const i = c[k];
+        if (mark[i] === tick) continue;
+        mark[i] = tick;
+        const b = boxes[i];
+        const t = rayBox(ox, oy, oz, dx, dy, dz, b.min[0], b.min[1], b.min[2], b.max[0], b.max[1], b.max[2], best);
+        if (t >= 0 && (t < best || (t === best && hit >= 0 && i < hit))) { best = t; hit = i; }
+      }
+      // a little late rather than early: a box on the border is listed in both cells
+      if (tx < tz) { enter = tx - 1e-6; tx += tdx; ix += sx; if (ix < 0 || ix >= g.nx) break; }
+      else { enter = tz - 1e-6; tz += tdz; iz += sz; if (iz < 0 || iz >= g.nz) break; }
+    }
   }
-  if (!hitBox) return null;
+  if (hit < 0) return null;
+  const hitBox = boxes[hit];
   // normal: the face closest to the hit point
   const px = ox + dx * best, py = oy + dy * best, pz = oz + dz * best;
   // same order as before (-x, +x, -y, +y, -z, +z), the first of the closest faces wins

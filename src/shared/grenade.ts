@@ -1,6 +1,7 @@
 // Frag grenade: deterministic trajectory shared by the server (authoritative explosion point)
 // and the clients (rendering, trajectory preview).
 import { MAP_BOXES, type MapBox } from "./map";
+import { gridOf, cellOf } from "./boxGrid";
 
 export const GRENADE_RADIUS = 0.12; // collision radius of the grenade itself
 /** Kill feed "weapon" id for grenade kills (outside the WEAPONS indices). */
@@ -18,9 +19,19 @@ export interface GrenadePath {
 
 function inside(x: number, y: number, z: number, boxes: readonly MapBox[]): boolean {
   const r = GRENADE_RADIUS;
-  for (const b of boxes) {
-    if (x + r > b.min[0] && x - r < b.max[0] && y + r > b.min[1] && y - r < b.max[1] &&
-        z + r > b.min[2] && z - r < b.max[2]) return true;
+  // only the boxes of the cells under the grenade: this runs three times a step, 120 steps a second of flight
+  const g = gridOf(boxes);
+  const ax = cellOf(x - r, g.x0, g.inv, g.nx), bx = cellOf(x + r, g.x0, g.inv, g.nx);
+  const az = cellOf(z - r, g.z0, g.inv, g.nz), bz = cellOf(z + r, g.z0, g.inv, g.nz);
+  for (let iz = az; iz <= bz; iz++) {
+    for (let ix = ax; ix <= bx; ix++) {
+      const c = g.cells[ix + iz * g.nx];
+      for (let k = 0; k < c.length; k++) {
+        const b = boxes[c[k]];
+        if (x + r > b.min[0] && x - r < b.max[0] && y + r > b.min[1] && y - r < b.max[1] &&
+            z + r > b.min[2] && z - r < b.max[2]) return true;
+      }
+    }
   }
   return false;
 }
