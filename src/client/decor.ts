@@ -123,6 +123,19 @@ function dressing(scene: Scene, map: MapDef, parts: Mesh[], add: Add) {
         disc(d.x + Math.cos(r) * s * 1.1, y + 0.001, d.z - Math.sin(r) * s * 1.1, s * 0.45, "#2a2622", 7, 1.3, r + 1);
         break;
       }
+      case "pad": {
+        // trampoline: legs, a padded blue edge cut by white bands, a black mat with a light target in the middle
+        cyl(d.x, d.y - 0.1, d.z, d.r * 2, d.r * 2, 0.09, "#2f6db5", 20);
+        disc(d.x, d.y - 0.004, d.z, d.r * 0.8, "#1d1f23", 20);
+        disc(d.x, d.y, d.z, d.r * 0.34, "#f1c232", 20);
+        disc(d.x, d.y + 0.004, d.z, d.r * 0.22, "#1d1f23", 20);
+        for (let i = 0; i < 6; i++) {
+          const a = (i * Math.PI) / 3, c = Math.cos(a), s = Math.sin(a);
+          add(d.x + c * d.r * 0.9, d.y - 0.003, d.z - s * d.r * 0.9, d.r * 0.19, 0.012, 0.2, "#f4f2ea", a);
+          add(d.x + c * d.r * 0.9, (d.y - 0.1) / 2, d.z - s * d.r * 0.9, 0.07, d.y - 0.1, 0.07, "#8d9499", a);
+        }
+        break;
+      }
       case "manhole": {
         const y = (d.y ?? 0) + 0.006;
         disc(d.x, y, d.z, 0.46, "#46464a", 16);

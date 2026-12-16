@@ -51,6 +51,12 @@ référencé par index dans l'état : ajouter à la fin.
 (`GameSettings`, `DEFAULT_SETTINGS`, `sanitizeSettings`, `settingsSummary`) puis `client/settingsForm.ts`.
 Le serveur le lit dans `this.cfg`, le client dans `this.cfg` de `Game`.
 
+**Trampoline sur une carte** : `MapDef.pads` (position, hauteur atteinte), une boîte de collision et un décor
+`pad` de mêmes dimensions. `stepMove` propulse le joueur ; le serveur autorise la montée seulement autour d'un
+trampoline (`padUntil` dans `handleInput`). Vérification : `scripts/test-trampolines.ts`.
+
+**Trou dans un mur** : `MapBuilder.carve(min, max)`, appelé après tout le reste de la carte.
+
 **Nouveau paramètre de déplacement réglable en direct** : `shared/movement.ts` (`MoveParams`,
 `DEFAULT_MOVE`, `MOVE_LIMITS`) et `MoveSettings` dans `state.ts`. Le menu F2 se construit à partir de
 `MOVE_LIMITS`.

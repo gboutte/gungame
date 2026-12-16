@@ -373,6 +373,15 @@ export class Sfx {
     this.noiseBurst(dest, this.ctx!.currentTime, 0.08, 300);
   }
 
+  /** Thrown up by a trampoline: a springy rising note over a thump. */
+  trampoline() {
+    const dest = this.out(0.35, 0);
+    if (!dest) return;
+    const t = this.ctx!.currentTime;
+    this.noiseBurst(dest, t, 0.09, 260);
+    this.tone(dest, t, 0.28, 130, 420, "triangle", 0.8);
+  }
+
   step() {
     const dest = this.out(0.07, 0);
     if (!dest) return;

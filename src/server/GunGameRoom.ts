@@ -19,6 +19,7 @@ import { GRENADE_SELF_MULT, GRENADE_WEAPON, grenadeDamage, simulateGrenade } fro
 import { FEATURES } from "./features";
 import {
   DEFAULT_MOVE, MOVE_KEYS, MOVE_LIMITS, applyModifiers, clampMoveParam, jumpVelocity, maxHorizSpeed, type MoveParams,
+  onPad, padVelocity,
 } from "../shared/movement";
 import {
   movesIntoPlayer, playerCollisionOn, SERVER_GHOST_MS, SERVER_STILL_MS, type Solid,
@@ -52,6 +53,8 @@ interface Runtime {
   cookAt?: number; // grenade pinned at (server ms), 0 = not cooking
   movedAt?: number; // player collision: last time the position changed
   ghostUntil?: number; // player collision: not enforced before this (spawn, end of the spawn protection)
+  padUntil?: number; // trampoline: allowed to rise at `padV` until then (server ms)
+  padV?: number;
   lookAt?: number; // last outfit / colour change (server ms)
   pendingLook?: LookMsg; // chosen while alive: applied at the next spawn
   fresh?: boolean; // has neither moved nor attacked since the last spawn (a look change still applies at once)
@@ -536,7 +539,14 @@ export class GunGameRoom extends Room<{ state: GameState; metadata: RoomMetadata
     const mp = this.moveParams();
     const grace = now < this.moveGrace.until;
     const maxSpeed = Math.max(maxHorizSpeed(mp), grace ? this.moveGrace.speed : 0);
-    const jumpV = Math.max(jumpVelocity(mp), grace ? this.moveGrace.jumpV : 0);
+    let jumpV = Math.max(jumpVelocity(mp), grace ? this.moveGrace.jumpV : 0);
+    // trampoline: known by the accepted position or by the new one (the mat may be touched between two messages)
+    if (this.map.pads) for (const pad of this.map.pads) {
+      if (!onPad(pad, p.x, p.y, p.z, 0.8) && !onPad(pad, m.x, m.y, m.z, 0.8)) continue;
+      r.padV = padVelocity(pad, mp.gravity);
+      r.padUntil = now + (r.padV / mp.gravity) * 1000 + 300;
+    }
+    if (now < (r.padUntil ?? 0)) jumpV = Math.max(jumpV, r.padV ?? 0);
     const horiz = Math.hypot(m.x - p.x, m.z - p.z);
     if (horiz > 0.05) r.fresh = false;
     const up = m.y - p.y;

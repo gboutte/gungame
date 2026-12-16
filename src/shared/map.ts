@@ -5,9 +5,9 @@ import { ARENA } from "./maps/arena";
 import { DOCKS } from "./maps/docks";
 import { DESERT } from "./maps/desert";
 import { NANTES, NANTES_VISIT } from "./maps/nantes";
-import type { MapBox, MapDef, SpawnPoint } from "./maps/builder";
+import type { MapBox, MapDef, PadDef, SpawnPoint } from "./maps/builder";
 
-export type { BoxKind, MapBox, MapDef, SpawnPoint, LampDef, SceneryKind, DecorDef, PropName } from "./maps/builder";
+export type { BoxKind, MapBox, MapDef, PadDef, SpawnPoint, LampDef, SceneryKind, DecorDef, PropName } from "./maps/builder";
 
 /** In the order shown to players. Ids are stored in saved settings: never rename one. */
 export const MAP_LIST: readonly MapDef[] = [ARENA, DOCKS, DESERT, NANTES];
@@ -39,7 +39,10 @@ export let MAP_BOXES: readonly MapBox[] = ARENA.boxes;
 export let SPAWN_POINTS: readonly SpawnPoint[] = ARENA.spawns;
 export let CLOSE_SPAWN_POINTS: readonly SpawnPoint[] = ARENA.closeSpawns;
 
+export let MAP_PADS: readonly PadDef[] = ARENA.pads ?? [];
+
 export function setActiveMap(map: MapDef) {
+  MAP_PADS = map.pads ?? [];
   MAP_BOXES = map.boxes;
   SPAWN_POINTS = map.spawns;
   CLOSE_SPAWN_POINTS = map.closeSpawns;

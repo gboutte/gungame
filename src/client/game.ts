@@ -1385,7 +1385,8 @@ export class Game {
         state.players.forEach(this.eachSolid);
         collidePlayers(this.body, px, pz, this.pcSolids, this.pcCount, this.moveParams, dt);
       }
-      if (ev.landed > 6) this.sfx.jumpLand();
+      if (ev.launched) this.sfx.trampoline();
+      else if (ev.landed > 6) this.sfx.jumpLand();
 
       const speed = Math.hypot(this.body.vx, this.body.vz);
       if (this.body.onGround && speed > 2 && this.body.slideT <= 0 && !this.body.crouching) {

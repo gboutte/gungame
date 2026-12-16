@@ -54,7 +54,12 @@ export type DecorDef =
   | { t: "sign"; img: string; x: number; y: number; z: number; w: number; h: number; r?: number; /** 0..1: lit by itself (indoors) */ glow?: number }
   | { t: "cable"; a: [number, number, number]; b: [number, number, number]; sag?: number; lanterns?: boolean }
   | { t: "flood" | "ac" | "rug"; x: number; y: number; z: number; nx: number; nz: number; color?: string; w?: number; h?: number }
+  /** A trampoline (see `PadDef`): centre, radius, height of the mat. */
+  | { t: "pad"; x: number; z: number; r: number; y: number }
   | { t: "antenna" | "vent" | "jar" | "palmTop" | "goods"; x: number; y: number; z: number; s?: number; color?: string };
+
+/** A trampoline: whoever stands on it is thrown up. `half`: half its side, `top`: its height, `apex`: how high the feet go. */
+export interface PadDef { x: number; z: number; half: number; top: number; apex: number }
 
 /** Look of the world outside the walls. */
 export type SceneryKind = "hills" | "harbor" | "desert" | "bizpark";
@@ -84,6 +89,8 @@ export interface MapDef {
   land: string;
   lamps: readonly LampDef[];
   decor: readonly DecorDef[];
+  /** Trampolines: simulated by `stepMove`, allowed for by the server. */
+  pads?: readonly PadDef[];
   /** End-of-match podium: floor point under its centre and the way it faces. Found with
    * scripts/find-podium-spots.ts (podium and its camera path clear of walls). */
   podium: { x: number; y: number; z: number; yaw: number };
@@ -140,6 +147,40 @@ export class MapBuilder {
   /** Visual-only box (no collision), same arguments as `box`: for trims no thicker than a few cm, or out of reach. */
   vbox(cx: number, cz: number, sx: number, sz: number, h: number, color: string, y0 = 0, tex?: SurfaceTex): this {
     this.decor.push({ t: "box", x: cx, y: y0 + h / 2, z: cz, w: sx, h, d: sz, color, ...(tex && { tex }) });
+    return this;
+  }
+
+  /**
+   * Cuts the volume `lo`..`hi` out of everything drawn or solid there (unrotated boxes only, never the ground): a hole
+   * in a wall with its linings, frames and trims. What is left of each box is split into smaller boxes.
+   */
+  carve(lo: readonly [number, number, number], hi: readonly [number, number, number]): this {
+    const E = 1e-4;
+    /** The pieces of a box outside the volume, or null if they do not meet. */
+    const cut = (a: number[], b: number[]): [number[], number[]][] | null => {
+      for (let i = 0; i < 3; i++) if (b[i] <= lo[i] + E || a[i] >= hi[i] - E) return null;
+      const out: [number[], number[]][] = [], p = [...a], q = [...b];
+      for (const i of [0, 2, 1]) {
+        if (p[i] < lo[i] - E) { const t = [...q]; t[i] = lo[i]; out.push([[...p], t]); p[i] = lo[i]; }
+        if (q[i] > hi[i] + E) { const t = [...p]; t[i] = hi[i]; out.push([t, [...q]]); q[i] = hi[i]; }
+      }
+      return out;
+    };
+    const boxes = this.boxes.splice(1);
+    for (const b of boxes) {
+      const parts = cut(b.min, b.max);
+      if (!parts) this.boxes.push(b);
+      else for (const [min, max] of parts) this.boxes.push({ ...b, min: min as MapBox["min"], max: max as MapBox["max"] });
+    }
+    const decor = this.decor.splice(0);
+    for (const d of decor) {
+      const parts = d.t === "box" && !d.r && !d.rz
+        ? cut([d.x - d.w / 2, d.y - d.h / 2, d.z - d.d / 2], [d.x + d.w / 2, d.y + d.h / 2, d.z + d.d / 2]) : null;
+      if (!parts) this.decor.push(d);
+      else for (const [a, b] of parts) {
+        this.decor.push({ ...d, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, z: (a[2] + b[2]) / 2, w: b[0] - a[0], h: b[1] - a[1], d: b[2] - a[2] } as DecorDef);
+      }
+    }
     return this;
   }
 
