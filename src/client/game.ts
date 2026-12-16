@@ -313,7 +313,7 @@ export class Game {
     this.weaponMat = new StandardMaterial("weaponMat", scene);
     this.weaponMat.specularColor = new Color3(0.25, 0.25, 0.25);
 
-    preloadCharacters(scene);
+    preloadCharacters(scene, this.shadows);
     this.debug = new DebugOverlay(this.engine, scene, room);
     this.devMenu = new DevMenu(room, () => this.toggleDevMenu());
     this.fx = new Fx(scene);
