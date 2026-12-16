@@ -24,7 +24,7 @@ La carte Marché Commun (`nantes`) existe en deux versions, à ne jamais confond
   `docs/architecture.md`, « Visite »). Elle n'est pas proposée dans les parties.
 - **Version jeu** (`NANTES`, id `nantes`) : la même, plus ce qui améliore la jouabilité. C'est celle des
   parties. Aujourd'hui : la partie ouest du bâtiment est ouverte au rez-de-chaussée (garage, hall, réserve,
-  bureaux, avec leurs portes) et un second escalier monte à l'étage, dans un hall ouvert jusqu'au toit.
+  bureaux, avec leurs portes) et un second escalier, dans un hall ouvert jusqu'au toit, monte aux trois pièces de l'étage ouest (sans passage vers l'étage est pour l'instant).
 
 Les deux sortent du même fichier, `src/shared/maps/nantes.ts` (`build(GAME)`). Tout ce qui est propre à la
 version jeu est sous `if (GAME)` ; le reste est commun aux deux. Une modification demandée pour la seule
