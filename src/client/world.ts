@@ -16,6 +16,7 @@ import { DynamicTexture } from "@babylonjs/core/Materials/Textures/dynamicTextur
 import { Constants } from "@babylonjs/core/Engines/constants";
 import { Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { getMap, type BoxKind, type LampDef, type MapBox, type MapDef, type SceneryKind } from "../shared/map";
+import type { SurfaceTex } from "../shared/maps/builder";
 import { NANTES_SCALE } from "../shared/maps/nantes";
 import { AMBIANCES, type Ambiance } from "./ambiance";
 import type { Decor } from "./props";
@@ -36,8 +37,8 @@ export function paint(mesh: Mesh, hex: string, jitter = 0) {
 
 export interface World {
   arena: Mesh; scenery: Mesh;
-  /** Textured walls (woven wall covering), null on a map without any. Casts shadows like the arena. */
-  walls: Mesh | null;
+  /** Textured walls (one mesh per texture, floors left out): cast shadows like the arena. */
+  walls: Mesh[];
   /** Shows or hides the whole world (a world built ahead stays hidden until its match starts). */
   setEnabled(on: boolean): void;
   /**
@@ -94,16 +95,21 @@ function* worldSteps(
 ): Generator<void, World, void> {
   const parts: Mesh[] = [];
   const decor: Mesh[] = [];
-  const woven: Mesh[] = [];
+  const textured = new Map<SurfaceTex, Mesh[]>();
   const theme = map.scenery;
-  let hw = 0;
+  const addTextured = (m: Mesh, tex: SurfaceTex, color: string) => { // no jitter: neighbouring pieces of one wall must be the same colour
+    paint(m, color);
+    surfaceUVs(m, SURFACES[tex].repeat);
+    if (hidden) m.setEnabled(false);
+    const list = textured.get(tex);
+    if (list) list.push(m); else textured.set(tex, [m]);
+  };
   let hp = 0, hd = 0;
   /** Hidden build: the pieces made since the last call must not be drawn while they wait for the merge. */
   const hide = () => {
     if (!hidden) return;
     for (; hp < parts.length; hp++) parts[hp].setEnabled(false);
     for (; hd < decor.length; hd++) decor[hd].setEnabled(false);
-    for (; hw < woven.length; hw++) woven[hw].setEnabled(false);
   };
 
   // Floor as slabs with dark joints (visual only, the physics floor is one box).
@@ -138,11 +144,8 @@ function* worldSteps(
     const sx = b.max[0] - b.min[0], sy = b.max[1] - b.min[1], sz = b.max[2] - b.min[2];
     const m = CreateBox("b", { width: sx, height: sy, depth: sz }, scene);
     m.position.set((b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2, (b.min[2] + b.max[2]) / 2);
-    if (b.tex) { // no jitter: neighbouring pieces of one wall must be the same white
-      paint(m, b.color);
-      weaveUVs(m);
-      woven.push(m);
-      hide();
+    if (b.tex) {
+      addTextured(m, b.tex, b.color);
       continue;
     }
     paint(m, b.color, 0.06);
@@ -163,9 +166,7 @@ function* worldSteps(
     if (d.t !== "box" || !d.tex) continue;
     const m = CreateBox("w", { width: d.w, height: d.h, depth: d.d }, scene);
     m.position.set(d.x, d.y, d.z);
-    paint(m, d.color);
-    weaveUVs(m);
-    woven.push(m);
+    addTextured(m, d.tex, d.color);
   }
   hide();
   yield;
@@ -215,15 +216,17 @@ function* worldSteps(
   const arena = yield* merge(parts, "arena");
   arena.receiveShadows = true;
   const scenery = yield* merge(decor, "scenery");
-  let walls: Mesh | null = null, wallMat: StandardMaterial | null = null;
-  if (woven.length) {
-    wallMat = new StandardMaterial("wallMat", scene);
-    wallMat.specularColor = new Color3(0.04, 0.04, 0.04);
-    wallMat.diffuseTexture = weaveTexture(scene);
-    wallMat.freeze();
-    walls = yield* merge(woven, "walls");
-    walls.material = wallMat;
-    walls.receiveShadows = true;
+  const surfaces: Mesh[] = [], walls: Mesh[] = [];
+  for (const [tex, list] of textured) {
+    const sm = new StandardMaterial("surfaceMat", scene);
+    sm.specularColor = new Color3(0.04, 0.04, 0.04);
+    sm.diffuseTexture = surfaceTexture(scene, tex);
+    sm.freeze();
+    const m = yield* merge(list, "surface-" + tex);
+    m.material = sm;
+    m.receiveShadows = true;
+    surfaces.push(m);
+    if (SURFACES[tex].wall) walls.push(m);
   }
 
   // Pictures on walls (company signs): one small textured quad each.
@@ -290,24 +293,36 @@ function* worldSteps(
     free(signs);
     arena.dispose();
     scenery.dispose();
-    walls?.dispose();
-    wallMat?.dispose(false, true);
+    free(surfaces);
     mat.dispose(false, true);
   };
-  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky, ...signs]) m.setEnabled(on); walls?.setEnabled(on); };
+  const setEnabled = (on: boolean) => { shown = on; for (const m of [arena, scenery, ...sky, ...signs, ...surfaces]) m.setEnabled(on); };
   return { arena, scenery, walls, setEnabled, setAmbiance, dispose };
 }
 
-/** Metres covered by one repeat of the weave texture. */
-const WEAVE_REPEAT = 0.4;
+type Ctx = CanvasRenderingContext2D;
+/**
+ * Tiling textures: metres covered by one repeat, canvas size, whether it goes on walls (then it casts
+ * shadows) and how it is drawn. All in light greys, multiplied by the colour of each box, and faint on
+ * purpose: they must read as a grain, not as a pattern.
+ */
+const SURFACES: Record<SurfaceTex, { repeat: number; size: number; wall: boolean; draw: (c: Ctx, n: number, rand: () => number) => void }> = {
+  weave: { repeat: 0.4, size: 128, wall: true, draw: drawWeave },
+  plaster: { repeat: 1.5, size: 256, wall: true, draw: drawPlaster },
+  block: { repeat: 0.8, size: 256, wall: true, draw: drawBlocks },
+  concrete: { repeat: 4, size: 512, wall: false, draw: drawConcrete },
+  tiles: { repeat: 1.2, size: 256, wall: false, draw: drawTiles },
+  carpet: { repeat: 1, size: 256, wall: false, draw: drawCarpet },
+  parquet: { repeat: 1.6, size: 512, wall: false, draw: drawParquet },
+};
 
-/** UVs of an unrotated box taken from its world position, so the weave runs on across neighbouring pieces. */
-function weaveUVs(m: Mesh) {
+/** UVs of an unrotated box taken from its world position, so a texture runs on across neighbouring pieces. */
+function surfaceUVs(m: Mesh, repeat: number) {
   const p = m.getVerticesData(VertexBuffer.PositionKind)!, n = m.getVerticesData(VertexBuffer.NormalKind)!;
   const uv = new Float32Array(p.length / 3 * 2);
   const { x, y, z } = m.position;
   for (let i = 0; i < p.length / 3; i++) {
-    const wx = (p[i * 3] + x) / WEAVE_REPEAT, wy = (p[i * 3 + 1] + y) / WEAVE_REPEAT, wz = (p[i * 3 + 2] + z) / WEAVE_REPEAT;
+    const wx = (p[i * 3] + x) / repeat, wy = (p[i * 3 + 1] + y) / repeat, wz = (p[i * 3 + 2] + z) / repeat;
     const ax = Math.abs(n[i * 3]), ay = Math.abs(n[i * 3 + 1]);
     uv[i * 2] = ax > 0.5 ? wz : wx;
     uv[i * 2 + 1] = ay > 0.5 ? wz : wy;
@@ -315,27 +330,140 @@ function weaveUVs(m: Mesh) {
   m.setVerticesData(VertexBuffer.UVKind, uv);
 }
 
-/** Woven glass-fibre wall covering, painted white: a basket weave in light greys, multiplied by the wall colour. */
-function weaveTexture(scene: Scene): DynamicTexture {
-  const N = 128, C = 16, H = C / 2, tex = new DynamicTexture("weave", N, scene, true);
-  const ctx = tex.getContext() as CanvasRenderingContext2D;
-  ctx.fillStyle = "#ebebeb";
-  ctx.fillRect(0, 0, N, N);
-  for (let i = 0; i < N / C; i++) {
-    for (let j = 0; j < N / C; j++) {
-      const across = (i + j) % 2 === 0;
-      for (let s = 0; s < 2; s++) { // two strands per cell, lit on their middle
-        const g = across ? ctx.createLinearGradient(0, j * C + s * H, 0, j * C + s * H + H) : ctx.createLinearGradient(i * C + s * H, 0, i * C + s * H + H, 0);
-        g.addColorStop(0, "#eeeeee"); g.addColorStop(0.45, "#ffffff"); g.addColorStop(1, "#f1f1f1");
-        ctx.fillStyle = g;
-        if (across) ctx.fillRect(i * C + 1, j * C + s * H, C - 2, H); else ctx.fillRect(i * C + s * H, j * C + 1, H, C - 2);
-      }
-    }
-  }
+function surfaceTexture(scene: Scene, kind: SurfaceTex): DynamicTexture {
+  const { size, draw } = SURFACES[kind];
+  const tex = new DynamicTexture(kind, size, scene, true);
+  draw(tex.getContext() as Ctx, size, mulberry32(11));
   tex.update();
   tex.wrapU = tex.wrapV = Texture.WRAP_ADDRESSMODE; // a DynamicTexture clamps by default
   tex.anisotropicFilteringLevel = 4;
   return tex;
+}
+
+const grey = (v: number) => { const g = Math.round(v); return `rgb(${g},${g},${g})`; };
+/** Fine grain: `count` specks, darker or lighter, over what is already drawn. */
+function speckle(c: Ctx, n: number, rand: () => number, count: number, alpha: number, size = 1.5) {
+  for (let i = 0; i < count; i++) {
+    c.fillStyle = rand() < 0.6 ? `rgba(0,0,0,${alpha})` : `rgba(255,255,255,${alpha})`;
+    c.fillRect(rand() * n, rand() * n, size, size);
+  }
+}
+
+/** Woven glass-fibre wall covering: a basket weave, two strands per cell, lit on their middle. */
+function drawWeave(c: Ctx, n: number) {
+  const C = 16, H = C / 2;
+  c.fillStyle = "#ebebeb";
+  c.fillRect(0, 0, n, n);
+  for (let i = 0; i < n / C; i++) {
+    for (let j = 0; j < n / C; j++) {
+      const across = (i + j) % 2 === 0;
+      for (let s = 0; s < 2; s++) {
+        const g = across ? c.createLinearGradient(0, j * C + s * H, 0, j * C + s * H + H) : c.createLinearGradient(i * C + s * H, 0, i * C + s * H + H, 0);
+        g.addColorStop(0, "#eeeeee"); g.addColorStop(0.45, "#ffffff"); g.addColorStop(1, "#f1f1f1");
+        c.fillStyle = g;
+        if (across) c.fillRect(i * C + 1, j * C + s * H, C - 2, H); else c.fillRect(i * C + s * H, j * C + 1, H, C - 2);
+      }
+    }
+  }
+}
+
+/** Paint laid with a roller: an even, barely visible grain. */
+function drawPlaster(c: Ctx, n: number, rand: () => number) {
+  c.fillStyle = grey(250);
+  c.fillRect(0, 0, n, n);
+  speckle(c, n, rand, 9000, 0.03, 2);
+}
+
+/** Painted breeze blocks, 40 x 20 cm in running bond. */
+function drawBlocks(c: Ctx, n: number, rand: () => number) {
+  const W = n / 2, H = n / 4;
+  c.fillStyle = grey(205);
+  c.fillRect(0, 0, n, n);
+  for (let row = 0; row < 4; row++) {
+    for (let k = 0; k < 2; k++) {
+      const v = 238 + rand() * 12, x0 = k * W + (row % 2) * W / 2;
+      for (const x of [x0, x0 - n]) { // the block cut by the edge comes back on the other side
+        c.fillStyle = grey(v);
+        c.fillRect(x + 2, row * H + 2, W - 4, H - 4);
+        c.fillStyle = "rgba(255,255,255,0.5)"; // lit upper edge
+        c.fillRect(x + 2, row * H + 2, W - 4, 2);
+      }
+    }
+  }
+  speckle(c, n, rand, 1500, 0.045);
+}
+
+/** Worn concrete slab: soft stains, grain, a saw-cut joint every 4 m. */
+function drawConcrete(c: Ctx, n: number, rand: () => number) {
+  c.fillStyle = grey(236);
+  c.fillRect(0, 0, n, n);
+  for (let i = 0; i < 46; i++) {
+    const x = rand() * n, y = rand() * n, r = n * (0.05 + rand() * 0.16), dark = rand() < 0.6;
+    for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) { // stains run over the edges
+      const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+      g.addColorStop(0, dark ? "rgba(0,0,0,0.055)" : "rgba(255,255,255,0.16)");
+      g.addColorStop(1, dark ? "rgba(0,0,0,0)" : "rgba(255,255,255,0)");
+      c.fillStyle = g;
+      c.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+    }
+  }
+  speckle(c, n, rand, 7000, 0.05);
+  c.fillStyle = grey(176);
+  c.fillRect(0, 0, n, 2); c.fillRect(0, 0, 2, n);
+}
+
+/** Square tiles of 60 cm with a thin joint, each of a slightly different tone. */
+function drawTiles(c: Ctx, n: number, rand: () => number) {
+  const C = n / 2, tone = [249, 243, 241, 247];
+  c.fillStyle = grey(196);
+  c.fillRect(0, 0, n, n);
+  for (let i = 0; i < 4; i++) {
+    const x = (i % 2) * C, y = (i >> 1) * C;
+    const g = c.createLinearGradient(x, y, x + C, y + C);
+    g.addColorStop(0, grey(Math.min(255, tone[i] + 5))); g.addColorStop(1, grey(tone[i] - 4));
+    c.fillStyle = g;
+    c.fillRect(x + 1.5, y + 1.5, C - 3, C - 3);
+  }
+  speckle(c, n, rand, 900, 0.03);
+}
+
+/** Carpet tiles of 50 cm laid quarter-turned: fine ribs, across then along. */
+function drawCarpet(c: Ctx, n: number, rand: () => number) {
+  const C = n / 2, RIB = 8;
+  for (let i = 0; i < 2; i++) {
+    for (let j = 0; j < 2; j++) {
+      const across = (i + j) % 2 === 0;
+      for (let k = 0; k < C; k += RIB) {
+        c.fillStyle = grey((across ? 244 : 236) + (k / RIB % 2) * 7);
+        if (across) c.fillRect(i * C, j * C + k, C, RIB); else c.fillRect(i * C + k, j * C, RIB, C);
+      }
+    }
+  }
+  speckle(c, n, rand, 6000, 0.05);
+}
+
+/** Parquet: strips of 10 cm in staggered lengths, each with its own tone and a light grain along it. */
+function drawParquet(c: Ctx, n: number, rand: () => number) {
+  const ROWS = 16, h = n / ROWS;
+  for (let r = 0; r < ROWS; r++) {
+    const y = r * h, shift = ((r * 5) % 8) * n / 8;
+    for (let b = 0; b < 2; b++) { // two boards per row, wrapped around the edge of the texture
+      const x = (shift + b * n / 2) % n, tone = 226 + rand() * 26;
+      for (const ox of [x, x - n]) {
+        c.fillStyle = grey(tone);
+        c.fillRect(ox, y, n / 2, h);
+        c.fillStyle = grey(176);
+        c.fillRect(ox, y, 1.5, h);
+      }
+    }
+    for (let k = 0; k < 5; k++) { // grain
+      c.fillStyle = `rgba(0,0,0,${0.02 + rand() * 0.035})`;
+      c.fillRect(0, y + 3 + rand() * (h - 6), n, 1 + rand());
+    }
+    c.fillStyle = grey(184);
+    c.fillRect(0, y, n, 1.5);
+  }
+  speckle(c, n, rand, 2500, 0.025);
 }
 
 /** Kinds that get the dark top cap. */

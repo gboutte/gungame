@@ -391,7 +391,7 @@ export class Game {
     }
     if (this.world) {
       this.shadows.removeShadowCaster(this.world.arena, false);
-      if (this.world.walls) this.shadows.removeShadowCaster(this.world.walls, false);
+      for (const m of this.world.walls) this.shadows.removeShadowCaster(m, false);
       this.world.dispose();
       this.world = null;
       // what was left on the walls and in the air of the previous map
@@ -411,7 +411,7 @@ export class Game {
       this.scene.blockfreeActiveMeshesAndRenderingGroups = false;
     }
     this.shadows.addShadowCaster(this.world.arena, false);
-    if (this.world.walls) this.shadows.addShadowCaster(this.world.walls, false);
+    for (const m of this.world.walls) this.shadows.addShadowCaster(m, false);
   }
 
   /**
@@ -1435,7 +1435,8 @@ export class Game {
         state.players.forEach(this.eachSolid);
         collidePlayers(this.body, px, pz, this.pcSolids, this.pcCount, this.moveParams, dt);
       }
-      if (ev.landed > 6) this.sfx.jumpLand();
+      if (ev.launched) this.sfx.trampoline();
+      else if (ev.landed > 6) this.sfx.jumpLand();
 
       const speed = Math.hypot(this.body.vx, this.body.vz);
       if (this.body.onGround && speed > 2 && this.body.slideT <= 0 && !this.body.crouching) {

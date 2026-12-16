@@ -3,7 +3,7 @@
 import { PLAYER_HEIGHT, CROUCH_DROP } from "./constants";
 import { stepBody, collidesAt, type Body } from "./physics";
 import type { MapBox } from "./map";
-import { MAP_BOXES } from "./map";
+import { MAP_BOXES, MAP_PADS, type PadDef } from "./map";
 import { GRAVITY_MULT_LOW, SPEED_MULT_FAST } from "./settings";
 
 export interface MoveParams {
@@ -133,6 +133,17 @@ export function applyModifiers(base: MoveParams, mods: { lowGravity: boolean; fa
   return p;
 }
 
+/** Feet on the mat of a trampoline. */
+export function onPad(pad: PadDef, x: number, y: number, z: number, margin = 0): boolean {
+  const r = pad.half + 0.25 + margin;
+  return Math.abs(x - pad.x) < r && Math.abs(z - pad.z) < r && Math.abs(y - pad.top) < 0.05 + margin;
+}
+
+/** Vertical speed given by a trampoline. */
+export function padVelocity(pad: PadDef, gravity: number): number {
+  return Math.sqrt(2 * gravity * (pad.apex - pad.top));
+}
+
 /** Highest horizontal speed reachable with these parameters (slide start). */
 export function maxHorizSpeed(p: MoveParams): number {
   const sprint = p.walkSpeed * p.sprintMult;
@@ -172,7 +183,7 @@ export interface MoveInput {
   aiming: boolean;
 }
 
-export interface MoveEvents { jumped: boolean; landed: number; slideStarted: boolean }
+export interface MoveEvents { jumped: boolean; landed: number; slideStarted: boolean; /** thrown up by a trampoline */ launched: boolean }
 
 const CROUCH_HEIGHT = PLAYER_HEIGHT - CROUCH_DROP;
 const SUBSTEP = 1 / 120;
@@ -184,8 +195,9 @@ function canStand(s: MoveState, boxes: readonly MapBox[]) {
 /** Advances the player by dt. Returns what happened (for sounds / effects). */
 export function stepMove(
   s: MoveState, inp: MoveInput, p: MoveParams, dt: number, boxes: readonly MapBox[] = MAP_BOXES,
+  pads: readonly PadDef[] = MAP_PADS,
 ): MoveEvents {
-  const ev: MoveEvents = { jumped: false, landed: 0, slideStarted: false };
+  const ev: MoveEvents = { jumped: false, landed: 0, slideStarted: false, launched: false };
 
   let fx = inp.fx, fz = inp.fz;
   const len = Math.hypot(fx, fz);
@@ -283,5 +295,17 @@ export function stepMove(
   const steps = Math.max(1, Math.ceil(dt / SUBSTEP));
   for (let i = 0; i < steps; i++) stepBody(s, dt / steps, boxes, p.gravity);
   if (!wasGround && s.onGround) ev.landed = fallSpeed;
+
+  // --- trampoline: straight up, the player steers; same height whatever the gravity
+  if (s.onGround) for (const pad of pads) {
+    if (!onPad(pad, s.x, s.y, s.z)) continue;
+    s.vy = padVelocity(pad, p.gravity);
+    s.onGround = false;
+    s.sinceGround = Infinity;
+    s.jumpQueued = 0;
+    s.slideT = 0;
+    ev.launched = true;
+    break;
+  }
   return ev;
 }
