@@ -48,7 +48,7 @@ export const WEAPONS: WeaponDef[] = [
     sound: { freq: 1300, decay: 0.07, noise: 0.7, gain: 0.35 },
   },
   {
-    id: "shotgun", name: "Fusil à pompe", damage: 13, headshotMult: 1.4, fireIntervalMs: 850, auto: false,
+    id: "shotgun", name: "Fusil à pompe", damage: 16, headshotMult: 1.4, fireIntervalMs: 850, auto: false,
     pellets: 9, spread: 5.5 * DEG, aimSpread: 4 * DEG, moveSpreadMult: 1, magSize: 6, reloadMs: 2200,
     range: 40, recoil: 6 * DEG, aimFov: 64 * DEG, color: "#5a3a22", accent: "#2b2b2b",
     sound: { freq: 250, decay: 0.4, noise: 1, gain: 0.8 },
